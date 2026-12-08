@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
-import { ReadOnlySourceError } from '../../services/archives/sourceAccess';
+import { ProtectedArchiveError } from '../../services/archives/archivePolicy';
 import { toUri } from '../../services/archives/commandTarget';
 import type { CommandTarget } from '../../services/archives/commandTarget';
-import { decodeDds, decodeTga } from '../../formats/texture/textureTools';
+import { decodeTexture } from '../../formats/texture/textureTools';
 import type { DecodedTexture } from '../../formats/texture/textureTools';
 import {
   DdsFormat,
@@ -19,9 +19,6 @@ const resolveTargetUri = (target: CommandTarget): vscode.Uri | undefined =>
 
 const getFileName = (uri: vscode.Uri) =>
   uri.path.slice(uri.path.lastIndexOf('/') + 1);
-
-const decodeTexture = (uri: vscode.Uri, bytes: Uint8Array): DecodedTexture =>
-  /\.dds$/i.test(uri.path) ? decodeDds(bytes) : decodeTga(bytes);
 
 export const encodeLike = (
   image: { width: number; height: number; pixels: Uint8Array },
@@ -82,7 +79,7 @@ export const registerTextureCommands = (
           }
 
           const texture = decodeTexture(
-            source,
+            source.path,
             await vscode.workspace.fs.readFile(source),
           );
           const output = await pickOutput(
@@ -97,7 +94,7 @@ export const registerTextureCommands = (
               encodePng(texture.levels[0]),
             );
             void vscode.window.showInformationMessage(
-              `Exported ${getFileName(output)}`,
+              vscode.l10n.t('Exported {0}', getFileName(output)),
             );
           }
         })(),
@@ -113,11 +110,13 @@ export const registerTextureCommands = (
           }
 
           if (archives.isReadOnlyUri(destination)) {
-            throw new ReadOnlySourceError('The base game');
+            throw new ProtectedArchiveError(
+              archives.resolveUri(destination)?.archive.name ?? getFileName(destination),
+            );
           }
 
           const original = decodeTexture(
-            destination,
+            destination.path,
             await vscode.workspace.fs.readFile(destination),
           );
           const [picked] =
@@ -136,10 +135,10 @@ export const registerTextureCommands = (
           if (
             (image.width !== first.width || image.height !== first.height) &&
             (await vscode.window.showWarningMessage(
-              `The image is ${image.width}×${image.height}; ${getFileName(destination)} is ${first.width}×${first.height}. Replace it anyway?`,
+              vscode.l10n.t('The image is {0}×{1}; {2} is {3}×{4}. Replace it anyway?', image.width, image.height, getFileName(destination), first.width, first.height),
               { modal: true },
-              'Replace',
-            )) !== 'Replace'
+              vscode.l10n.t('Replace'),
+            )) !== vscode.l10n.t('Replace')
           ) {
             return;
           }
@@ -149,7 +148,7 @@ export const registerTextureCommands = (
             encodeLike(image, original, /\.dds$/i.test(destination.path)),
           );
           void vscode.window.showInformationMessage(
-            `Replaced ${getFileName(destination)} (${original.format})`,
+            vscode.l10n.t('Replaced {0} ({1})', getFileName(destination), original.format),
           );
         })(),
     ),

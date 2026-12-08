@@ -1,5 +1,7 @@
 import { checkDimensions } from './textureTools';
 import type { RgbaImage } from './textureTools';
+import { l10n } from '../../core/l10n';
+import { joinBytes } from '../../core/joinBytes';
 
 const crcTable = (() => {
   const table = new Uint32Array(256);
@@ -72,19 +74,7 @@ export const encodePng = (image: RgbaImage, deflate: Deflate): Uint8Array => {
   chunk('IDAT', deflate(raw));
   chunk('IEND', new Uint8Array(0));
 
-  return concat(chunks);
-};
-
-const concat = (parts: Uint8Array[]) => {
-  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let at = 0;
-
-  for (const part of parts) {
-    out.set(part, at);
-    at += part.length;
-  }
-
-  return out;
+  return joinBytes(chunks);
 };
 
 export const decodePng = (
@@ -92,7 +82,7 @@ export const decodePng = (
   inflate: Inflate,
 ): RgbaImage => {
   if (!PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
-    throw new Error('Not a PNG file');
+    throw new Error(l10n.t('Not a PNG file'));
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -111,7 +101,7 @@ export const decodePng = (
     const body = bytes.subarray(at + 8, at + 8 + length);
 
     if (body.length !== length) {
-      throw new Error('The PNG ends early');
+      throw new Error(l10n.t('The PNG ends early'));
     }
 
     if (type === 'IHDR') {
@@ -122,7 +112,7 @@ export const decodePng = (
 
       if (body[12] !== 0) {
         throw new Error(
-          'Interlaced PNGs are not supported; save it without interlacing',
+          l10n.t('Interlaced PNGs are not supported; save it without interlacing'),
         );
       }
     } else if (type === 'PLTE') {
@@ -140,22 +130,22 @@ export const decodePng = (
 
   if (depth !== 8 || ![0, 2, 3, 4, 6].includes(colourType)) {
     throw new Error(
-      `PNGs of ${depth}-bit colour type ${colourType} are not supported; save as 8-bit RGBA`,
+      l10n.t('PNGs of {0}-bit colour type {1} are not supported; save as 8-bit RGBA', depth, colourType),
     );
   }
 
   checkDimensions(width, height);
 
   if (width * height > 64 * 1024 * 1024) {
-    throw new Error('The image is too large');
+    throw new Error(l10n.t('The image is too large'));
   }
 
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colourType] as number;
   const stride = width * channels;
-  const raw = inflate(concat(data), height * (stride + 1));
+  const raw = inflate(joinBytes(data), height * (stride + 1));
 
   if (raw.length < height * (stride + 1)) {
-    throw new Error('The PNG image data ends early');
+    throw new Error(l10n.t('The PNG image data ends early'));
   }
 
   const pixels = new Uint8Array(width * height * 4);
@@ -168,7 +158,7 @@ export const decodePng = (
     );
 
     if (line.length !== stride) {
-      throw new Error('The PNG image data ends early');
+      throw new Error(l10n.t('The PNG image data ends early'));
     }
 
     for (let index = 0; index < stride; index++) {
@@ -515,12 +505,13 @@ const encodeLevel = (image: RgbaImage, format: DdsFormat, out: Sink) => {
 export const encodeDds = (
   image: RgbaImage,
   format: DdsFormat,
-  mipmaps: boolean,
+  mipmaps: boolean | number,
 ): Uint8Array => {
   const levels = [image];
+  const maxLevels = mipmaps === true ? Infinity : mipmaps === false ? 1 : Math.max(1, Math.floor(mipmaps));
 
   while (
-    mipmaps &&
+    levels.length < maxLevels &&
     (levels[levels.length - 1].width > 1 ||
       levels[levels.length - 1].height > 1)
   ) {

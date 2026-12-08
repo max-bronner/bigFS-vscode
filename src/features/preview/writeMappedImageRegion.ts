@@ -20,7 +20,7 @@ export const writeMappedImageRegion = async (
     await offerOverride(
       archives,
       [source.uri],
-      'This MappedImage is in a read-only archive. Override the file in a folder to edit its region.',
+      vscode.l10n.t('This MappedImage is in a read-only archive. Override the file in a folder to edit its region.'),
     );
     return false;
   }
@@ -45,7 +45,7 @@ export const writeMappedImageRegion = async (
 
   if (!edit) {
     void vscode.window.showWarningMessage(
-      `${source.name} is no longer in ${source.uri.path}; open its texture again.`,
+      vscode.l10n.t('{0} is no longer in {1}; open its texture again.', source.name, source.uri.path),
     );
     return false;
   }

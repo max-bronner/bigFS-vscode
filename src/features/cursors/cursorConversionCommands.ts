@@ -4,8 +4,10 @@ import { toUri, toUris } from '../../services/archives/commandTarget';
 import { OUTPUT_FIELD, createReview } from '../../core/converterDialog';
 import { CONVERTER_FILE_TYPES } from '../../core/converterFileTypes';
 import type { ConverterValues } from '../../core/converterDialog';
+import { describeError } from '../../core/errors';
 import type { RgbaImage } from '../../formats/texture/textureTools';
 import { collectConverterFiles } from '../../platform/collectConverterFiles';
+import { noteDroppedCopies } from '../../platform/noteDroppedCopies';
 import { resolveOutputUris } from '../../platform/resolveOutputUris';
 import { openConverterDialog } from '../../platform/webview/openConverterDialog';
 import type { CommandTarget } from '../../services/archives/commandTarget';
@@ -41,7 +43,7 @@ const pickFolder = async () => {
       canSelectFolders: true,
       canSelectMany: false,
       defaultUri: getStartFolder(),
-      openLabel: 'Export Here',
+      openLabel: vscode.l10n.t('Export Here'),
     })) ?? [];
 
   return folder;
@@ -56,15 +58,15 @@ const pickFrames = async (
 
   const choice = await vscode.window.showQuickPick(
     [
-      { label: `All ${frames.length} frames`, frames },
+      { label: vscode.l10n.t('All {0} frames', frames.length), frames },
       ...frames.map((frame, index) => ({
-        label: `Frame ${index + 1}`,
-        description: `${frame.width}×${frame.height}, hotspot ${frame.hotspotX},${frame.hotspotY}`,
+        label: vscode.l10n.t('Frame {0}', index + 1),
+        description: vscode.l10n.t('{0}×{1}, hotspot {2},{3}', frame.width, frame.height, frame.hotspotX, frame.hotspotY),
         frames: [frame],
         index,
       })),
     ],
-    { placeHolder: 'Export' },
+    { placeHolder: vscode.l10n.t('Export') },
   );
 
   return choice?.frames;
@@ -72,7 +74,7 @@ const pickFrames = async (
 
 const reportExport = (output: vscode.Uri, { hotspotX, hotspotY }: CursorFrame) =>
   void vscode.window.showInformationMessage(
-    `Exported ${getFileName(output)}; the hotspot is ${hotspotX},${hotspotY}, which a PNG cannot hold`,
+    vscode.l10n.t('Exported {0}; the hotspot is {1},{2}, which a PNG cannot hold', getFileName(output), hotspotX, hotspotY),
   );
 
 const exportFrameAsPng = async (archives: ArchiveModel, source: vscode.Uri, frameIndex: number) => {
@@ -150,7 +152,7 @@ const exportCursorAsPng = async (archives: ArchiveModel, target: CommandTarget, 
     ),
   );
   void vscode.window.showInformationMessage(
-    `Exported ${chosen.length} PNGs to ${folder.fsPath}`,
+    vscode.l10n.t('Exported {0} PNGs to {1}', chosen.length, folder.fsPath),
   );
 };
 
@@ -161,12 +163,10 @@ const convertPngsToCursors = async (
   selection: unknown,
   values?: ConverterValues,
 ) => {
-  const given = toUris(target, selection);
-  const active = vscode.window.activeTextEditor?.document.uri;
-  const files = await collectConverterFiles(
-    given.length || !active ? given : [active],
-    CONVERTER_FILE_TYPES.cursor,
-  );
+  const files = await collectConverterFiles(toUris(target, selection), {
+    ...CONVERTER_FILE_TYPES.cursor,
+    active: vscode.window.activeTextEditor?.document.uri,
+  });
 
   if (!files) {
     return;
@@ -179,11 +179,11 @@ const convertPngsToCursors = async (
     try {
       images.push({ uri, image: decodePng(await vscode.workspace.fs.readFile(uri)) });
     } catch (error) {
-      skipped.push(`${getFileName(uri)} (${error instanceof Error ? error.message : String(error)})`);
+      skipped.push(`${getFileName(uri)} (${describeError(error)})`);
     }
   }
   if (!images.length) {
-    throw new Error(`No PNG could be read: ${skipped.join('; ')}`);
+    throw new Error(vscode.l10n.t('No PNG could be read: {0}', skipped.join('; ')));
   }
 
   const canWriteBeside = (uri: vscode.Uri) => uri.scheme === 'file' && !archives.isReadOnlyUri(uri);
@@ -191,14 +191,14 @@ const convertPngsToCursors = async (
   await openConverterDialog(
     extensionUri,
     {
-      title: 'Convert to Cursor',
-      heading: 'Convert PNG images to cursors',
-      about: 'Each PNG becomes a .cur cursor. The hotspot is the pixel that points, counted from the top left; a PNG cannot hold it.',
+      title: vscode.l10n.t('Convert to Cursor'),
+      heading: vscode.l10n.t('Convert PNG images to cursors'),
+      about: vscode.l10n.t('Each PNG becomes a .cur cursor. The hotspot is the pixel that points, counted from the top left; a PNG cannot hold it.'),
       files: images.map(({ uri, image }) => ({ name: getFileName(uri), detail: `${image.width}×${image.height}` })),
       skipped,
       fields: [
-        { kind: 'number', id: 'hotspotX', label: 'Hotspot x', min: 0, unit: 'px' },
-        { kind: 'number', id: 'hotspotY', label: 'Hotspot y', min: 0, unit: 'px' },
+        { kind: 'number', id: 'hotspotX', label: vscode.l10n.t('Hotspot x'), min: 0, unit: 'px' },
+        { kind: 'number', id: 'hotspotY', label: vscode.l10n.t('Hotspot y'), min: 0, unit: 'px' },
         OUTPUT_FIELD,
       ],
       values: { hotspotX: 0, hotspotY: 0, output: 'beside' },
@@ -215,8 +215,9 @@ const convertPngsToCursors = async (
 
         review.errors.push(...problems);
         if (output === 'beside' && fallback) {
-          review.notes.push(`${fallback} of the images are in an archive or the base game, so their cursors go to a folder you choose.`);
+          review.notes.push(vscode.l10n.t('{0} of the images are in an archive or the base game, so their cursors go to a folder you choose.', fallback));
         }
+        noteDroppedCopies(review, images.map(({ uri }) => uri), output);
         return review;
       },
       convert: async ({ hotspotX, hotspotY, output }, run) => {
@@ -228,7 +229,7 @@ const convertPngsToCursors = async (
         );
 
         if (!outputs) {
-          return 'Nothing written';
+          return vscode.l10n.t('Nothing written');
         }
 
         let written = 0;
@@ -237,7 +238,7 @@ const convertPngsToCursors = async (
           if (run.isCancelled()) {
             break;
           }
-          run.progress(`Converting ${getFileName(uri)}`, at / images.length);
+          run.progress(vscode.l10n.t('Converting {0}', getFileName(uri)), at / images.length);
           try {
             await vscode.workspace.fs.writeFile(
               outputs[at],
@@ -246,10 +247,10 @@ const convertPngsToCursors = async (
             written++;
             run.log(`${getFileName(uri)} → ${getFileName(outputs[at])}, hotspot ${String(hotspotX)},${String(hotspotY)}`);
           } catch (error) {
-            run.log(`${getFileName(uri)}: ${error instanceof Error ? error.message : String(error)}`, true);
+            run.log(`${getFileName(uri)}: ${describeError(error)}`, true);
           }
         }
-        return `${written} of ${images.length} converted`;
+        return vscode.l10n.t('{0} of {1} converted', written, images.length);
       },
     },
     values,

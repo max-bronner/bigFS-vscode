@@ -1,3 +1,5 @@
+import { l10n } from './l10n';
+
 export const MAX_ENTRY_PATH_LENGTH = 255;
 
 const RESERVED_DEVICE_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -8,35 +10,35 @@ const UNSTORABLE_CHARACTER = /[^ -~ -ÿ]/;
 
 export const validateEntryName = (name: string): string | undefined => {
   if (!name.trim()) {
-    return 'A name is required.';
+    return l10n.t('A name is required.');
   }
 
   if (/[\\/]/.test(name)) {
-    return 'A name cannot contain a path separator.';
+    return l10n.t('A name cannot contain a path separator.');
   }
 
   if (name === '.' || name === '..') {
-    return `${name} is not a valid name.`;
+    return l10n.t('{0} is not a valid name.', name);
   }
 
   if (name !== name.trim()) {
-    return 'A name cannot start or end with a space.';
+    return l10n.t('A name cannot start or end with a space.');
   }
 
   if (name.endsWith('.')) {
-    return 'A name cannot end with a dot.';
+    return l10n.t('A name cannot end with a dot.');
   }
 
   if (FORBIDDEN_CHARACTERS.test(name)) {
-    return 'A name cannot contain < > : " | ? * or control characters.';
+    return l10n.t('A name cannot contain < > : " | ? * or control characters.');
   }
 
   if (RESERVED_DEVICE_NAMES.test(name.split('.')[0])) {
-    return `${name.split('.')[0]} is a reserved name on Windows.`;
+    return l10n.t('{0} is a reserved name on Windows.', name.split('.')[0]);
   }
 
   if (UNSTORABLE_CHARACTER.test(name)) {
-    return 'A name can only hold Windows-1252 characters: the archive stores one byte per character.';
+    return l10n.t('A name can only hold Windows-1252 characters: the archive stores one byte per character.');
   }
 
   return undefined;
@@ -44,19 +46,19 @@ export const validateEntryName = (name: string): string | undefined => {
 
 export const validateEntryPath = (entryPath: string): string | undefined => {
   if (!entryPath) {
-    return 'A path is required.';
+    return l10n.t('A path is required.');
   }
 
   if (/^[\\/]|[\\/]$/.test(entryPath)) {
-    return 'A path cannot start or end with a separator.';
+    return l10n.t('A path cannot start or end with a separator.');
   }
 
   if (entryPath.length > MAX_ENTRY_PATH_LENGTH) {
-    return `A path can hold at most ${MAX_ENTRY_PATH_LENGTH} characters.`;
+    return l10n.t('A path can hold at most {0} characters.', MAX_ENTRY_PATH_LENGTH);
   }
 
   for (const segment of entryPath.split(/[\\/]/)) {
-    const problem = segment ? validateEntryName(segment) : 'A path cannot hold an empty segment.';
+    const problem = segment ? validateEntryName(segment) : l10n.t('A path cannot hold an empty segment.');
 
     if (problem) {
       return problem;
@@ -90,11 +92,11 @@ export const findPathClashes = (
     );
 
     if (files.has(key)) {
-      clashes.push({ index, path: entryPath, reason: 'The same path is added twice.' });
+      clashes.push({ index, path: entryPath, reason: l10n.t('The same path is added twice.') });
     } else if (directories.has(key)) {
-      clashes.push({ index, path: entryPath, reason: 'A folder of that name exists.' });
+      clashes.push({ index, path: entryPath, reason: l10n.t('A folder of that name exists.') });
     } else if (blocker) {
-      clashes.push({ index, path: entryPath, reason: `${blocker} is a file, not a folder.` });
+      clashes.push({ index, path: entryPath, reason: l10n.t('{0} is a file, not a folder.', blocker) });
     } else {
       files.add(key);
       parents.forEach((parent) => directories.add(parent));
@@ -134,7 +136,7 @@ export const toArchiveFileName = (
   const stem = name.slice(0, -4);
 
   if (!stem) {
-    return { error: 'A name is required.' };
+    return { error: l10n.t('A name is required.') };
   }
 
   const problem = validateEntryName(name);

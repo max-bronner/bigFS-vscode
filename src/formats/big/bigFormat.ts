@@ -1,4 +1,5 @@
 import { isContainedPath } from '../../core/paths';
+import { l10n } from '../../core/l10n';
 
 export interface BigFileEntry {
   name: string;
@@ -52,7 +53,7 @@ const getStoredName = (entry: BigFileEntry): string => {
 
   if (/[^\u0000-\u00ff]/.test(entry.name)) {
     throw new Error(
-      `Entry name cannot be stored in a BIG archive: ${entry.name}`,
+      l10n.t('Entry name cannot be stored in a BIG archive: {0}', entry.name),
     );
   }
 
@@ -62,7 +63,7 @@ const getStoredName = (entry: BigFileEntry): string => {
 export const parseHeader = (buffer: Buffer) => {
   const magic = buffer.toString('ascii', 0, 4);
   if (!MAGICS.has(magic)) {
-    throw new NotAnArchiveError(`Invalid BIG file magic: '${magic}'`);
+    throw new NotAnArchiveError(l10n.t('Invalid BIG file magic: \'{0}\'', magic));
   }
 
   const archiveSize = buffer.readUInt32LE(4);
@@ -87,7 +88,7 @@ export const parseIndexTable = (
   for (let entryNumber = 0; entryNumber < entryCount; entryNumber++) {
     if (cursor + 8 > table.length) {
       throw new Error(
-        `Index table ends after ${entryNumber} of ${entryCount} entries`,
+        l10n.t('Index table ends after {0} of {1} entries', entryNumber, entryCount),
       );
     }
 
@@ -102,7 +103,7 @@ export const parseIndexTable = (
     }
 
     if (nameEnd >= table.length) {
-      throw new Error(`Unterminated name in index table entry ${entryNumber}`);
+      throw new Error(l10n.t('Unterminated name in index table entry {0}', entryNumber));
     }
 
     const storedName = table.toString(NAME_ENCODING, nameStart, nameEnd);
@@ -110,7 +111,7 @@ export const parseIndexTable = (
 
     if (!isContainedPath(name)) {
       throw new Error(
-        `Unsafe name '${name}' in index table entry ${entryNumber}`,
+        l10n.t('Unsafe name \'{0}\' in index table entry {1}', name, entryNumber),
       );
     }
 
@@ -151,7 +152,7 @@ export const computeArchiveLayout = (
 
   if (totalSize > MAX_ARCHIVE_SIZE) {
     throw new Error(
-      `The archive would be ${totalSize} bytes, past the ${MAX_ARCHIVE_SIZE} a BIG index can address`,
+      l10n.t('The archive would be {0} bytes, past the {1} a BIG index can address', totalSize, MAX_ARCHIVE_SIZE),
     );
   }
 

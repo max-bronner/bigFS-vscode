@@ -1,4 +1,5 @@
 import { decodeBlock } from './aptBytecode';
+import type { AptInstruction } from './aptBytecode';
 import { lift } from './aptDecompiler';
 import type { ConstItem } from './aptMovie';
 import type { Expr, Stmt } from './aptScriptSyntax';
@@ -94,11 +95,13 @@ export const readBehaviour = (
   apt: Uint8Array,
   block: number,
   constants: readonly ConstItem[],
+): Behaviour => readCodeBehaviour(decodeBlock(apt, block), constants);
+
+export const readCodeBehaviour = (
+  code: AptInstruction[],
+  constants: readonly ConstItem[],
 ): Behaviour => {
-  const stmts: Stmt[] = lift(decodeBlock(apt, block), {
-    constants,
-    mode: 'script',
-  });
+  const stmts: Stmt[] = lift(code, { constants, mode: 'script' });
   const commands: TimelineCommand[] = [];
   let scope: TargetPath = [];
   let skipped = 0;

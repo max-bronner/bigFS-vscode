@@ -1,5 +1,6 @@
 import { stripComment, tokenize } from '../../formats/ini/sageIniParser';
 import type { SageDocument } from '../../formats/ini/sageIniParser';
+import { l10n } from '../../core/l10n';
 
 const LABEL = /^[A-Z][A-Z0-9_]{2,}:[A-Za-z_][\w.-]*$/;
 
@@ -33,10 +34,10 @@ export const findLabelsInText = (text: string): string[] =>
   );
 
 export const formatMissingTextMessage = (label: string): string =>
-  `No game text for '${label}' in any string table`;
+  l10n.t('No game text for \'{0}\' in any string table', label);
 
 export const parseMissingTextLabel = (message: string): string | undefined =>
-  /^No game text for '(.+)' in any string table$/.exec(message)?.[1];
+  l10n.match('No game text for \'{0}\' in any string table', message)?.[0] || undefined;
 
 export const createPlaceholderText = (label: string): string =>
   label

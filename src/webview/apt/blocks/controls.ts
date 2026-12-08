@@ -7,6 +7,7 @@ import {
   matchesSearch,
   parseHexColour,
 } from './blockModel';
+import { l10n } from '../../../core/l10n';
 
 export const createField = (label: string, ...controls: Node[]): HTMLDivElement => {
   const element = document.createElement('div');
@@ -163,7 +164,7 @@ export const colourField = (
         paint();
         onCommit([...current] as [number, number, number, number]);
       },
-      'RGBA'[index] + ', 0 to 255',
+      'RGBA'[index] + l10n.t(', 0 to 255'),
       'short',
     );
 
@@ -174,7 +175,7 @@ export const colourField = (
   swatch.className = 'bk-swatch';
   picker.type = 'color';
   picker.className = 'bk-picker';
-  picker.title = 'Pick the colour; alpha is the A box';
+  picker.title = l10n.t('Pick the colour; alpha is the A box');
   picker.onchange = () => {
     const rgb = parseHexColour(picker.value);
 
@@ -237,7 +238,7 @@ export const characterPicker = (
   element.className = 'bk-picker-box';
   trigger.className = 'bk-pick';
   trigger.textContent = label(chosen);
-  trigger.title = 'Choose a character';
+  trigger.title = l10n.t('Choose a character');
   trigger.setAttribute('aria-haspopup', 'listbox');
 
   const close = () => {
@@ -259,7 +260,7 @@ export const characterPicker = (
     popup = document.createElement('div');
     popup.className = 'bk-popup';
     search.className = 'bk-input bk-search';
-    search.placeholder = 'Search characters';
+    search.placeholder = l10n.t('Search characters');
     list.setAttribute('role', 'listbox');
 
     const paint = () => {

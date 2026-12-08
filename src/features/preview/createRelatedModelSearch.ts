@@ -16,7 +16,7 @@ import type { EntryLocator } from '../../services/entryLocator';
 import { composeEffectiveObject } from '../../services/ini/effectiveObject';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
-import { readWorkspaceText } from '../../services/ini/workspaceText';
+import { readWorkspaceLines } from '../../services/ini/workspaceText';
 
 export type FindRelatedModels = (
   uri: vscode.Uri,
@@ -66,12 +66,12 @@ export const createRelatedModelSearch = (
     return header;
   };
 
-  const findScenes = async (file: string): Promise<ObjectScene[]> => {
+  const findScenes = async (file: string, near: vscode.Uri): Promise<ObjectScene[]> => {
     await index.whenReady();
 
     const schema = await documents.getSchema();
     const uses = index
-      .findReferences(FILE_USES, file)
+      .findReferences(FILE_USES, file, near)
       .filter((use) => ['model', 'modelname', 'animation'].includes(use.field ?? ''))
       .slice(0, MAX_USES_READ);
     const templates = new Map<string, { uri: vscode.Uri; line: number }>();
@@ -83,8 +83,8 @@ export const createRelatedModelSearch = (
       let parsed = parsedFiles.get(key);
 
       if (!parsed) {
-        parsed = readWorkspaceText(use.uri).then((text) =>
-          parseSageIni(text.split(/\r?\n/), schema),
+        parsed = readWorkspaceLines(use.uri).then((lines) =>
+          parseSageIni(lines, schema),
         );
         parsedFiles.set(key, parsed);
       }
@@ -146,7 +146,7 @@ export const createRelatedModelSearch = (
           return found;
         },
         findScenes: async (file) => {
-          const found = await findScenes(file);
+          const found = await findScenes(file, uri);
 
           scenes.push(...found);
           return found;

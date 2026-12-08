@@ -2,6 +2,7 @@ import type { SageBlock, SageDocument } from '../../formats/ini/sageIniParser';
 import { isSubObjectNamed } from '../../formats/w3d/w3dScene';
 import type { SubObjectRule } from '../../formats/w3d/w3dScene';
 import type { TextureLayers } from '../../formats/w3d/w3dTextureSwaps';
+import type { ClipTiming } from './clipRate';
 import {
   SNOW_CONDITION,
   listAppearanceOptions,
@@ -19,10 +20,12 @@ import type { ObjectShadow } from './objectShadows';
 import { listStateEffects } from './listStateEffects';
 import type { ListedEffect } from './listStateEffects';
 import { applyChange, bindDraw, bindSpawn, listSubObjectSwitches } from './partBindings';
+import { readPlacedDraws } from './placedObjectDraws';
 import { readBlockFields } from './readBlockFields';
 import { readObjectCreationList } from './objectCreationList';
 import { walkUpgrades } from './walkUpgrades';
 import type { PartBinding, SubObjectSwitch } from './partBindings';
+import { l10n } from '../../core/l10n';
 
 export type PartPlacement =
   | { kind: 'origin' }
@@ -48,6 +51,7 @@ export interface ComposedPart {
   model?: string;
   animation?: string;
   holdsLastFrame?: boolean;
+  timing?: ClipTiming;
   placement: PartPlacement;
   hasDetailModels?: boolean;
   textures?: TextureLayers;
@@ -74,6 +78,10 @@ export interface ObjectComposition {
   notes: string[];
   appearance?: AppearanceOptions;
   partStates?: Record<string, PartStateOption[]>;
+}
+
+export interface CompositionOptions {
+  includesPlacedBody?: boolean;
 }
 
 export interface ComposableObject {
@@ -159,10 +167,14 @@ const listDrawAppearance = (
   const shadow = pickDrawShadow(scene, draw, modelState);
   const effects = listStateEffects({ ...scene, fx: [] }, modelState, playing, held).playing;
 
+  const look = pickDrawLook(scene, draw, held);
+  const timing = playing && look.animation === playing.animations[0] ? playing.clipTimings?.[0] : undefined;
+
   return {
     ...(shadow ? { shadow } : {}),
     ...(effects.length ? { effects } : {}),
-    ...pickDrawLook(scene, draw, held),
+    ...look,
+    ...(timing ? { timing } : {}),
     ...(playing?.animations.length && playing.startsAtLastFrame && playing.playsOnce
       ? { holdsLastFrame: true }
       : {}),
@@ -317,6 +329,7 @@ class Composer {
     private readonly shownConditions: readonly string[],
     private readonly choice: AppearanceChoice,
     private readonly picks: PartStatePicks = {},
+    private readonly sharedConditions: readonly string[] = [],
   ) {}
 
   private getGroup(part: Pick<ComposedPart, 'parent' | 'object' | 'draw' | 'model' | 'source'>): string {
@@ -329,7 +342,7 @@ class Composer {
     if (draw !== undefined && !(group in this.partStates)) {
       const own = scene.states.filter((state) => state.draw === draw);
       const options = groupStates(own).flatMap(({ title: purpose, states }) =>
-        purpose === 'Transitions'
+        purpose === l10n.t('Transitions')
           ? []
           : states.map(({ state, title }) => ({
               title,
@@ -361,7 +374,7 @@ class Composer {
       return false;
     }
     if (!this.isOverBudget) {
-      this.notes.push(`Stopped at ${MAX_COMPOSED_PARTS} parts; the rest are left out`);
+      this.notes.push(l10n.t('Stopped at {0} parts; the rest are left out', MAX_COMPOSED_PARTS));
       this.isOverBudget = true;
     }
     return true;
@@ -428,7 +441,7 @@ class Composer {
     }
     if (contains.length && chain.length > MAX_COMPOSITION_DEPTH) {
       this.notes.push(
-        `${object.name} is ${MAX_COMPOSITION_DEPTH} objects deep: what it holds is left out`,
+        l10n.t('{0} is more than {1} objects deep: what it holds is left out', object.name, MAX_COMPOSITION_DEPTH),
       );
       return;
     }
@@ -501,8 +514,23 @@ class Composer {
         isShown: draw === body || bound.isShown,
         binding: bound.binding,
         note: draw.isStartHidden
-          ? `StartHidden: shown when an upgrade's ShowSubObjects names ${draw.tag}`
+          ? l10n.t('StartHidden: shown when an upgrade\'s ShowSubObjects names {0}', draw.tag)
           : undefined,
+      });
+    }
+  }
+
+  addPlacedBody(object: ComposableObject) {
+    const block = object.parsed.blocks.find((each) => /^(object|childobject|objectreskin)$/i.test(each.keyword));
+    const model = block && !this.parts.some((part) => part.parent === undefined) ? readPlacedDraws(object.parsed, block).body : undefined;
+
+    if (model) {
+      this.add({
+        source: { owner: object.name, moduleType: 'Draw', field: 'ModelName' },
+        model,
+        placement: { kind: 'origin' },
+        subObjectRules: [],
+        isShown: true,
       });
     }
   }
@@ -534,7 +562,7 @@ class Composer {
 
       if (unbuilt) {
         this.notes.push(
-          `${spawned.name} stands at the Offset written for ${scene.padVariation}, which every plot that builds ${object.name} gives: the game never shows it in ${unbuilt}`,
+          l10n.t('{0} stands at the Offset written for {1}, which every plot that builds {2} gives: the game never shows it in {3}', spawned.name, scene.padVariation, object.name, unbuilt),
         );
       }
       await this.addObject(
@@ -565,7 +593,7 @@ class Composer {
       }
       if (!scene.spawnPointBone) {
         this.notes.push(
-          `${population.names.join(', ')}, which ${population.moduleTag ?? 'a SpawnBehavior'} of ${object.name} creates, walks out of it: not drawn`,
+          l10n.t('{0}, which {1} of {2} creates, walks out of it: not drawn', population.names.join(', '), population.moduleTag ?? l10n.t('a SpawnBehavior'), object.name),
         );
         continue;
       }
@@ -626,7 +654,7 @@ class Composer {
         }
         if (others.length || nugget.count > 1) {
           this.notes.push(
-            `${list} creates ${nugget.count} of ${nugget.names.join(', ')}: one ${name} is drawn`,
+            l10n.t('{0} creates {1} of {2}: one {3} is drawn', list, nugget.count, nugget.names.join(', '), name),
           );
         }
 
@@ -673,14 +701,14 @@ class Composer {
 
   private async readMember(name: string, chain: readonly string[], owner: string) {
     if (chain.includes(name.toLowerCase())) {
-      this.notes.push(`${name} is reached again through ${owner}: not composed a second time`);
+      this.notes.push(l10n.t('{0} is reached again through {1}: not composed a second time', name, owner));
       return undefined;
     }
 
     const member = await this.readObject(name);
 
     if (!member) {
-      this.notes.push(`${name}, named by ${owner}, is not defined anywhere indexed`);
+      this.notes.push(l10n.t('{0}, named by {1}, is not defined anywhere indexed', name, owner));
     }
     return member;
   }
@@ -693,7 +721,7 @@ class Composer {
   ) {
     const body = findBody(listDrawModules(member), member.scene);
     const picked = this.takePick(this.getGroup({ ...part, object: member.name }), member.scene, body?.tag);
-    const own = [...new Set([...conditions, ...picked])];
+    const own = [...new Set([...conditions, ...picked, ...this.sharedConditions])];
     const held = listHeldConditions(member.scene, {
       upgrades: this.choice.upgrades,
       conditions: [...own, ...(this.choice.isSnowy ? [SNOW_CONDITION] : [])],
@@ -806,7 +834,7 @@ class Composer {
     }
     for (const [name, count] of inside) {
       this.notes.push(
-        `${count} × ${name} (${module.moduleTag ?? module.moduleType}) ride inside ${object.name} with no passenger bone for them: not drawn`,
+        l10n.t('{0} × {1} ({2}) ride inside {3} with no passenger bone for them: not drawn', count, name, module.moduleTag ?? module.moduleType, object.name),
       );
     }
   }
@@ -950,7 +978,7 @@ class Composer {
         isShown,
         note:
           min && !isReachable
-            ? `BannerCarrierMinLevel ${min}: a level this horde does not reach by itself`
+            ? l10n.t('BannerCarrierMinLevel {0}: a level this horde does not reach by itself', min)
             : undefined,
         binding: {
           role: !min ? 'always' : isReachable ? 'upgrade' : 'state',
@@ -971,15 +999,21 @@ export const composeObject = async (
   shownConditions: readonly string[] = [],
   choice: AppearanceChoice = {},
   picks: PartStatePicks = {},
+  sharedConditions: readonly string[] = [],
+  options: CompositionOptions = {},
 ): Promise<ObjectComposition> => {
   const composer = new Composer(
     sources,
     [...shownConditions, ...(choice.conditions ?? [])],
     choice,
     picks,
+    sharedConditions,
   );
 
   await composer.compose(object, undefined, [object.name.toLowerCase()], true);
+  if (options.includesPlacedBody) {
+    composer.addPlacedBody(object);
+  }
 
   const scenes = [...composer.scenes];
   const subObjects = sources.listSubObjects
@@ -1046,8 +1080,8 @@ export const describePartSource = (part: Pick<ComposedPart, 'source'>): string =
   const module = [moduleType, moduleTag].filter(Boolean).join(' ');
 
   return field === 'Draw'
-    ? `${module} of ${owner}`
-    : `${field} of ${module} in ${owner}`;
+    ? l10n.t('{0} of {1}', module, owner)
+    : l10n.t('{0} of {1} in {2}', field, module, owner);
 };
 
 export const getPartGroupKey = (parent: string | undefined, name: string, source: string): string =>

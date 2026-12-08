@@ -13,7 +13,7 @@ export const registerMappedImageLens = (
         if (HEADER.test(document.lineAt(line).text)) {
           lenses.push(
             new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
-              title: 'Edit region in texture',
+              title: vscode.l10n.t('Edit region in texture'),
               command: 'bigfs.editMappedImageRegion',
               arguments: [document.uri, line],
             }),

@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { getGameFiles } from '../../game/install/gameView';
+import type { ArchiveModel } from '../../services/archives/archiveModel';
 import type { GameViewModel } from '../../services/archives/gameViewModel';
 import { getNodeUri } from '../../services/archives/nodeAddress';
 import {
@@ -64,11 +65,11 @@ const renderReport = (
   definitions: ReadonlyMap<string, DefinitionDiff> = new Map(),
 ): string => {
   const groups: [string, string, ComparedFile[]][] = [
-    ['changed', 'Changed', results.filter((file) => file.change === 'changed')],
-    ['added', 'Added', results.filter((file) => file.change === 'added')],
+    ['changed', vscode.l10n.t('Changed'), results.filter((file) => file.change === 'changed')],
+    ['added', vscode.l10n.t('Added'), results.filter((file) => file.change === 'added')],
     [
       'same',
-      'Same as the base game',
+      vscode.l10n.t('Same as the base game'),
       results.filter((file) => file.change === 'same'),
     ],
   ];
@@ -76,11 +77,11 @@ const renderReport = (
     files
       .map(
         (file) =>
-          `<tr data-path="${escapeHtml(file.entryPath)}"><td class="path">${escapeHtml(file.entryPath)}</td><td>${file.baseSize === undefined ? '' : `${file.baseSize.toLocaleString()} → `}${file.size.toLocaleString()} bytes</td><td class="actions">${
+          `<tr data-path="${escapeHtml(file.entryPath)}"><td class="path">${escapeHtml(file.entryPath)}</td><td>${file.baseSize === undefined ? '' : `${file.baseSize.toLocaleString()} → `}${vscode.l10n.t('{0} bytes', file.size.toLocaleString())}</td><td class="actions">${
             file.change === 'changed' && TEXT_FILES.test(file.entryPath)
-              ? '<button data-action="diff">Diff</button>'
+              ? `<button data-action="diff">${vscode.l10n.t('Diff')}</button>`
               : ''
-          }<button data-action="open">Open</button></td></tr>${(() => {
+          }<button data-action="open">${vscode.l10n.t('Open')}</button></td></tr>${(() => {
             const diff = definitions.get(file.entryPath);
             const lines = diff ? renderDefinitionLines(diff) : [];
 
@@ -89,7 +90,7 @@ const renderReport = (
                   .slice(0, MAX_DEFINITIONS)
                   .join(
                     '<br>',
-                  )}${lines.length > MAX_DEFINITIONS ? `<br><span class="muted">and ${lines.length - MAX_DEFINITIONS} more: use Diff</span>` : ''}</td></tr>`
+                  )}${lines.length > MAX_DEFINITIONS ? `<br><span class="muted">${vscode.l10n.t('and {0} more: use Diff', lines.length - MAX_DEFINITIONS)}</span>` : ''}</td></tr>`
               : '';
           })()}`,
       )
@@ -112,9 +113,9 @@ const renderReport = (
   tr.defs td { padding: 2px 6px 8px 24px; font-size: 12px; } tr.defs code { opacity: 0.85; }
   .add { color: var(--vscode-gitDecoration-addedResourceForeground, #81b88b); } .del { color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); }
 `,
-    body: `<h2>Mod against the base game</h2>
-<p class="muted">Base: ${escapeHtml(folder)} (${archives} archives${unreadable.length ? `, ${unreadable.length} unreadable: ${escapeHtml(unreadable.join(', '))}` : ''})</p>
-<input id="filter" placeholder="Filter by path">
+    body: `<h2>${vscode.l10n.t('Mod against the base game')}</h2>
+<p class="muted">${vscode.l10n.t('Base: {0} ({1} archives{2})', escapeHtml(folder), archives, unreadable.length ? vscode.l10n.t(', {0} unreadable: {1}', unreadable.length, escapeHtml(unreadable.join(', '))) : '')}</p>
+<input id="filter" placeholder="${vscode.l10n.t('Filter by path')}">
 ${groups
   .map(
     ([key, title, files]) =>
@@ -128,6 +129,7 @@ export const registerModDiffCommands = (
   context: vscode.ExtensionContext,
   gameView: GameViewModel,
   documents: SageIniDocuments,
+  archiveModel: ArchiveModel,
 ): void => {
   let base: { folder: string; index: BaseIndex } | undefined;
   const scripts = vscode.Uri.joinPath(context.extensionUri, 'dist', 'webview');
@@ -145,8 +147,8 @@ export const registerModDiffCommands = (
       (await vscode.window.showOpenDialog({
         canSelectFiles: false,
         canSelectFolders: true,
-        openLabel: 'Use as Base Game',
-        title: 'The install folder of the unmodded game',
+        openLabel: vscode.l10n.t('Use as Base Game'),
+        title: vscode.l10n.t('The install folder of the unmodded game'),
       })) ?? [];
 
     if (picked) {
@@ -166,11 +168,11 @@ export const registerModDiffCommands = (
     vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: 'Comparing with the base game',
+        title: vscode.l10n.t('Comparing with the base game'),
         cancellable: true,
       },
       async (progress, token) => {
-        progress.report({ message: 'reading the base game' });
+        progress.report({ message: vscode.l10n.t('reading the base game') });
 
         const indexed = await indexBaseGame(folders, {
           exclude: getPackedArchives(),
@@ -210,7 +212,7 @@ export const registerModDiffCommands = (
           sized,
           indexed.index,
           (done) =>
-            progress.report({ message: `${done} of ${sized.length} files` }),
+            progress.report({ message: vscode.l10n.t('{0} of {1} files', done, sized.length) }),
           () => token.isCancellationRequested,
         );
 
@@ -220,7 +222,7 @@ export const registerModDiffCommands = (
 
         const byPath = new Map(files.map((file) => [file.entryPath, file.uri]));
 
-        progress.report({ message: 'comparing definitions' });
+        progress.report({ message: vscode.l10n.t('comparing definitions') });
 
         const schema = await documents.getSchema();
         const definitions = new Map<string, DefinitionDiff>();
@@ -291,7 +293,7 @@ export const registerModDiffCommands = (
                 path: `/${message.path}`,
               }),
               modUri,
-              `${message.path.slice(message.path.lastIndexOf('/') + 1)} (base ↔ mod)`,
+              vscode.l10n.t('{0} (base ↔ mod)', message.path.slice(message.path.lastIndexOf('/') + 1)),
             );
           } else {
             await vscode.commands.executeCommand('vscode.open', modUri);
@@ -301,7 +303,7 @@ export const registerModDiffCommands = (
     );
 
   context.subscriptions.push(
-    registerPackageMod(findBaseLayers, documents),
+    registerPackageMod(findBaseLayers, documents, archiveModel),
     vscode.workspace.registerTextDocumentContentProvider(BASE_SCHEME, {
       provideTextDocumentContent: async (uri) => {
         const entry = base?.index.get(
@@ -316,7 +318,7 @@ export const registerModDiffCommands = (
 
       if (!folders.length) {
         void vscode.window.showWarningMessage(
-          'No base game folder is set, or it cannot be read (bigfs.baseGameFolder).',
+          vscode.l10n.t('No base game folder is set, or it cannot be read (bigfs.baseGameFolder).'),
         );
         return;
       }
@@ -325,7 +327,7 @@ export const registerModDiffCommands = (
         await compare(folders);
       } catch (error) {
         void vscode.window.showErrorMessage(
-          `Comparing with the base game failed: ${describeError(error)}`,
+          vscode.l10n.t('Comparing with the base game failed: {0}', describeError(error)),
         );
       }
     }),

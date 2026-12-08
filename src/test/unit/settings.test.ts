@@ -14,8 +14,11 @@ interface Section {
 }
 
 const readSections = (): Section[] => {
+  const nls = JSON.parse(readFileSync(join(__dirname, '../../../package.nls.json'), 'utf8')) as Record<string, string>;
   const manifest = JSON.parse(
-    readFileSync(join(__dirname, '../../../package.json'), 'utf8'),
+    readFileSync(join(__dirname, '../../../package.json'), 'utf8').replace(/"%([^"%]+)%"/g, (match, key: string) =>
+      key in nls ? JSON.stringify(nls[key]) : match,
+    ),
   );
 
   return [manifest.contributes.configuration].flat();
@@ -42,7 +45,7 @@ const fakeConfiguration = (values: Record<string, unknown> = {}) => {
 suite('Settings', () => {
   test('has an accessor for every contributed key, with the contributed default', () => {
     const settings = createSettings(fakeConfiguration().source as never);
-    const accessors = Object.values(settings);
+    const accessors = Object.values(settings).filter(({ key }) => key.startsWith('bigfs.'));
     const properties = contributed();
 
     assert.deepStrictEqual(
@@ -62,6 +65,13 @@ suite('Settings', () => {
     assert.strictEqual(settings.iniCheckAssets.get(), 'auto');
   });
 
+  test("reads VS Code's explorer.autoReveal, on unless the user turned it off", () => {
+    const off = createSettings(fakeConfiguration({ 'explorer.autoReveal': false }).source as never);
+
+    assert.strictEqual(off.explorerAutoReveal.get(), false);
+    assert.strictEqual(createSettings(fakeConfiguration().source as never).explorerAutoReveal.get(), true);
+  });
+
   test('writes under the contributed key and the given target', async () => {
     const { source, written } = fakeConfiguration();
     const settings = createSettings(source as never);
@@ -73,7 +83,7 @@ suite('Settings', () => {
     ]);
   });
 
-  test('groups the settings under four titled sections in a set order', () => {
+  test('groups the settings under five titled sections in a set order', () => {
     const sections = readSections();
 
     assert.deepStrictEqual(
@@ -83,6 +93,7 @@ suite('Settings', () => {
         ['Archives', 2],
         ['INI', 3],
         ['Media tools', 4],
+        ['Agents', 5],
       ],
     );
     assert.ok(

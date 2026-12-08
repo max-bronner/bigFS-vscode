@@ -3,6 +3,7 @@ import type { ArmorRow } from '../../game/objects/armorTable';
 import { captureFocus } from '../shared/captureFocus';
 import type { ArmorTableMessage, FromArmorPage } from './protocol';
 import { getVsCodeApi } from '../shared/vscodeApi';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromArmorPage>();
 const table = document.getElementById('table') as HTMLTableElement;
@@ -28,9 +29,9 @@ const showCell = (
   input.className = inherited ? 'inherited' : '';
   input.title = inherited
     ? row.cells.DEFAULT
-      ? `From DEFAULT; typing writes ${type} for ${row.name}`
-      : `The game's 100% for a type with no line; typing writes ${type} for ${row.name}`
-    : `${row.name} against ${type}`;
+      ? l10n.t('From DEFAULT; typing writes {0} for {1}', type, row.name)
+      : l10n.t('The game\'s 100% for a type with no line; typing writes {0} for {1}', type, row.name)
+    : l10n.t('{0} against {1}', row.name, type);
   cell.className =
     value === undefined
       ? ''
@@ -52,7 +53,7 @@ const createRow = (row: ArmorRow, types: string[]): HTMLTableRowElement => {
 
   name.className = 'name';
   name.textContent = row.name;
-  name.title = 'Show it in its file';
+  name.title = l10n.t('Show it in its file');
   name.onclick = () => vscode.postMessage({ kind: 'reveal', armor: row.name });
   line.append(
     name,
@@ -120,7 +121,7 @@ const render = () => {
     restoreFocus();
     shownShape = shape;
   }
-  summary.textContent = `${rows.length} of ${data.rows.length} armors, ${data.types.length} damage types`;
+  summary.textContent = l10n.t('{0} of {1} armors, {2} damage types', rows.length, data.rows.length, data.types.length);
 };
 
 filter.oninput = render;

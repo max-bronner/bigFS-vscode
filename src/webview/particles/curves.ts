@@ -2,6 +2,7 @@ import type { NumericField } from '../../formats/particles/particleValueEdits';
 import { MAX_KEYS } from '../../formats/particles/particleKeys';
 import type { KeyKind, KeyValue } from '../../formats/particles/particleKeys';
 import { $, library, post, state } from './page';
+import { l10n } from '../../core/l10n';
 
 type Part = 'R' | 'G' | 'B' | 'min' | 'max' | 'frame';
 
@@ -354,16 +355,16 @@ const colourSection = (): HTMLElement[] => {
   };
 
   return [
-    heading('Colour'),
+    heading(l10n.t('Colour')),
     canvas,
     row(
       picker,
       label('frame'),
       frameInput,
-      button('+ Key', 'Add a key after the selected one; written at once', () =>
+      button(l10n.t('+ Key'), l10n.t('Add a key after the selected one; written at once'), () =>
         addKey('Color'),
       ),
-      button('− Key', 'Remove the selected key; written at once', () =>
+      button(l10n.t('− Key'), l10n.t('Remove the selected key; written at once'), () =>
         removeKey('Color'),
       ),
     ),
@@ -458,13 +459,13 @@ const alphaSection = (): HTMLElement[] => {
   });
 
   return [
-    heading('Alpha', 'shift-drag moves min and max together'),
+    heading(l10n.t('Alpha'), l10n.t('shift-drag moves min and max together')),
     canvas,
     row(
-      button('+ Key', 'Add a key after the selected one; written at once', () =>
+      button(l10n.t('+ Key'), l10n.t('Add a key after the selected one; written at once'), () =>
         addKey('Alpha'),
       ),
-      button('− Key', 'Remove the selected key; written at once', () =>
+      button(l10n.t('− Key'), l10n.t('Remove the selected key; written at once'), () =>
         removeKey('Alpha'),
       ),
     ),
@@ -546,8 +547,8 @@ const sizeSection = (): HTMLElement[] => {
 
   return [
     heading(
-      'Size',
-      'drag the end of a curve to set its SizeRate; blue min, white max',
+      l10n.t('Size'),
+      l10n.t('drag the end of a curve to set its SizeRate; blue min, white max'),
     ),
     canvas,
   ];
@@ -626,7 +627,7 @@ export const renderCurves = (dragging = false): void => {
     return;
   }
   container.replaceChildren(
-    heading('Over lifetime', 'frames along, as the game steps them'),
+    heading(l10n.t('Over lifetime'), l10n.t('frames along, as the game steps them')),
     ...sections,
   );
 };

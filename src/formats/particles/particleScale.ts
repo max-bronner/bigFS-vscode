@@ -1,4 +1,5 @@
 import type { NumericField } from './particleValueEdits';
+import { l10n } from '../../core/l10n';
 
 type Rule = { space: number; time: number; damping?: true };
 
@@ -69,7 +70,7 @@ export const scaleEffect = (
   const scaled = new Map<string, number>();
 
   if (!(space > 0) || !(time > 0)) {
-    throw new Error('Scale by a factor above 0');
+    throw new Error(l10n.t('Scale by a factor above 0'));
   }
   for (const field of fields) {
     const rule = ruleOf(field);

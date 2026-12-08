@@ -10,6 +10,7 @@ import {
 import type { Archive } from './archive';
 import type { ArchiveSource } from './archiveSource';
 import { parseNodeUri } from './nodeAddress';
+import { l10n } from '../../core/l10n';
 
 export interface LoadOrderHost {
   getSources(): readonly ArchiveSource[];
@@ -19,6 +20,7 @@ export interface LoadOrderHost {
 interface FileOrigin {
   source: ArchiveSource;
   archive?: string;
+  gamePath: string;
 }
 
 interface BuiltStacks {
@@ -67,6 +69,19 @@ export class LoadOrder {
     return this.findOrigin(uri)?.source;
   }
 
+  public getGamePath(uri: Uri): string | undefined {
+    return this.findOrigin(uri)?.gamePath || undefined;
+  }
+
+  public describeOrigin(uri: Uri): string | undefined {
+    const origin = this.findOrigin(uri);
+
+    return (
+      origin &&
+      (origin.archive ? `${origin.source.label} › ${origin.archive}` : l10n.t('{0} (loose)', origin.source.label))
+    );
+  }
+
   private findOrigin(uri: Uri): FileOrigin | undefined {
     const { sources } = this.getBuilt();
     const key = `${uri.scheme}:${uri.path.toLowerCase()}`;
@@ -81,16 +96,26 @@ export class LoadOrder {
     if (uri.scheme === SCHEME) {
       const id = uri.path.split('/')[1]?.toLowerCase();
       const source = sources.find((each) => each.id.toLowerCase() === id);
-      const archive =
-        source && parseNodeUri(uri, this.host.getArchivesOf(source.id))?.archive;
+      const resolved = source && parseNodeUri(uri, this.host.getArchivesOf(source.id));
 
-      origin = source && { source, archive: archive?.pathInSource ?? '' };
+      origin = source && {
+        source,
+        archive: resolved?.archive.pathInSource ?? '',
+        gamePath: resolved?.entryPath.toLowerCase() ?? '',
+      };
     } else if (uri.scheme === 'file') {
       const source = sources
         .filter((each) => isInsideSource(uri.fsPath, each.baseUri.fsPath))
         .sort((a, b) => b.baseUri.fsPath.length - a.baseUri.fsPath.length)[0];
 
-      origin = source && { source };
+      origin = source && {
+        source,
+        gamePath: uri.fsPath
+          .slice(source.baseUri.fsPath.length)
+          .replace(/\\/g, '/')
+          .replace(/^\/+/, '')
+          .toLowerCase(),
+      };
     }
 
     this.origins.set(key, origin ?? null);

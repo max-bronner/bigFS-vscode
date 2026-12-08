@@ -46,6 +46,7 @@ import type {
   SnapshotFormat,
 } from "../../platform/webview/snapshotEditor";
 import { describeError } from '../../core/errors';
+import { l10n } from '../../core/l10n';
 
 export const CAH_VIEW_TYPE = "bigfs.cahEditor";
 
@@ -84,7 +85,7 @@ const parseWholeNumber = (text: string | undefined, what: string): number => {
   const value = Number(text);
 
   if (!/^\d+$/.test((text ?? "").trim()) || value > MAX_U32) {
-    throw new Error(`${what} must be a whole number from 0 to ${MAX_U32}`);
+    throw new Error(vscode.l10n.t('{0} must be a whole number from 0 to {1}', what, MAX_U32));
   }
   return value;
 };
@@ -92,7 +93,7 @@ const parseWholeNumber = (text: string | undefined, what: string): number => {
 const checkName = (text: string, what: string): string => {
   if (/[^\x01-\xff]/.test(text)) {
     throw new Error(
-      `${what} is stored one byte per character, so it cannot hold a NUL or characters beyond Latin-1`,
+      vscode.l10n.t('{0} is stored one byte per character, so it cannot hold a NUL or characters beyond Latin-1', what),
     );
   }
   return text;
@@ -103,7 +104,7 @@ const toHex = (packed: number): string =>
 
 const toPacked = (previous: number, hex: string): number => {
   if (!/^#[0-9a-f]{6}$/i.test(hex)) {
-    throw new Error(`"${hex}" is not a colour`);
+    throw new Error(vscode.l10n.t('"{0}" is not a colour', hex));
   }
   return (((previous >>> 24) << 24) | Number.parseInt(hex.slice(1), 16)) >>> 0;
 };
@@ -129,13 +130,13 @@ const renderHtml = (webview: vscode.Webview, extensionUri: vscode.Uri): string =
   #notice { position: fixed; bottom: 8px; left: 12px; right: 12px; padding: 6px 10px; background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); }
 `,
     body: `<div id="banner" hidden></div>
-<h2>Hero</h2><div class="grid" id="hero"></div>
-<h2>Colours</h2><div class="grid" id="colors"></div>
-<h2>Attribute points</h2><div id="points" class="muted"></div>
-<h2>Powers</h2><table><thead><tr><th>Slot</th><th>Command button</th><th>Level</th><th>Power</th><th></th></tr></thead><tbody id="powers"></tbody></table>
-<h2>Bling and upgrades</h2><table><thead><tr><th>Group</th><th>Index</th><th>Choice</th><th></th></tr></thead><tbody id="blings"></tbody></table>
-<p><button id="addBling">Add bling</button></p>
-<h2>File</h2><div class="grid" id="file"></div>
+<h2>${l10n.t('Hero')}</h2><div class="grid" id="hero"></div>
+<h2>${l10n.t('Colours')}</h2><div class="grid" id="colors"></div>
+<h2>${l10n.t('Attribute points')}</h2><div id="points" class="muted"></div>
+<h2>${l10n.t('Powers')}</h2><table><thead><tr><th>${l10n.t('Slot')}</th><th>${l10n.t('Command button')}</th><th>${l10n.t('Level')}</th><th>${l10n.t('Power')}</th><th></th></tr></thead><tbody id="powers"></tbody></table>
+<h2>${l10n.t('Bling and upgrades')}</h2><table><thead><tr><th>${l10n.t('Group')}</th><th>${l10n.t('Index')}</th><th>${l10n.t('Choice')}</th><th></th></tr></thead><tbody id="blings"></tbody></table>
+<p><button id="addBling">${l10n.t('Add bling')}</button></p>
+<h2>${l10n.t('File')}</h2><div class="grid" id="file"></div>
 <div id="notice" hidden></div>`,
   });
 
@@ -179,7 +180,7 @@ export class CahEditorProvider implements vscode.CustomEditorProvider<CahDocumen
     mutate: (record: CahRecord) => void,
   ): void {
     if (document.isReadOnly) {
-      throw new Error("This hero file is read-only");
+      throw new Error(vscode.l10n.t('This hero file is read-only'));
     }
 
     const after = cloneCahRecord(document.snapshot);
@@ -300,12 +301,12 @@ export class CahEditorProvider implements vscode.CustomEditorProvider<CahDocumen
       classes:
         system?.classes.map((entry, at) => ({
           index: at,
-          label: text(entry.nameTag) ?? entry.upgrade ?? `Class ${at}`,
+          label: text(entry.nameTag) ?? entry.upgrade ?? vscode.l10n.t('Class {0}', at),
         })) ?? [],
       subclasses:
         chosenClass?.subclasses.map((entry, at) => ({
           index: at,
-          label: text(entry.nameTag) ?? entry.upgrade ?? `Subclass ${at}`,
+          label: text(entry.nameTag) ?? entry.upgrade ?? vscode.l10n.t('Subclass {0}', at),
         })) ?? [],
       colors: record.colors.map((packed) => ({
         hex: toHex(packed),
@@ -404,60 +405,60 @@ export class CahEditorProvider implements vscode.CustomEditorProvider<CahDocumen
         if (name === document.snapshot.name) {
           return;
         }
-        return this.change(document, "Rename hero", (record) => {
+        return this.change(document, vscode.l10n.t('Rename hero'), (record) => {
           record.name = name;
         });
       }
       case "setId": {
-        const id = checkName(value.trim(), "The id");
+        const id = checkName(value.trim(), vscode.l10n.t('The id'));
 
         if (/[^A-Za-z0-9]/.test(id)) {
-          throw new Error("The id may hold letters and digits only");
+          throw new Error(vscode.l10n.t('The id may hold letters and digits only'));
         }
-        return this.change(document, "Change id", (record) => {
+        return this.change(document, vscode.l10n.t('Change id'), (record) => {
           record.id = id;
         });
       }
       case "setClass": {
-        const classIndex = parseWholeNumber(value, "The class");
+        const classIndex = parseWholeNumber(value, vscode.l10n.t('The class'));
 
-        return this.change(document, "Change class", (record) => {
+        return this.change(document, vscode.l10n.t('Change class'), (record) => {
           record.classIndex = classIndex;
           record.subclassIndex = 0;
         });
       }
       case "setSubclass": {
-        const subclassIndex = parseWholeNumber(value, "The subclass");
+        const subclassIndex = parseWholeNumber(value, vscode.l10n.t('The subclass'));
 
-        return this.change(document, "Change subclass", (record) => {
+        return this.change(document, vscode.l10n.t('Change subclass'), (record) => {
           record.subclassIndex = subclassIndex;
         });
       }
       case "setColor": {
         if (at < 0 || at > 2) {
-          throw new Error("The hero has three colours");
+          throw new Error(vscode.l10n.t('The hero has three colours'));
         }
-        return this.change(document, "Change colour", (record) => {
+        return this.change(document, vscode.l10n.t('Change colour'), (record) => {
           record.colors[at] = toPacked(record.colors[at], value);
         });
       }
       case "setPower": {
         if (at < 0 || at >= POWER_SLOTS) {
-          throw new Error(`A hero has ${POWER_SLOTS} power slots`);
+          throw new Error(vscode.l10n.t('A hero has {0} power slots', POWER_SLOTS));
         }
 
         const field = message.field;
         const button =
-          field === "button" ? checkName(value.trim(), "The button") : "";
+          field === "button" ? checkName(value.trim(), vscode.l10n.t('The button')) : "";
         const number =
           field === "level" || field === "slot"
-            ? parseWholeNumber(value, "The power field")
+            ? parseWholeNumber(value, vscode.l10n.t('The power field'))
             : 0;
 
         if (field !== "button" && field !== "level" && field !== "slot") {
-          throw new Error("Unknown power field");
+          throw new Error(vscode.l10n.t('Unknown power field'));
         }
-        return this.change(document, "Edit power", (record) => {
+        return this.change(document, vscode.l10n.t('Edit power'), (record) => {
           if (field === "button") {
             record.powers[at].button = button;
           } else {
@@ -467,44 +468,44 @@ export class CahEditorProvider implements vscode.CustomEditorProvider<CahDocumen
       }
       case "clearPower":
         if (at < 0 || at >= POWER_SLOTS) {
-          throw new Error(`A hero has ${POWER_SLOTS} power slots`);
+          throw new Error(vscode.l10n.t('A hero has {0} power slots', POWER_SLOTS));
         }
-        return this.change(document, "Clear power", (record) => {
+        return this.change(document, vscode.l10n.t('Clear power'), (record) => {
           record.powers[at] = { button: "", level: 0, slot: 0 };
         });
       case "addBling": {
-        const group = checkName(value.trim(), "The bling group");
+        const group = checkName(value.trim(), vscode.l10n.t('The bling group'));
 
         if (!group) {
-          throw new Error("A bling needs a group name");
+          throw new Error(vscode.l10n.t('A bling needs a group name'));
         }
-        return this.change(document, "Add bling", (record) => {
+        return this.change(document, vscode.l10n.t('Add bling'), (record) => {
           record.blings.push({ group, index: 0 });
         });
       }
       case "removeBling":
         if (!document.snapshot.blings[at]) {
-          throw new Error("The bling list changed; try again");
+          throw new Error(vscode.l10n.t('The bling list changed; try again'));
         }
-        return this.change(document, "Remove bling", (record) => {
+        return this.change(document, vscode.l10n.t('Remove bling'), (record) => {
           record.blings.splice(at, 1);
         });
       case "setBling": {
         if (!document.snapshot.blings[at]) {
-          throw new Error("The bling list changed; try again");
+          throw new Error(vscode.l10n.t('The bling list changed; try again'));
         }
 
         const group =
           message.field === "group"
-            ? checkName(value.trim(), "The bling group")
+            ? checkName(value.trim(), vscode.l10n.t('The bling group'))
             : "";
         const index =
-          message.field === "index" ? parseWholeNumber(value, "The bling index") : 0;
+          message.field === "index" ? parseWholeNumber(value, vscode.l10n.t('The bling index')) : 0;
 
         if (message.field === "group" && !group) {
-          throw new Error("A bling needs a group name");
+          throw new Error(vscode.l10n.t('A bling needs a group name'));
         }
-        return this.change(document, "Edit bling", (record) => {
+        return this.change(document, vscode.l10n.t('Edit bling'), (record) => {
           if (message.field === "group") {
             record.blings[at].group = group;
           } else {
@@ -518,7 +519,7 @@ export class CahEditorProvider implements vscode.CustomEditorProvider<CahDocumen
   public async saveCustomDocument(document: CahDocument): Promise<void> {
     if (document.isReadOnly) {
       throw new Error(
-        "This hero file is read-only (a game install is never written to). Use Save As to keep a copy.",
+        vscode.l10n.t('This hero file is read-only (a game install is never written to). Use Save As to keep a copy.'),
       );
     }
     await saveSnapshot(document, CAH_FORMAT);

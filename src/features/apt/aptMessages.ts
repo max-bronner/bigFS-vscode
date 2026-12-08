@@ -72,7 +72,7 @@ const HANDLERS: {
       );
     } catch (error) {
       script = {
-        text: `Cannot decode: ${describeError(error)}`,
+        text: vscode.l10n.t('Cannot decode: {0}', describeError(error)),
         mode: 'listing' as const,
       };
     }
@@ -138,7 +138,7 @@ const HANDLERS: {
 
   async geometry(message, { document, record }) {
     if (!areRunsWellFormed(message.runs)) {
-      throw new Error('The geometry is not well formed');
+      throw new Error(vscode.l10n.t('The geometry is not well formed'));
     }
     await record(document, 'geometry', async () =>
       document.setGeometry(Number(message.shape), message.runs),
@@ -148,7 +148,7 @@ const HANDLERS: {
   async importTexture(message, { document, record }) {
     const pixels = new Uint8Array(message.pixels);
 
-    await record(document, 'import texture', async () => {
+    await record(document, vscode.l10n.t('import texture'), async () => {
       const image = await document.addTexture(
         Number(message.width),
         Number(message.height),
@@ -240,7 +240,7 @@ const HANDLERS: {
     const location = await library.locate(String(message.name), document.uri);
 
     if (!location) {
-      throw new Error(`No install holds ${String(message.name)}.apt`);
+      throw new Error(vscode.l10n.t('No install holds {0}.apt', String(message.name)));
     }
 
     const uri = location.uri.toString();

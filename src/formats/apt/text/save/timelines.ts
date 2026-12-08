@@ -10,6 +10,7 @@ import { alignLists, checkAppended, getAlignmentKey } from './alignLists';
 import { isSameFloat, areSameFloats } from './sameFloats';
 import type { SaveSession } from './saveSession';
 import { TextSaveError } from './textSaveError';
+import { l10n } from '../../../../core/l10n';
 
 export const saveTimelines = (session: SaveSession, after: MovieText): void => {
   for (const next of after.characters) {
@@ -39,7 +40,7 @@ const saveTimeline = (
   let before = readTimelineFrames(session, timeline);
 
   if (!after.length) {
-    throw new TextSaveError('A timeline keeps at least one frame', line);
+    throw new TextSaveError(l10n.t('A timeline keeps at least one frame'), line);
   }
   for (let count = before.length; count < after.length; count++) {
     session.apply({ kind: 'addFrame', timeline });
@@ -192,11 +193,11 @@ const addItem = (
       return offsetOfLast();
     case 'initAction':
       throw new TextSaveError(
-        'An init action cannot be added from text; add a frame action instead',
+        l10n.t('An init action cannot be added from text; add a frame action instead'),
         line,
       );
     case 'unknown':
-      throw new TextSaveError('An unknown item cannot be added', line);
+      throw new TextSaveError(l10n.t('An unknown item cannot be added'), line);
   }
 };
 
@@ -247,7 +248,7 @@ const saveItem = (
       break;
     case 'unknown':
       if (was.type === 'unknown' && was.itemType !== next.itemType) {
-        throw new TextSaveError('An unknown item keeps its type', line);
+        throw new TextSaveError(l10n.t('An unknown item keeps its type'), line);
       }
       break;
     case 'place':
@@ -271,7 +272,7 @@ const savePlacement = (
 
   if (((was.flags ^ next.flags) & ~0xff) !== 0) {
     throw new TextSaveError(
-      'flags= above 0xff are not gated by a field and cannot change',
+      l10n.t('flags= above 0xff are not gated by a field and cannot change'),
       line,
     );
   }
@@ -358,7 +359,7 @@ const saveClipActions = (
     JSON.stringify([action.events, action.script.text]),
   );
 
-  checkAppended(pairs, after, 'clip action');
+  checkAppended(pairs, after, l10n.t('clip action'));
   pairs
     .filter(([, j]) => j === undefined)
     .map(([i]) => i!)

@@ -1,3 +1,4 @@
+import { l10n } from '../../core/l10n';
 export interface RiffChunk {
   id: string;
   data: Uint8Array;
@@ -19,7 +20,7 @@ export const readRiffChunks = (
     const dataStart = at + HEADER_LENGTH;
 
     if (size > bytes.length - dataStart) {
-      throw new Error(`${context}: a chunk at byte ${at} runs past the end`);
+      throw new Error(l10n.t('{0}: a chunk at byte {1} runs past the end', context, at));
     }
 
     chunks.push({

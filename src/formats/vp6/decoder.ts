@@ -11,6 +11,7 @@ import {
 } from './prediction';
 import type { MvCandidates } from './prediction';
 import * as T from './tables';
+import { l10n } from '../../core/l10n';
 
 const TOKEN_LARGE = 5;
 const TOKEN_EOB = 42;
@@ -75,19 +76,19 @@ const parseHeader = (
 
     if (version < 6 || version > 8) {
       throw new Error(
-        `VP6 bitstream version ${version} is not supported (6 to 8)`,
+        l10n.t('VP6 bitstream version {0} is not supported (6 to 8)', version),
       );
     }
 
     profile = br.read(2);
 
     if (profile !== PROFILE_SIMPLE && profile !== PROFILE_ADVANCED) {
-      throw new Error(`VP6 profile ${profile} is not supported (0 or 3)`);
+      throw new Error(l10n.t('VP6 profile {0} is not supported (0 or 3)', profile));
     }
 
     interlaced = br.readBool();
   } else if (st.version === 0) {
-    throw new Error('VP6 inter frame without a preceding key frame');
+    throw new Error(l10n.t('VP6 inter frame without a preceding key frame'));
   } else {
     [version, profile, interlaced] = [st.version, st.profile, st.interlaced];
   }
@@ -98,7 +99,7 @@ const parseHeader = (
     offset = br.read(16);
 
     if (offset <= (isIntra ? 6 : 2)) {
-      throw new Error('VP6 frame header invalid: coefficient partition offset');
+      throw new Error(l10n.t('VP6 frame header invalid: coefficient partition offset'));
     }
 
     multistream = true;
@@ -126,7 +127,7 @@ const parseHeader = (
     bc.readBits(8);
 
     if (!header.mbWidth || !header.mbHeight) {
-      throw new Error('VP6 frame header invalid: zero macroblock dimension');
+      throw new Error(l10n.t('VP6 frame header invalid: zero macroblock dimension'));
     }
 
     bc.readBits(2);
@@ -137,7 +138,7 @@ const parseHeader = (
       st.loopFilter = bc.readBool();
 
       if (st.loopFilter && bc.readBool()) {
-        throw new Error('VP6 frame header invalid: loop filter type');
+        throw new Error(l10n.t('VP6 frame header invalid: loop filter type'));
       }
 
       if (version === 8) {
@@ -236,7 +237,7 @@ export class Vp6Decoder {
 
     if (header.multistream && header.offset >= frame.length) {
       throw new Error(
-        'VP6 frame truncated: coefficient partition offset past the frame',
+        l10n.t('VP6 frame truncated: coefficient partition offset past the frame'),
       );
     }
 
@@ -252,7 +253,7 @@ export class Vp6Decoder {
         this.setDimensions(header.mbWidth, header.mbHeight);
       }
     } else if (!this.last) {
-      throw new Error('VP6 inter frame without a preceding key frame');
+      throw new Error(l10n.t('VP6 inter frame without a preceding key frame'));
     }
 
     const work = this.work;
@@ -356,7 +357,7 @@ export class Vp6Decoder {
         const coeffOverrun = reader.kind === 'bool' ? reader.bc.overrun : 0;
 
         if (bc.overrun > MAX_OVERRUN || coeffOverrun > MAX_OVERRUN) {
-          throw new Error('VP6 frame truncated: bool-coded data ran out');
+          throw new Error(l10n.t('VP6 frame truncated: bool-coded data ran out'));
         }
       }
 
@@ -544,7 +545,7 @@ export class Vp6Decoder {
       const source = reference === Ref.Golden ? this.golden : this.last;
 
       if (!source) {
-        throw new Error('VP6 inter frame without a preceding key frame');
+        throw new Error(l10n.t('VP6 inter frame without a preceding key frame'));
       }
 
       predictMb(frame, source, mbX, mbY, type, mv, fourMv, this.filter);
@@ -907,7 +908,7 @@ const decodeBlock = (
   const dcProbs = model.dcTokenProbs[topCtx + leftCtx];
 
   if (!dcProbs) {
-    throw new Error('VP6 frame data invalid: coefficient context');
+    throw new Error(l10n.t('VP6 frame data invalid: coefficient context'));
   }
 
   const probs = [...dcProbs, ...model.dcValueProbs.slice(5)];
@@ -944,7 +945,7 @@ const decodeBlock = (
       index += decodeZeroRun(bc, zeroRunProbs[index >= 7 ? 1 : 0]);
 
       if (index > 64) {
-        throw new Error('VP6 frame data invalid: zero run past the block end');
+        throw new Error(l10n.t('VP6 frame data invalid: zero run past the block end'));
       }
     }
   }
@@ -1053,7 +1054,7 @@ const decodeBlockHuff = (
       index += symbol < 8 ? symbol : br.read(6) + 8;
 
       if (index > 64) {
-        throw new Error('VP6 frame data invalid: zero run past the block end');
+        throw new Error(l10n.t('VP6 frame data invalid: zero run past the block end'));
       }
     }
   }

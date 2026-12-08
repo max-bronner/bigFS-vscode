@@ -5,20 +5,21 @@ import type {
   SheetRow,
   ToSheetPage,
 } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const LABELS: Record<string, string> = {
-  side: 'Side',
-  cost: 'Cost',
-  time: 'Build time',
-  commandPoints: 'Command points',
-  health: 'Health',
-  vision: 'Vision',
-  speed: 'Speed',
-  armor: 'Armor',
-  weapon: 'Weapon',
-  damage: 'Damage',
-  range: 'Range',
-  delay: 'Delay',
+  side: l10n.t('Side'),
+  cost: l10n.t('Cost'),
+  time: l10n.t('Build time'),
+  commandPoints: l10n.t('Command points'),
+  health: l10n.t('Health'),
+  vision: l10n.t('Vision'),
+  speed: l10n.t('Speed'),
+  armor: l10n.t('Armor'),
+  weapon: l10n.t('Weapon'),
+  damage: l10n.t('Damage'),
+  range: l10n.t('Range'),
+  delay: l10n.t('Delay'),
   dps: 'Damage/s',
 };
 const PAGE = 400;
@@ -147,13 +148,13 @@ const createCellElement = (row: SheetRow, column: string) => {
     td.title = cell.derived;
   } else if (cell.from) {
     td.classList.add('inherited');
-    td.title = `From ${cell.from}; double-click to edit it there`;
+    td.title = l10n.t('From {0}; double-click to edit it there', cell.from);
   } else if (cell.shared && cell.shared > 1) {
-    td.title = `Written in the weapon, which ${cell.shared} templates fire`;
+    td.title = l10n.t('Written in the weapon, which {0} templates fire', cell.shared);
   }
 
   if (cell.written) {
-    td.title = `${td.title ? `${td.title}. ` : ''}Written as ${cell.written}`;
+    td.title = l10n.t('{0}Written as {1}', td.title ? `${td.title}. ` : '', cell.written);
   }
 
   if (cell.uri) {
@@ -170,7 +171,7 @@ const createRowElement = (row: SheetRow) => {
 
   name.className = 'name';
   name.textContent = row.name;
-  name.title = `${row.keyword}${row.parent ? ` of ${row.parent}` : ''}. Click to open.`;
+  name.title = l10n.t('{0}{1}. Click to open.', row.keyword, row.parent ? l10n.t(' of {0}', row.parent) : '');
   name.onclick = () => vscode.postMessage({ kind: 'open', row: row.name });
   tr.append(name, ...state.columns.map((column) => createCellElement(row, column)));
 
@@ -180,7 +181,7 @@ const createRowElement = (row: SheetRow) => {
 const showMoreHint = (rowCount: number) => {
   $('more').textContent =
     rowCount > state.shown
-      ? `Showing ${state.shown}; scroll to the end for more`
+      ? l10n.t('Showing {0}; scroll to the end for more', state.shown)
       : '';
 };
 
@@ -197,7 +198,7 @@ const render = () => {
       const th = document.createElement('th');
 
       th.textContent =
-        (column === 'name' ? 'Name' : LABELS[column] || column) +
+        (column === 'name' ? l10n.t('Name') : LABELS[column] || column) +
         (state.sort === column ? (state.descending ? ' ▼' : ' ▲') : '');
       th.onclick = () => {
         state.descending = state.sort === column ? !state.descending : false;
@@ -211,7 +212,7 @@ const render = () => {
 
   const rows = getVisibleRows().sort(compare);
 
-  $('count').textContent = `${rows.length} of ${state.rows.length} templates`;
+  $('count').textContent = l10n.t('{0} of {1} templates', rows.length, state.rows.length);
   $('rows').replaceChildren(...rows.slice(0, state.shown).map(createRowElement));
   showMoreHint(rows.length);
 };
@@ -238,7 +239,7 @@ window.addEventListener('scroll', () => {
 
 window.addEventListener('message', ({ data }: MessageEvent<ToSheetPage>) => {
   if (data.kind === 'loading') {
-    $('count').textContent = 'Reading the definitions…';
+    $('count').textContent = l10n.t('Reading the definitions…');
   } else if (data.kind === 'rows') {
     state.rows = data.rows;
     state.columns = data.columns;
@@ -250,7 +251,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToSheetPage>) => {
     const chosen = side.value;
 
     side.replaceChildren(
-      new Option('All sides', ''),
+      new Option(l10n.t('All sides'), ''),
       ...sides.map((each) => new Option(each, each)),
     );
     side.value = sides.includes(chosen) ? chosen : '';

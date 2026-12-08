@@ -1,5 +1,6 @@
 import { createFrameRequests } from './createFrameRequests';
 import type { FromPreviewPage, VideoMessage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 interface Movie {
   info: VideoMessage;
@@ -39,7 +40,7 @@ export const showMovie = (
 
   const facts = document.createElement('p');
 
-  facts.textContent = `${info.width} × ${info.height} · ${info.frameCount} frames · ${info.framesPerSecond.toFixed(2)} fps${info.hasAlpha ? ' · with alpha' : ''} · no sound: EA movies keep it in a separate file`;
+  facts.textContent = l10n.t('{0} × {1} · {2} frames · {3} fps{4} · no sound: EA movies keep it in a separate file', info.width, info.height, info.frameCount, info.framesPerSecond.toFixed(2), info.hasAlpha ? l10n.t(' · with alpha') : '');
   main.replaceChildren(bar, canvas, facts);
 
   const context = canvas.getContext('2d')!;
@@ -55,13 +56,13 @@ export const showMovie = (
   );
   const request = requests.want;
   const update = () => {
-    play.textContent = movie.playing ? 'Pause' : 'Play';
+    play.textContent = movie.playing ? l10n.t('Pause') : l10n.t('Play');
 
     if (!slider.matches(':active')) {
       slider.value = String(movie.frame);
     }
 
-    label.textContent = `frame ${movie.frame + 1} / ${info.frameCount}`;
+    label.textContent = l10n.t('frame {0} / {1}', movie.frame + 1, info.frameCount);
   };
 
   play.onclick = () => {

@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 export interface AssetEntry {
   name: string;
   kind: number;
@@ -82,7 +84,7 @@ export const parseAssetCatalogue = (bytes: Uint8Array): AssetCatalogue => {
     bytes.length < HEADER_LENGTH ||
     String.fromCharCode(...bytes.subarray(0, 4)) !== MAGIC
   ) {
-    throw new Error('Not an asset catalogue: asset.dat starts with "ALAE"');
+    throw new Error(l10n.t('Not an asset catalogue: asset.dat starts with "ALAE"'));
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -90,14 +92,14 @@ export const parseAssetCatalogue = (bytes: Uint8Array): AssetCatalogue => {
 
   if (version !== ASSET_CATALOGUE_VERSION) {
     throw new Error(
-      `Asset catalogue version 0x${version.toString(16)} is not the 0x102 both games ship`,
+      l10n.t('Asset catalogue version 0x{0} is not the 0x102 both games ship', version.toString(16)),
     );
   }
 
   let at = HEADER_LENGTH;
   const need = (length: number, what: string) => {
     if (length > bytes.length - at) {
-      throw new Error(`The ${what} at byte ${at} runs past the end of the file`);
+      throw new Error(l10n.t('The {0} at byte {1} runs past the end of the file', what, at));
     }
   };
   const u16 = (what: string) => {
@@ -118,7 +120,7 @@ export const parseAssetCatalogue = (bytes: Uint8Array): AssetCatalogue => {
     const length = bytes[at];
 
     if (!length) {
-      throw new Error(`The ${what} at byte ${at} is empty`);
+      throw new Error(l10n.t('The {0} at byte {1} is empty', what, at));
     }
 
     need(1 + length, what);
@@ -129,7 +131,7 @@ export const parseAssetCatalogue = (bytes: Uint8Array): AssetCatalogue => {
   const checkCount = (count: number, minLength: number, what: string) => {
     if (count * minLength > bytes.length - at) {
       throw new Error(
-        `${count} ${what} claimed before byte ${at} need more bytes than the file has left`,
+        l10n.t('{0} {1} claimed before byte {2} need more bytes than the file has left', count, what, at),
       );
     }
   };
@@ -141,17 +143,17 @@ export const parseAssetCatalogue = (bytes: Uint8Array): AssetCatalogue => {
   checkCount(recordCount, MIN_RECORD_LENGTH, 'records');
 
   for (let index = 0; index < recordCount; index++) {
-    const recordName = name("record's name");
+    const recordName = name(l10n.t('record\'s name'));
     const low = u32('timestamp');
     const high = u32('timestamp');
-    const entryCount = u16('entry count');
+    const entryCount = u16(l10n.t('entry count'));
     const entries: AssetEntry[] = [];
 
-    checkCount(entryCount, MIN_ENTRY_LENGTH, `entries of ${recordName}`);
+    checkCount(entryCount, MIN_ENTRY_LENGTH, l10n.t('entries of {0}', recordName));
 
     for (let entry = 0; entry < entryCount; entry++) {
       entries.push({
-        name: name("entry's name"),
+        name: name(l10n.t('entry\'s name')),
         kind: u32('kind'),
         offset: u32('offset'),
         size: u32('size'),
@@ -166,12 +168,12 @@ export const parseAssetCatalogue = (bytes: Uint8Array): AssetCatalogue => {
   checkCount(dependencyCount, MIN_DEPENDENCY_LENGTH, 'dependencies');
 
   for (let index = 0; index < dependencyCount; index++) {
-    const file = name("dependency's file");
-    const subAsset = name("dependency's sub-asset");
-    const count = u16('reference count');
+    const file = name(l10n.t('dependency\'s file'));
+    const subAsset = name(l10n.t('dependency\'s sub-asset'));
+    const count = u16(l10n.t('reference count'));
     const references: string[] = [];
 
-    checkCount(count, MIN_REFERENCE_LENGTH, `references of ${file}`);
+    checkCount(count, MIN_REFERENCE_LENGTH, l10n.t('references of {0}', file));
 
     for (let reference = 0; reference < count; reference++) {
       references.push(name('reference'));
@@ -182,7 +184,7 @@ export const parseAssetCatalogue = (bytes: Uint8Array): AssetCatalogue => {
 
   if (at !== bytes.length) {
     throw new Error(
-      `${bytes.length - at} bytes follow the tables, which a catalogue never has`,
+      l10n.t('{0} bytes follow the tables, which a catalogue never has', bytes.length - at),
     );
   }
 
@@ -199,7 +201,7 @@ export const writeAssetCatalogue = (catalogue: AssetCatalogue): Uint8Array => {
 
     if (!text.length || text.length > MAX_NAME_LENGTH || !isLatin1) {
       throw new Error(
-        `"${text}" cannot be stored: a catalogue name is 1 to 255 Latin-1 characters`,
+        l10n.t('"{0}" cannot be stored: a catalogue name is 1 to 255 Latin-1 characters', text),
       );
     }
 
@@ -207,7 +209,7 @@ export const writeAssetCatalogue = (catalogue: AssetCatalogue): Uint8Array => {
   };
   const listLength = (count: number, owner: string) => {
     if (count > MAX_LIST_LENGTH) {
-      throw new Error(`${owner} has ${count} items; a catalogue stores at most 65535`);
+      throw new Error(l10n.t('{0} has {1} items; a catalogue stores at most 65535', owner, count));
     }
 
     return 2;

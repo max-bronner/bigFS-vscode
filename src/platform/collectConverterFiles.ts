@@ -15,20 +15,25 @@ export const collectConverterFiles = async (
     extensions,
     kind,
     canSelectFolders = false,
+    active,
   }: {
     extensions: readonly string[];
     kind: string;
     canSelectFolders?: boolean;
+    active?: vscode.Uri;
   },
 ): Promise<ConverterFiles | undefined> => {
+  const fallback = active ? partitionByExtension([active], getFileName, extensions).accepted : [];
   const files = given.length
     ? given
-    : ((await vscode.window.showOpenDialog({
+    : fallback.length
+      ? fallback
+      : ((await vscode.window.showOpenDialog({
         canSelectMany: true,
         canSelectFiles: true,
         canSelectFolders,
         filters: { [kind]: [...extensions] },
-        openLabel: 'Choose',
+        openLabel: vscode.l10n.t('Choose'),
       })) ?? []);
 
   if (!files.length) {
@@ -63,12 +68,12 @@ export const collectConverterFiles = async (
 
   if (!accepted.length) {
     void vscode.window.showWarningMessage(
-      `None of the ${formatCount(files.length, 'file')} given is one of the ${kind} this converter takes.`,
+      vscode.l10n.t('None of the {0} given is one of the {1} this converter takes.', formatCount(files.length, vscode.l10n.t('file'), vscode.l10n.t('files')), kind),
     );
     return undefined;
   }
   return {
     accepted,
-    skipped: skipped.map((uri) => `${getFileName(uri)} (not one of the ${kind})`),
+    skipped: skipped.map((uri) => vscode.l10n.t('{0} (not one of the {1})', getFileName(uri), kind)),
   };
 };

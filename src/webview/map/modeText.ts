@@ -1,19 +1,5 @@
-export type MapMode =
-  | { kind: 'place'; template: string; waypoint: boolean }
-  | { kind: 'area' };
+import { l10n } from '../../core/l10n';
+export type MapMode = { kind: 'place'; template: string };
 
 export const describeMode = (mode: MapMode | undefined): string =>
-  !mode
-    ? ''
-    : mode.kind === 'place'
-      ? `Click the map to place ${mode.template} · Esc cancels`
-      : 'Click the map to add points · Enter finishes · Backspace removes the last · Esc cancels';
-
-export const pickAreaName = (taken: ReadonlySet<string>): string => {
-  let number = taken.size + 1;
-
-  while (taken.has(`Area ${number}`)) {
-    number++;
-  }
-  return `Area ${number}`;
-};
+  mode ? l10n.t('Click the map to place {0} · Esc cancels', mode.template) : '';

@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import type { RelatedModel } from '../../game/objects/findRelatedModels';
 import { layOutRelatedList } from '../../webview/preview/createRelatedPicker';
 import type { RelatedLine } from '../../webview/preview/createRelatedPicker';
-import { getWavePeaks } from '../../webview/preview/getWavePeaks';
+import { fitWavePeaks, getWavePeaks } from '../../webview/preview/getWavePeaks';
 
 const toText = (line: RelatedLine): string =>
   line.kind === 'heading'
@@ -115,5 +115,14 @@ suite('Preview side panels', () => {
     assert.deepStrictEqual(Array.from(getWavePeaks(wav, 1, 4)), [0, 0.5, 0, 0.5, -0.5, 0, -0.5, 0]);
     assert.strictEqual(getWavePeaks(new Uint8Array(wav.subarray(0, 40)), 1, 4).length, 0);
     assert.strictEqual(getWavePeaks(Uint8Array.from([1, 2, 3]), 1, 4).length, 0);
+  });
+
+  test('peaks scanned once fit a narrower or wider canvas without the samples', () => {
+    const scanned = Float32Array.from([-0.5, 0.25, -1, 0, 0, 0.75, -0.25, 1]);
+
+    assert.deepStrictEqual(Array.from(fitWavePeaks(scanned, 2)), [-1, 0.25, -0.25, 1]);
+    assert.deepStrictEqual(Array.from(fitWavePeaks(scanned, 4)), Array.from(scanned));
+    assert.deepStrictEqual(Array.from(fitWavePeaks(scanned.subarray(0, 4), 4)), [-0.5, 0.25, -0.5, 0.25, -1, 0, -1, 0]);
+    assert.strictEqual(fitWavePeaks(new Float32Array(0), 4).length, 0);
   });
 });

@@ -1,5 +1,6 @@
 import { writeVp6 } from './container';
 import { Vp6Encoder, pictureFromRgba } from './encoder';
+import { l10n } from '../../core/l10n';
 
 export interface FrameSource {
   width: number;
@@ -26,20 +27,20 @@ export const validateMovieSize = (
   height: number,
 ): string | undefined => {
   if (!Number.isInteger(width) || !Number.isInteger(height)) {
-    return 'A movie is whole pixels a side';
+    return l10n.t('A movie is whole pixels a side');
   }
   if (width < 1 || height < 1 || width > MAX_SIDE || height > MAX_SIDE) {
-    return `A VP6 movie is 1 to ${MAX_SIDE} pixels a side`;
+    return l10n.t('A VP6 movie is 1 to {0} pixels a side', MAX_SIDE);
   }
   if (width % 2) {
-    return 'The width must be even; the game draws a movie of odd width skewed';
+    return l10n.t('The width must be even; the game draws a movie of odd width skewed');
   }
   return undefined;
 };
 
 export const getGameWidthWarning = (width: number): string | undefined =>
   width > MAX_GAME_WIDTH
-    ? `The BFME games' engine plays movies up to ${MAX_GAME_WIDTH} pixels wide, so the game may crash at this width.`
+    ? l10n.t('The BFME games\' engine plays movies up to {0} pixels wide, so the game may crash at this width.', MAX_GAME_WIDTH)
     : undefined;
 
 const toEven = (value: number) => Math.max(2, 2 * Math.round(value / 2));
@@ -87,7 +88,7 @@ export const encodeMovie = async (
       break;
     }
     if (rgba.length < width * height * 4) {
-      throw new Error(`Frame ${frames.length + 1} is smaller than the movie`);
+      throw new Error(l10n.t('Frame {0} is smaller than the movie', frames.length + 1));
     }
     const forceKey = frames.length % keyInterval === 0;
     const coded = colour.encode(pictureFromRgba(rgba, width, height), forceKey);
@@ -104,7 +105,7 @@ export const encodeMovie = async (
   }
 
   if (!frames.length) {
-    throw new Error('The source has no frames');
+    throw new Error(l10n.t('The source has no frames'));
   }
   return writeVp6({
     width,

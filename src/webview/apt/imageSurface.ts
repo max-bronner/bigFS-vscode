@@ -15,6 +15,7 @@ import { EMPTY_SURFACE } from './scene';
 import type { Leaf } from './scene';
 import { state } from './state';
 import { paintPlaceholder } from './surfacePlaceholder';
+import { l10n } from '../../core/l10n';
 
 export const getImageKey = (gadget: Gadget): string =>
   getSurfaceKey(
@@ -51,7 +52,7 @@ const paintImage = (
     paintPlaceholder(
       ctx,
       [left, top, right, bottom],
-      image === null ? `[no MappedImage ${name}]` : `[image ${name || '?'}]`,
+      image === null ? l10n.t('[no MappedImage {0}]', name) : l10n.t('[image {0}]', name || '?'),
     );
     return;
   }

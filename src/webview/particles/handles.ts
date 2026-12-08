@@ -1,6 +1,7 @@
 import type { NumericField } from '../../formats/particles/particleValueEdits';
 import type { ParticleDef, Vec3 } from '../../formats/particles/particleDef';
 import { $, library, post, state, viewer, world } from './page';
+import { l10n } from '../../core/l10n';
 
 interface Handle {
   at: Vec3;
@@ -120,7 +121,7 @@ const listHandles = (def: ParticleDef): Handle[] => {
             factor: 1,
             ids: [field.id],
             values: [valueOf(field)],
-            label: `half ${part}`,
+            label: l10n.t('half {0}', part),
           },
         ];
       });

@@ -4,6 +4,7 @@ import type { ObjectScene } from '../../game/objects/objectScene';
 import { createSoundButton } from '../shared/createSoundButton';
 import { element } from '../shared/element';
 import { $, post } from './page';
+import { l10n } from '../../core/l10n';
 
 const FILTERED_FROM = 8;
 
@@ -34,7 +35,7 @@ export const showVoices = (scene: ObjectScene): void => {
         const group = element('details', undefined, 'voice-group');
         const summary = element('summary', title);
 
-        group.open = !!query || (folds.get(title) ?? title === 'Selected');
+        group.open = !!query || (folds.get(title) ?? title === l10n.t('Selected'));
         summary.append(element('span', ` ${sounds.length}`, 'muted'));
         summary.onclick = () => {
           folds.set(title, !group.open);
@@ -42,7 +43,7 @@ export const showVoices = (scene: ObjectScene): void => {
         group.append(summary, ...sounds.map(createRow));
         return group;
       }),
-      ...(matching.length ? [] : [element('div', 'No sound matches', 'muted')]),
+      ...(matching.length ? [] : [element('div', l10n.t('No sound matches'), 'muted')]),
     );
   };
 

@@ -2,6 +2,7 @@ import type { ModelScene } from '../../formats/w3d/w3dScene';
 import { findModel, getLookKey, getModelError, loadModel, onStoreChanged } from './modelStore';
 import type { ModelLook } from './modelStore';
 import { $ } from './page';
+import { l10n } from '../../core/l10n';
 
 const main = {
   wanted: undefined as ModelLook | undefined,
@@ -23,7 +24,7 @@ const update = () => {
   if (scene === undefined) {
     loadModel(wanted);
   } else if (scene === null) {
-    $('notice').textContent = getModelError(key) ?? `${file} was not found`;
+    $('notice').textContent = getModelError(key) ?? l10n.t('{0} was not found', file);
   } else if (scene !== main.shown) {
     main.shown = scene;
     $('notice').textContent = '';

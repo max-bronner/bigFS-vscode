@@ -2,6 +2,7 @@ import type { Uri } from 'vscode';
 import { isDiskPathBelow } from '../../core/paths';
 import type { Archive } from './archive';
 import type { ArchiveSource } from './archiveSource';
+import { l10n } from '../../core/l10n';
 
 export interface FileLocation {
   container: string;
@@ -27,7 +28,7 @@ export const describeFileLocation = (
       );
 
     return source
-      ? { container: `${source.label} (loose)`, detail: [uri.fsPath, link].join('\n') }
+      ? { container: l10n.t('{0} (loose)', source.label), detail: [uri.fsPath, link].join('\n') }
       : undefined;
   }
 

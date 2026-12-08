@@ -26,13 +26,15 @@ const duplicate = async (
   line: number,
   givenName?: string,
 ): Promise<DuplicateResult | undefined> => {
+  await index.whenReady();
+
   const document = await vscode.workspace.openTextDocument(uri);
   const parsed = await documents.parse(document);
   const block = findBlockAt(parsed.blocks, line);
 
   if (!block?.name || !block.isClosed) {
     void vscode.window.showInformationMessage(
-      'Put the cursor in a definition that ends with End',
+      vscode.l10n.t('Put the cursor in a definition that ends with End'),
     );
     return undefined;
   }
@@ -41,13 +43,13 @@ const duplicate = async (
   const newName =
     givenName ??
     (await vscode.window.showInputBox({
-      prompt: `New name for the copy of ${block.keyword} ${oldName}`,
+      prompt: vscode.l10n.t('New name for the copy of {0} {1}', block.keyword, oldName),
       value: `${oldName}_Copy`,
       validateInput: (value) =>
         !NAME_PATTERN.test(value)
-          ? 'One word: letters, digits, _ . -'
+          ? vscode.l10n.t('One word: letters, digits, _ . -')
           : index.findDefinitions(block.keyword, value).length
-            ? `A ${block.keyword} named ${value} exists already`
+            ? vscode.l10n.t('A {0} named {1} exists already', block.keyword, value)
             : undefined,
     }));
 
@@ -115,7 +117,7 @@ const duplicate = async (
   editor.revealRange(new vscode.Range(position, position));
   if (added.length) {
     void vscode.window.showInformationMessage(
-      `${newName} added; its text ${added.join(', ')} copied into the string table`,
+      vscode.l10n.t('{0} added; its text {1} copied into the string table', newName, added.join(', ')),
     );
   }
   return { name: newName, line: newLine, labels: added };
@@ -133,7 +135,7 @@ const createDuplicateActionProvider = (
     }
 
     const action = new vscode.CodeAction(
-      `Duplicate ${block.keyword} ${block.name.split(/\s+/)[0]}…`,
+      vscode.l10n.t('Duplicate {0} {1}…', block.keyword, block.name.split(/\s+/)[0]),
       vscode.CodeActionKind.Refactor,
     );
 

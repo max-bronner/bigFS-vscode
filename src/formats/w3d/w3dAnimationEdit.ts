@@ -1,13 +1,14 @@
 import { EASINGS } from '../../core/expression';
 import { sampleChannel } from './w3dAnimation';
 import type { SampledChannel, W3dAnimation } from './w3dAnimation';
+import { l10n } from '../../core/l10n';
 
 export const MAX_FRAME_RATE = 1000;
 
 export const describeFrameRateProblem = (frameRate: number): string | undefined =>
   Number.isInteger(frameRate) && frameRate >= 1 && frameRate <= MAX_FRAME_RATE
     ? undefined
-    : `A frame rate is a whole number from 1 to ${MAX_FRAME_RATE}, not ${frameRate}`;
+    : l10n.t('A frame rate is a whole number from 1 to {0}, not {1}', MAX_FRAME_RATE, frameRate);
 
 export const setAnimationFrameRate = (
   animation: W3dAnimation,
@@ -56,7 +57,7 @@ export const retimeAnimation = (
   frames: number,
 ): W3dAnimation => {
   if (!Number.isInteger(frames) || frames < 1) {
-    throw new Error('An animation keeps at least one frame');
+    throw new Error(l10n.t('An animation keeps at least one frame'));
   }
   return remap(animation, frames, (frame) =>
     frames > 1 ? (frame * getLastFrame(animation)) / (frames - 1) : 0,
@@ -73,7 +74,7 @@ export const easeAnimation = (
   const ease = EASINGS[easing];
 
   if (!ease) {
-    throw new Error(`There is no easing called ${easing}`);
+    throw new Error(l10n.t('There is no easing called {0}', easing));
   }
   return remap(
     animation,
@@ -96,7 +97,7 @@ export const trimAnimation = (
     from > to
   ) {
     throw new Error(
-      `Frames ${from} to ${to} are not in its ${animation.frameCount}`,
+      l10n.t('Frames {0} to {1} are not in its {2}', from, to, animation.frameCount),
     );
   }
   return remap(animation, to - from + 1, (frame) => from + frame);
@@ -237,7 +238,7 @@ export const writeW3dAnimation = (animation: W3dAnimation): Uint8Array => {
     animation.name.length > MAX_NAME ||
     animation.hierarchyName.length > MAX_NAME
   ) {
-    throw new Error(`W3D names hold at most ${MAX_NAME} characters`);
+    throw new Error(l10n.t('W3D names hold at most {0} characters', MAX_NAME));
   }
 
   const header = new Writer();

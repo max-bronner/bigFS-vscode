@@ -1,4 +1,4 @@
-import { EventEmitter, window } from 'vscode';
+import { EventEmitter, window, l10n } from 'vscode';
 import type { Disposable, Memento } from 'vscode';
 import type { ArchiveModel } from '../archives/archiveModel';
 import {
@@ -35,12 +35,17 @@ export class GameLanguage implements Disposable {
     this.changed.dispose();
   }
 
+  public get current(): string | undefined {
+    return this.applied;
+  }
+
   public async listInstalled(): Promise<string[]> {
     await this.archiveModel.whenReady();
     return listInstalledLanguages(
       this.archiveModel
         .getArchiveRoots()
         .map((root) => root.archive.archivePath),
+      settings.language.get(),
     );
   }
 
@@ -68,7 +73,7 @@ export class GameLanguage implements Disposable {
 
     if (!installed.length) {
       void window.showInformationMessage(
-        'No lang/<Language>.big archive was found, so the game has no text language to choose.',
+        l10n.t('No lang/<Language>.big archive was found, so the game has no text language to choose.'),
       );
       return;
     }
@@ -108,8 +113,8 @@ export class GameLanguage implements Disposable {
           description: language === current ? 'current' : undefined,
         })),
         {
-          title: 'bigFS: Choose Game Language',
-          placeHolder: 'Game text language',
+          title: l10n.t('bigFS: Choose Game Language'),
+          placeHolder: l10n.t('Game text language'),
         },
       )
       .then((item) => item?.label);

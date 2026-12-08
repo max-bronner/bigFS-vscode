@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 export interface ObjectSound {
   field: string;
   name: string;
@@ -14,56 +16,56 @@ export interface SoundGroup {
 }
 
 const OCCASIONS: readonly [string, RegExp][] = [
-  ['Announcer', /^eva|evaevent|announcement/],
-  ['Selected', /^voiceselect/],
+  [l10n.t('Announcer'), /^eva|evaevent|announcement/],
+  [l10n.t('Selected'), /^voiceselect/],
   [
-    'Ordered to attack',
+    l10n.t('Ordered to attack'),
     /^voice(enterstate)?(attack|desperateattack|startcharging)/,
   ],
   [
-    'Ordered to move',
+    l10n.t('Ordered to move'),
     /^voice(enterstate)?(move|retreat|combinewithhorde)/,
   ],
   [
-    'Ordered to guard, garrison or enter',
+    l10n.t('Ordered to guard, garrison or enter'),
     /^voice(enterstate)?(guard|garrison|deliverring|enter|initiatecapture)/,
   ],
   [
-    'Abilities and weapon switches',
+    l10n.t('Abilities and weapon switches'),
     /^voice(enterstate)?(specialability|special|initiate|primaryweapon|secondaryweapon|extinguish)/,
   ],
   [
-    'Created, built or promoted',
+    l10n.t('Created, built or promoted'),
     /^(voice|sound)(created|fullycreated|build|nobuild|repair|supply|taskcomplete|upgrade|promoted)/,
   ],
-  ['Reactions', /^voice(fear|gethealed|alert|defect)|^soundstealth/],
+  [l10n.t('Reactions'), /^voice(fear|gethealed|alert|defect)|^soundstealth/],
   [
-    'Hurt, hit or dying',
+    l10n.t('Hurt, hit or dying'),
     /^sound(on.*damaged|impact|falling|ondestroyed|die|death)|death|^die/,
   ],
   [
-    'Moving, gates and deploying',
+    l10n.t('Moving, gates and deploying'),
     /^sound(move|crushing|openinggate|closinggate|finished.*gate|deploy|undeploy|enter$|exit$)/,
   ],
-  ['Ambient', /^soundambient/],
+  [l10n.t('Ambient'), /^soundambient/],
 ];
 
 const BARE_FIELD = /^(sound|soundtoplay|soundstate)$/;
 const DEATH_MODULE = /death|die|collapse|topple/i;
 
 const LISTED = [
-  'Selected',
-  'Ordered to move',
-  'Ordered to attack',
-  'Ordered to guard, garrison or enter',
-  'Abilities and weapon switches',
-  'Created, built or promoted',
-  'Reactions',
-  'Hurt, hit or dying',
-  'Moving, gates and deploying',
-  'Ambient',
-  'Announcer',
-  'Other',
+  l10n.t('Selected'),
+  l10n.t('Ordered to move'),
+  l10n.t('Ordered to attack'),
+  l10n.t('Ordered to guard, garrison or enter'),
+  l10n.t('Abilities and weapon switches'),
+  l10n.t('Created, built or promoted'),
+  l10n.t('Reactions'),
+  l10n.t('Hurt, hit or dying'),
+  l10n.t('Moving, gates and deploying'),
+  l10n.t('Ambient'),
+  l10n.t('Announcer'),
+  l10n.t('Other'),
 ];
 
 export const describeSoundField = (field: string): string => {
@@ -77,7 +79,7 @@ export const describeSoundField = (field: string): string => {
     .toLowerCase();
   const sentence = words.charAt(0).toUpperCase() + words.slice(1);
 
-  return startsState ? `${sentence}, as it starts` : sentence;
+  return startsState ? l10n.t('{0}, as it starts', sentence) : sentence;
 };
 
 export const groupObjectSounds = (sounds: readonly ObjectSound[]): SoundGroup[] => {
@@ -88,8 +90,8 @@ export const groupObjectSounds = (sounds: readonly ObjectSound[]): SoundGroup[] 
     const module = BARE_FIELD.test(key) ? sound.module : undefined;
     const title =
       module && DEATH_MODULE.test(module)
-        ? 'Hurt, hit or dying'
-        : (OCCASIONS.find(([, fields]) => fields.test(key))?.[0] ?? 'Other');
+        ? l10n.t('Hurt, hit or dying')
+        : (OCCASIONS.find(([, fields]) => fields.test(key))?.[0] ?? l10n.t('Other'));
     const label = module ? describeSoundField(module) : describeSoundField(sound.field);
 
     groups.get(title)!.push({ ...sound, label });

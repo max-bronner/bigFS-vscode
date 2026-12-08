@@ -1,6 +1,7 @@
 import { printMovieText } from '../printer';
 import type { MovieText } from '../textModel';
 import { TextSaveError } from './textSaveError';
+import { l10n } from '../../../../core/l10n';
 
 const comparable = (movie: MovieText): string =>
   printMovieText(movie).replace(/ flags=0x[0-9a-f]+$/gm, '');
@@ -20,7 +21,7 @@ export const checkSavedText = (after: MovieText, result: MovieText): void => {
     const index = differs >= 0 ? differs : wanted.length;
 
     throw new TextSaveError(
-      `The movie cannot be made to read "${wanted[index] ?? ''}"; saving it gives "${made[index] ?? ''}"`,
+      l10n.t('The movie cannot be made to read "{0}"; saving it gives "{1}"', wanted[index] ?? '', made[index] ?? ''),
       lineOf(after, wanted[index]),
     );
   }

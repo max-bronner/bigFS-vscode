@@ -14,6 +14,7 @@ import {
 } from './prediction';
 import type { MvCandidates } from './prediction';
 import * as T from './tables';
+import { l10n } from '../../core/l10n';
 
 const TOKEN_LARGE = 5;
 const VERSION = 6;
@@ -352,7 +353,7 @@ export class Vp6Encoder {
       mbWidth > 255 ||
       mbHeight > 255
     ) {
-      throw new Error('A VP6 picture is 1 to 255 whole macroblocks a side');
+      throw new Error(l10n.t('A VP6 picture is 1 to 255 whole macroblocks a side'));
     }
 
     const sizeChanged = mbWidth !== this.mbWidth || mbHeight !== this.mbHeight;
@@ -1075,7 +1076,7 @@ export class Vp6Encoder {
     const offset = headerBytes + first.length;
 
     if (offset > 0xffff) {
-      throw new Error('The frame header partition is too large');
+      throw new Error(l10n.t('The frame header partition is too large'));
     }
     bits.write(offset, 16);
 

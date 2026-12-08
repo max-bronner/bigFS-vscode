@@ -1,6 +1,8 @@
 import { Vp6Decoder } from './decoder';
 import type { Picture } from './dsp';
 import { planSeek } from './planSeek';
+import { joinBytes } from '../../core/joinBytes';
+import { l10n } from '../../core/l10n';
 
 export interface Vp6Header {
   width: number;
@@ -32,7 +34,7 @@ const readHeader = (
     readTag(bytes, at) !== expected ||
     view.getUint32(at + 4, true) !== 32
   ) {
-    throw new Error(`Expected a ${expected} header at ${at}`);
+    throw new Error(l10n.t('Expected a {0} header at {1}', expected, at));
   }
 
   return [
@@ -51,7 +53,7 @@ export const parseVp6 = (
   bytes: Uint8Array,
 ): { header: Vp6Header; hasAlpha: boolean; frames: FrameChunks[] } => {
   if (bytes.length === 0) {
-    throw new Error('The file is empty');
+    throw new Error(l10n.t('The file is empty'));
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -60,7 +62,7 @@ export const parseVp6 = (
 
   if (hasAlpha) {
     if (bytes.length < 8) {
-      throw new Error('The file is too short to be a movie');
+      throw new Error(l10n.t('The file is too short to be a movie'));
     }
 
     at = view.getUint32(4, true);
@@ -83,7 +85,7 @@ export const parseVp6 = (
     const size = view.getUint32(at + 4, true);
 
     if (size < 8 || at + size > bytes.length) {
-      throw new Error(`Chunk ${kind} at ${at} runs past the end of the movie`);
+      throw new Error(l10n.t('Chunk {0} at {1} runs past the end of the movie', kind, at));
     }
 
     const payload = bytes.subarray(at + 8, at + size);
@@ -174,7 +176,7 @@ export class Vp6Movie {
 
     if (!width || !height || width > MAX_SIDE || height > MAX_SIDE) {
       throw new Error(
-        `Movie size ${width}x${height} is outside 1 to ${MAX_SIDE}`,
+        l10n.t('Movie size {0}x{1} is outside 1 to {2}', width, height, MAX_SIDE),
       );
     }
 
@@ -197,7 +199,7 @@ export class Vp6Movie {
 
   public decodeFrame(index: number): Uint8ClampedArray {
     if (!this.frames.length) {
-      throw new Error('The movie has no frames');
+      throw new Error(l10n.t('The movie has no frames'));
     }
 
     const target = Math.max(0, Math.min(this.frames.length - 1, index));
@@ -227,7 +229,7 @@ export class Vp6Movie {
     }
 
     if (!picture) {
-      throw new Error('The movie has no frames');
+      throw new Error(l10n.t('The movie has no frames'));
     }
 
     return toRgba(
@@ -276,7 +278,7 @@ export const writeVp6 = (movie: Vp6Output): Uint8Array => {
       : []),
     chunk(frame.isKey ? 'MV0K' : 'MV0F', frame.colour),
   ]);
-  const largest = Math.max(0, ...body.map((part) => part.length));
+  const largest = body.reduce((most, part) => Math.max(most, part.length), 0);
   const header = (kind: string) => {
     const out = new Uint8Array(32);
     const view = new DataView(out.buffer);
@@ -292,18 +294,10 @@ export const writeVp6 = (movie: Vp6Output): Uint8Array => {
     view.setUint32(28, movie.rateDenominator, true);
     return out;
   };
-  const parts = [
+  return joinBytes([
     ...(hasAlpha ? [chunk('AVP6', new Uint8Array(0))] : []),
     header('MVhd'),
     ...(hasAlpha ? [header('AVhd')] : []),
     ...body,
-  ];
-  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let at = 0;
-
-  for (const part of parts) {
-    out.set(part, at);
-    at += part.length;
-  }
-  return out;
+  ]);
 };

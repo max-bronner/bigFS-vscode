@@ -7,7 +7,8 @@
     "sourceMap": true,
     "rootDir": "src",
     "types": ["node", "mocha"],
-    "strict": true
+    "strict": true,
+    "noFallthroughCasesInSwitch": true
   },
   "watchOptions": {
     "excludeDirectories": ["**/node_modules", ".vscode-test", "out"]

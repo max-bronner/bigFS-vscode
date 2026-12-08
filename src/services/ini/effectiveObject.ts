@@ -2,13 +2,15 @@ import type * as vscode from 'vscode';
 import { composeLineage } from '../../game/objects/effectiveObject';
 import type { LineageStep } from '../../game/objects/effectiveObject';
 import {
+  forEachBlock,
   parseSageIni,
   stripComment,
   tokenize,
 } from '../../formats/ini/sageIniParser';
 import type { SageIniDocuments } from './sageIniDocuments';
 import type { SageIniIndex } from './sageIniIndex';
-import { readWorkspaceText } from './workspaceText';
+import { readWorkspaceLines } from './workspaceText';
+import { l10n } from '../../core/l10n';
 
 const TEMPLATES = ['Object', 'ChildObject', 'ObjectReskin'];
 const INHERITING = ['childobject', 'objectreskin'];
@@ -38,7 +40,7 @@ export const composeEffectiveObject = async (
   ): Promise<
     (LineageStep & { parent?: string; header: string }) | undefined
   > => {
-    const lines = (await readWorkspaceText(uri)).split(/\r?\n/);
+    const lines = await readWorkspaceLines(uri);
     const parsed = parseSageIni(lines, await documents.getSchema());
     const block = parsed.blocks.find((each) => each.startLine === at);
 
@@ -79,7 +81,7 @@ export const composeEffectiveObject = async (
 
   for (let parent = first.parent, depth = 0; parent; depth++) {
     if (depth >= MAX_DEPTH) {
-      notes.push(`; Stopped after ${MAX_DEPTH} parents`);
+      notes.push(l10n.t('; Stopped after {0} parents', MAX_DEPTH));
       break;
     }
 
@@ -88,7 +90,7 @@ export const composeEffectiveObject = async (
 
     if (!next) {
       notes.push(
-        `; ${parent} is not defined anywhere indexed: shown without it`,
+        l10n.t('; {0} is not defined anywhere indexed: shown without it', parent),
       );
       break;
     }
@@ -97,11 +99,30 @@ export const composeEffectiveObject = async (
         (each) => each.name.toLowerCase() === next.name.toLowerCase(),
       )
     ) {
-      notes.push(`; ${next.name} inherits from itself: stopped there`);
+      notes.push(l10n.t('; {0} inherits from itself: stopped there', next.name));
       break;
     }
     lineage.unshift(next);
     parent = next.parent;
   }
   return [...notes, composeLineage(lineage, first.header)].join('\n');
+};
+
+export const listInheritedModuleTags = async (
+  documents: SageIniDocuments,
+  index: SageIniIndex,
+  uri: vscode.Uri,
+  line: number,
+): Promise<string[]> => {
+  const text = await composeEffectiveObject(documents, index, uri, line);
+  const tags: string[] = [];
+
+  if (text) {
+    forEachBlock(parseSageIni(text.split(/\r?\n/), await documents.getSchema()).blocks, (block) => {
+      if (block.moduleTag) {
+        tags.push(block.moduleTag);
+      }
+    });
+  }
+  return tags;
 };

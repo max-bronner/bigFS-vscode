@@ -218,6 +218,91 @@ suite('Object composition', () => {
     );
   });
 
+  test('conditions shared with every object composed reach the members of a horde, as the members of a moving horde walk', async () => {
+    const walker = [
+      'Object TestWalker',
+      '  Draw = W3DHordeModelDraw ModuleTag_Draw',
+      '    DefaultModelConditionState',
+      '      Model = TW_SKN',
+      '    End',
+      '    IdleAnimationState',
+      '      Animation = Idle',
+      '        AnimationName = TW_SKL.TW_IDLA',
+      '      End',
+      '    End',
+      '    AnimationState = MOVING',
+      '      Animation = Walk',
+      '        AnimationName = TW_SKL.TW_WLKA',
+      '      End',
+      '    End',
+      '  End',
+      'End',
+    ];
+    const horde = [
+      'Object TestWalkerHorde',
+      '  Behavior = HordeContain ModuleTag_Horde',
+      '    RankInfo = RankNumber:1 UnitType:TestWalker Position:X:0 Y:10 Position:X:0 Y:-10',
+      '  End',
+      'End',
+    ];
+    const sources = createSources({ TestWalker: walker });
+    const clips = async (shared: string[]) =>
+      (await composeObject(toObject(horde), sources, ['MOVING'], {}, {}, shared)).parts
+        .filter((part) => part.object === 'TestWalker')
+        .map((part) => part.animation);
+
+    assert.deepStrictEqual(await clips([]), ['TW_SKL.TW_IDLA', 'TW_SKL.TW_IDLA']);
+    assert.deepStrictEqual(await clips(['MOVING']), ['TW_SKL.TW_WLKA', 'TW_SKL.TW_WLKA']);
+  });
+
+  test('a part carries how fast the Animation block its clip comes from plays it', async () => {
+    const walker = [
+      'Object TestWalker',
+      '  Draw = W3DScriptedModelDraw ModuleTag_Draw',
+      '    DefaultModelConditionState',
+      '      Model = TW_SKN',
+      '    End',
+      '    AnimationState = MOVING',
+      '      Animation = Walk',
+      '        AnimationName = TW_SKL.TW_WALK',
+      '        Distance = 30',
+      '        AnimationSpeedFactorRange = 0.9 1.1',
+      '      End',
+      '    End',
+      '  End',
+      'End',
+    ];
+    const composition = await composeObject(toObject(walker), createSources({}), ['MOVING']);
+
+    assert.deepStrictEqual(
+      composition.parts.map((part) => [part.animation, part.timing]),
+      [['TW_SKL.TW_WALK', { distance: 30, speedRange: [0.9, 1.1] }]],
+    );
+  });
+
+  test('a tree and a prop compose no part of their own unless the body a placed object draws is asked for', async () => {
+    const tree = [
+      'Object TestTree',
+      '  Draw = W3DTreeDraw ModuleTag_Tree',
+      '    ModelName = TT_TREE',
+      '    TextureName = TT_BARK.tga',
+      '  End',
+      'End',
+    ];
+    const prop = ['Object TestProp', '  Draw = W3DPropDraw ModuleTag_Prop', '    ModelName = TP_ROCK', '  End', 'End'];
+    const compose = async (lines: string[], includesPlacedBody: boolean) =>
+      (await composeObject(toObject(lines), createSources({}), [], {}, {}, [], { includesPlacedBody })).parts.map(
+        (part) => [part.model, part.parent, part.isShown],
+      );
+
+    assert.deepStrictEqual(await compose(tree, false), []);
+    assert.deepStrictEqual(await compose(tree, true), [['TT_TREE', undefined, true]]);
+    assert.deepStrictEqual(await compose(prop, true), [['TP_ROCK', undefined, true]]);
+    const ram = await composeObject(toObject(RAM), createSources({ TestCrew: CREW }), [], {}, {}, [], { includesPlacedBody: true });
+
+    assert.strictEqual(ram.parts.filter((part) => part.model === 'TR_SKN').length, 1);
+  });
+
   test('an object reached again through its own parts is refused, and the part count is capped', async () => {
     const loop = [
       'Object TestLoop',

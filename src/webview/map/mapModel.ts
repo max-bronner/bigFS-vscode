@@ -1,5 +1,6 @@
 import type { DictValue } from '../../formats/map/mapFile';
-import type { HeightsView, ObjectView } from './protocol';
+import type { DictEntryView, HeightsView, ObjectView } from './protocol';
+import { l10n } from '../../core/l10n';
 
 export const roundTo = (value: number): number => Math.round(value * 100) / 100;
 
@@ -46,6 +47,11 @@ export const waypointsById = (
 export const formatWaypointLabel = (object: ObjectView): string =>
   getObjectName(object) || `#${getWaypointId(object)}`;
 
+export const isObjectLayerShown = (
+  object: ObjectView,
+  layers: { objects: boolean; waypoints: boolean; starts: boolean },
+): boolean => (isStart(object) ? layers.starts : isWaypoint(object) ? layers.waypoints : layers.objects);
+
 export const getOwner = (object: ObjectView): string => {
   const entry = object.properties.find(
     (candidate) => candidate.key === 'originalOwner',
@@ -53,6 +59,49 @@ export const getOwner = (object: ObjectView): string => {
 
   return entry ? String(entry.value.value) : '';
 };
+
+export interface OwnerParts {
+  player: string;
+  team: string;
+}
+
+export const splitOwner = (owner: string): OwnerParts => {
+  const slash = owner.indexOf('/');
+
+  return slash < 0 ? { player: '', team: owner } : { player: owner.slice(0, slash), team: owner.slice(slash + 1) };
+};
+
+export const joinOwner = ({ player, team }: OwnerParts): string => `${player}/${team}`;
+
+const readEntry = (dict: readonly DictEntryView[], key: string) =>
+  dict.find((entry) => entry.key.toLowerCase() === key.toLowerCase())?.value.value;
+
+export const getOwnerColour = (
+  object: ObjectView,
+  sides: readonly (readonly DictEntryView[])[],
+  teams: readonly (readonly DictEntryView[])[],
+): [number, number, number] | undefined => {
+  const owner = splitOwner(getOwner(object));
+  const teamName = owner.team.toLowerCase();
+  const team = teamName ? teams.find((each) => String(readEntry(each, 'teamName') ?? '').toLowerCase() === teamName) : undefined;
+  const player = String(team ? (readEntry(team, 'teamOwner') ?? '') : owner.player || owner.team).toLowerCase();
+
+  if (!player) {
+    return undefined;
+  }
+
+  const side = sides.find((each) => String(readEntry(each, 'playerName') ?? '').toLowerCase() === player);
+  const colour = side && readEntry(side, 'playerColor');
+
+  return typeof colour === 'number' && Number.isFinite(colour)
+    ? [((colour >>> 16) & 255) / 255, ((colour >>> 8) & 255) / 255, (colour & 255) / 255]
+    : undefined;
+};
+
+export const readNumber = (text: string): number => Number(text.includes('.') ? text : text.replace(',', '.'));
+
+export const describeValueType = (type: DictValue['type']): string =>
+  type === 'int' ? l10n.t('a whole number') : type === 'real' ? l10n.t('a number') : type === 'bool' ? l10n.t('true or false') : 'text';
 
 export const parseValue = (
   type: DictValue['type'],
@@ -68,7 +117,7 @@ export const parseValue = (
     return undefined;
   }
   if (type === 'int' || type === 'real') {
-    const number = Number(text);
+    const number = readNumber(text);
 
     if (
       text.trim() === '' ||
@@ -80,23 +129,6 @@ export const parseValue = (
     return { type, value: number };
   }
   return { type, value: text };
-};
-
-export const isInsidePolygon = (
-  [x, y]: [number, number],
-  points: readonly [number, number][],
-): boolean => {
-  let inside = false;
-
-  for (let at = 0, back = points.length - 1; at < points.length; back = at++) {
-    const [ax, ay] = points[at];
-    const [bx, by] = points[back];
-
-    if ((ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) {
-      inside = !inside;
-    }
-  }
-  return inside;
 };
 
 export interface CanvasSize {
@@ -175,27 +207,10 @@ export const shadeRelief = (heights: HeightsView): Relief => {
 };
 
 export const turnAngle = (angle: number, step: number): number => {
-  let turned = angle + step;
+  const turned = angle + step;
 
-  while (turned > Math.PI) {
-    turned -= Math.PI * 2;
+  if (turned >= -Math.PI && turned <= Math.PI) {
+    return turned;
   }
-  while (turned < -Math.PI) {
-    turned += Math.PI * 2;
-  }
-  return turned;
-};
-
-export const filterObjects = (
-  objects: readonly ObjectView[],
-  filter: string,
-): ObjectView[] => {
-  const text = filter.toLowerCase();
-
-  return objects.filter(
-    (object) =>
-      !text ||
-      object.template.toLowerCase().includes(text) ||
-      getObjectName(object).toLowerCase().includes(text),
-  );
+  return ((((turned + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
 };

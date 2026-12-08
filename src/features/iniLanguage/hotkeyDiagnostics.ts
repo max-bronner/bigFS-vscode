@@ -71,7 +71,7 @@ export const watchHotkeyClashes = (
           .join(', ');
         const diagnostic = new vscode.Diagnostic(
           new vscode.Range(line, token.start, line, token.end),
-          `Hotkey '${slot.hotkey}' is also used by slot ${names}`,
+          vscode.l10n.t('Hotkey \'{0}\' is also used by slot {1}', slot.hotkey ?? '', names),
           vscode.DiagnosticSeverity.Warning,
         );
 

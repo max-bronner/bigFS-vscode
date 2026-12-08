@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 const MAX_OUTPUT = 256 * 1024 * 1024;
 
 const EAR_MAGIC = [0x45, 0x41, 0x52, 0x00];
@@ -7,7 +9,7 @@ export const isEarWrapped = (bytes: Uint8Array): boolean =>
 
 export const decompressRefPack = (stream: Uint8Array): Uint8Array => {
   if (stream.length < 2 || stream[1] !== 0xfb) {
-    throw new Error('Not a RefPack stream');
+    throw new Error(l10n.t('Not a RefPack stream'));
   }
 
   const width = stream[0] & 0x80 ? 4 : 3;
@@ -21,25 +23,25 @@ export const decompressRefPack = (stream: Uint8Array): Uint8Array => {
   at += width;
 
   if (declared > MAX_OUTPUT) {
-    throw new Error(`RefPack claims ${declared} bytes, more than is allowed`);
+    throw new Error(l10n.t('RefPack claims {0} bytes, more than is allowed', declared));
   }
 
   if (declared > stream.length * 344 + 3) {
-    throw new Error(`RefPack claims ${declared} bytes, more than its stream holds`);
+    throw new Error(l10n.t('RefPack claims {0} bytes, more than its stream holds', declared));
   }
 
   const out = new Uint8Array(declared);
   let length = 0;
   const need = (count: number) => {
     if (at + count > stream.length) {
-      throw new Error(`RefPack stream ends early at ${at}`);
+      throw new Error(l10n.t('RefPack stream ends early at {0}', at));
     }
   };
   const literal = (count: number) => {
     need(count);
 
     if (length + count > out.length) {
-      throw new Error('RefPack output runs past its declared size');
+      throw new Error(l10n.t('RefPack output runs past its declared size'));
     }
 
     out.set(stream.subarray(at, at + count), length);
@@ -49,12 +51,12 @@ export const decompressRefPack = (stream: Uint8Array): Uint8Array => {
   const copy = (distance: number, count: number) => {
     if (distance > length) {
       throw new Error(
-        `RefPack copies from ${distance} back with ${length} written`,
+        l10n.t('RefPack copies from {0} back with {1} written', distance, length),
       );
     }
 
     if (length + count > out.length) {
-      throw new Error('RefPack output runs past its declared size');
+      throw new Error(l10n.t('RefPack output runs past its declared size'));
     }
 
     for (let index = 0; index < count; index++, length++) {

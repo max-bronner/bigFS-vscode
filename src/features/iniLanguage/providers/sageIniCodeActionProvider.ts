@@ -3,7 +3,7 @@ import {
   CodeActionKind,
   Range,
   WorkspaceEdit,
-  workspace,
+  workspace, l10n,
 } from 'vscode';
 import type { Uri } from 'vscode';
 import type { CodeActionProvider, Diagnostic, TextDocument } from 'vscode';
@@ -21,6 +21,7 @@ import {
   isMissingAssetMessage,
   parseSuggestedAssetNames,
 } from '../../../formats/ini/sageIniAssets';
+import { l10n as coreL10n } from '../../../core/l10n';
 
 const findStringTable = async (
   parsed: SageDocument,
@@ -86,7 +87,7 @@ export const createSageIniCodeActionProvider = (
       const line = diagnostic.range.start.line;
       const message = diagnostic.message;
 
-      if (message.endsWith('is never closed with End')) {
+      if (coreL10n.match('\'{0}\' is never closed with End', message)) {
         const lines = getLines();
         const at = findMissingEndLine(lines, line);
         const indent = lines[line].slice(
@@ -96,7 +97,7 @@ export const createSageIniCodeActionProvider = (
         const eol = document.eol === 2 ? '\r\n' : '\n';
 
         fix(
-          'Add the missing End',
+          l10n.t('Add the missing End'),
           diagnostic,
           (edit) =>
             at >= lines.length
@@ -112,9 +113,9 @@ export const createSageIniCodeActionProvider = (
                 ),
           true,
         );
-      } else if (message === 'End with no block open to close') {
+      } else if (message === coreL10n.t('End with no block open to close')) {
         fix(
-          'Remove this End',
+          l10n.t('Remove this End'),
           diagnostic,
           (edit) =>
             edit.delete(
@@ -123,7 +124,7 @@ export const createSageIniCodeActionProvider = (
             ),
           true,
         );
-      } else if (message.includes('is not a block or field')) {
+      } else if (coreL10n.match('\'{0}\' is not a block or field {1} reads {2}', message)) {
         const statement = parsed.statements.find(
           (candidate) => candidate.line === line,
         );
@@ -134,7 +135,7 @@ export const createSageIniCodeActionProvider = (
             .map((keyword) => keyword.name);
 
           for (const name of findClosestNames(statement.keyword.text, known)) {
-            fix(`Change to '${name}'`, diagnostic, (edit) =>
+            fix(l10n.t('Change to \'{0}\'', name), diagnostic, (edit) =>
               edit.replace(document.uri, diagnostic.range, name),
             );
           }
@@ -142,7 +143,7 @@ export const createSageIniCodeActionProvider = (
       } else if (isMissingAssetMessage(message)) {
         parseSuggestedAssetNames(message).forEach((name, place) =>
           fix(
-            `Change to '${name}'`,
+            l10n.t('Change to \'{0}\'', name),
             diagnostic,
             (edit) => edit.replace(document.uri, diagnostic.range, name),
             place === 0,
@@ -159,7 +160,7 @@ export const createSageIniCodeActionProvider = (
           const name = table.path.slice(table.path.lastIndexOf('/') + 1);
 
           fix(
-            `Add '${label}' to ${name}`,
+            l10n.t('Add \'{0}\' to {1}', label, name),
             diagnostic,
             (edit) =>
               edit.insert(
@@ -180,7 +181,7 @@ export const createSageIniCodeActionProvider = (
             .flatMap((namespace) => index.getNames(namespace));
 
           for (const name of findClosestNames(unresolved[2], names)) {
-            fix(`Change to '${name}'`, diagnostic, (edit) =>
+            fix(l10n.t('Change to \'{0}\'', name), diagnostic, (edit) =>
               edit.replace(document.uri, diagnostic.range, name),
             );
           }

@@ -1,4 +1,4 @@
-import { FileType, Uri, window, workspace } from 'vscode';
+import { FileType, Uri, window, workspace, l10n } from 'vscode';
 import path from 'path';
 import { formatCount } from '../../core/messages';
 import { getAvailableName } from '../../core/paths';
@@ -41,7 +41,10 @@ const getSourcesInArchive = (
 
   if (sourcesInArchive.length < topLevelSources.length) {
     window.showWarningMessage(
-      `Entries can only be ${operation} inside the archive they belong to.`,
+      l10n.t(
+        'Entries can only be {0} inside the archive they belong to.',
+        ({ moved: l10n.t('moved'), copied: l10n.t('copied') } as Record<string, string>)[operation] ?? operation,
+      ),
     );
   }
 
@@ -57,7 +60,7 @@ const refuseReadOnly = (
   }
 
   window.showWarningMessage(
-    'The base game is read-only. Copy what you need into a folder of the workspace to change it.',
+    l10n.t('The game\'s own archives are read-only. Put your change in your mod\'s archive, or turn off the bigfs.protectGameArchives setting.'),
   );
 
   return true;
@@ -227,7 +230,7 @@ const keepAddableFiles = (
     const [[first, reason]] = problems;
 
     window.showWarningMessage(
-      `${formatCount(problems.size, 'file')} could not be added, for example ${first.name}: ${reason}`,
+      l10n.t('{0} could not be added, for example {1}: {2}', formatCount(problems.size, l10n.t('file'), l10n.t('files')), first.name, reason),
     );
   }
 
@@ -309,7 +312,11 @@ export const transferNodes = async (
       ),
   );
 
-  if (movable.every((source) => source.archive === targetDirectory.archive)) {
+  if (
+    movable.every(
+      (source) => source.archive === targetDirectory.archive && source.parent,
+    )
+  ) {
     const count = await (operation === 'move' ? moveNodes : copyNodes)(
       archiveModel,
       movable,

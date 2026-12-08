@@ -1,3 +1,5 @@
+import { l10n } from './l10n';
+
 export interface ConverterOption {
   value: string;
   label: string;
@@ -68,9 +70,9 @@ export const createReview = (): ConverterReview => ({
 export const OUTPUT_FIELD: ConverterField = {
   kind: 'select',
   id: 'output',
-  label: 'Write to',
+  label: l10n.t('Write to'),
   options: [
-    { value: 'beside', label: 'Beside each file' },
-    { value: 'folder', label: 'A folder I choose' },
+    { value: 'beside', label: l10n.t('Beside each file') },
+    { value: 'folder', label: l10n.t('A folder I choose') },
   ],
 };

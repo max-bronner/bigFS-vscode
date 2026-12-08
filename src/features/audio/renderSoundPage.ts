@@ -16,9 +16,9 @@ export const renderSoundPage = (webview: vscode.Webview, scripts: vscode.Uri): s
   #start[hidden] { display: none; }
   .muted { opacity: 0.7; }
 `,
-    body: `<strong id="status">Nothing played yet</strong>
+    body: `<strong id="status">${vscode.l10n.t('Nothing played yet')}</strong>
 <button id="start" hidden></button>
-<div class="muted">Played before; Ctrl+click opens the file</div>
+<div class="muted">${vscode.l10n.t('Played before; Ctrl+click opens the file')}</div>
 <ul id="history"></ul>`,
   });
 };

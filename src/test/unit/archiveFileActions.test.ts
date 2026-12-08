@@ -32,6 +32,7 @@ const fakeVscode = {
     },
   },
   workspace: {
+    textDocuments: [],
     fs: {
       readDirectory: async (folder: FakeUri) =>
         (await readdir(folder.fsPath).catch(() => [])).map((name) => [name, 1]),
@@ -61,26 +62,31 @@ suite('New Archive and dropped archives', () => {
     validation = undefined;
 
     const sources = [
-      { id: 'game', kind: 'bfme2', external: false, baseUri: toUri(install) } as unknown as ArchiveSource,
+      { id: 'game', kind: 'rotwk', external: false, baseUri: toUri(install) } as unknown as ArchiveSource,
     ];
     const policy = policies.createArchivePolicy(() => sources, () => isProtecting);
 
     model = {
       getSources: () => sources,
-      isSourceReadOnly: policy.isReadOnly,
       isReadOnly: policy.isArchiveReadOnly,
     } as unknown as ArchiveModel;
   });
 
   teardown(() => rm(install, { recursive: true, force: true }));
 
-  test("a new archive in a folder of the game's own is refused while they are protected", async () => {
+  test("a new archive in a folder of the game's own is refused only under a retail name", async () => {
     await mkdir(path.join(install, 'lang'));
-    typedName = 'mymod';
+    typedName = 'German';
     await actions.createArchive(model, row('lang'));
 
-    assert.match(validation ?? '', /mymod\.big.*bigfs\.protectGameArchives/s);
+    assert.match(validation ?? '', /German\.big.*bigfs\.protectGameArchives/s);
     assert.deepStrictEqual(await readdir(path.join(install, 'lang')), []);
+
+    typedName = 'mymod';
+    validation = undefined;
+    await actions.createArchive(model, row('lang'));
+    assert.strictEqual(validation, undefined);
+    assert.deepStrictEqual(await readdir(path.join(install, 'lang')), ['mymod.big']);
   });
 
   test('a mod name in the root is created, and a game name once protection is off', async () => {
@@ -102,5 +108,21 @@ suite('New Archive and dropped archives', () => {
     assert.strictEqual(await actions.copyArchivesInto(model, source, dropped as never), 1);
     assert.deepStrictEqual(copies, ['mymod.big']);
     assert.match(warnings[0], /data2\.big.*bigfs\.protectGameArchives.*not copied/s);
+  });
+
+  test("an archive is not renamed to one of the game's own names while they are protected", async () => {
+    typedName = 'data2';
+    await actions.renameArchive(model, {
+      archive: {
+        sourceId: 'game',
+        pathInSource: 'mymod.big',
+        name: 'mymod.big',
+        archivePath: path.join(install, 'mymod.big'),
+        rootPath: '/game/mymod.big',
+      },
+      entryPath: '',
+    } as never);
+
+    assert.match(validation ?? '', /data2\.big.*bigfs\.protectGameArchives/s);
   });
 });

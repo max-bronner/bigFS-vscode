@@ -14,3 +14,4 @@ esbuild.mjs
 .github/**
 test.log
 *.vsix
+AGENTS.md

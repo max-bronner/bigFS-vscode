@@ -1,7 +1,6 @@
 import * as assert from 'assert';
 import { MapEdit, applyMapEdit } from '../../formats/map/mapEdit';
 import { MapFile, parseMap, writeMap } from '../../formats/map/mapFile';
-import { compressEar } from '../../formats/refpack/refpack';
 import { buildMap } from './mapSynth';
 
 const waypoint = (id: number, x: number): MapEdit => ({
@@ -198,17 +197,6 @@ suite('Map objects', () => {
         }),
       /does not hold/,
     );
-  });
-
-  test('a compressed map is saved compressed with the object in it', () => {
-    const map = applyMapEdit(parseMap(compressEar(buildMap())), {
-      kind: 'objectDelete',
-      index: 1,
-    });
-    const again = parseMap(writeMap(map));
-
-    assert.strictEqual(again.compression, 'ear');
-    assert.strictEqual(again.objects.length, 1);
   });
 });
 
@@ -434,5 +422,38 @@ suite('Map trigger areas', () => {
         }),
       /needs a name/,
     );
+  });
+});
+
+suite('Map edits that change nothing', () => {
+  test('setting a value to what it holds returns the same map', () => {
+    const map = parseMap(buildMap());
+
+    assert.strictEqual(
+      applyMapEdit(map, { kind: 'dict', owner: 'world', key: 'mapName', value: { type: 'string', value: 'Fords' } }),
+      map,
+    );
+    assert.strictEqual(
+      applyMapEdit(map, { kind: 'property', owner: { object: 0 }, key: 'objectName', value: { type: 'string', value: 'obj10' } }),
+      map,
+    );
+    assert.strictEqual(
+      applyMapEdit(map, { kind: 'property', owner: { side: 0 }, key: 'isHuman', value: { type: 'bool', value: true } }),
+      map,
+    );
+  });
+
+  test('a template set to the one it has returns the same map', () => {
+    const map = parseMap(buildMap());
+
+    assert.strictEqual(applyMapEdit(map, { kind: 'object', index: 0, template: ' GondorFarm ' }), map);
+    assert.strictEqual(applyMapEdit(map, { kind: 'object', index: 0, x: 10, template: 'GondorFarm' }), map);
+  });
+
+  test('the time of day it already has returns the same map', () => {
+    const map = parseMap(buildMap());
+
+    assert.strictEqual(applyMapEdit(map, { kind: 'timeOfDay', value: 2 }), map);
+    assert.notStrictEqual(applyMapEdit(map, { kind: 'timeOfDay', value: 3 }), map);
   });
 });

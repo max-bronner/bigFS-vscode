@@ -2,6 +2,7 @@ import type { ConstItem } from '../../aptMovie';
 import type { MovieText } from '../textModel';
 import type { SaveSession } from './saveSession';
 import { TextSaveError } from './textSaveError';
+import { l10n } from '../../../../core/l10n';
 
 export const saveConstants = (
   session: SaveSession,
@@ -10,7 +11,7 @@ export const saveConstants = (
 ): void => {
   if (after.constants.length < before.constants.length) {
     throw new TextSaveError(
-      'Constants cannot be removed: scripts name them by number',
+      l10n.t('Constants cannot be removed: scripts name them by number'),
       after.constants.at(-1)?.line ?? 0,
     );
   }

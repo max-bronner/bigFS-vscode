@@ -8,9 +8,30 @@ import {
   unprojectFromCanvas,
   waypointsById,
 } from './mapModel';
+import { getLastSelected, listSelected, toAreaId, toObjectId } from './mapSelection';
+import { listMovable } from './selectionEdits';
+import { buildAxisGuide } from './moveAxis';
+import { buildGizmoArrows, getWorldPerPixel, type GizmoArrow } from './objectGizmo';
+import { isHighContrast, paintSelection, readAccent } from './selectionPaint';
+import { getAreaCentre } from './areaEdits';
+import { AREA_COLOUR, HALO, paintLabel } from './editPaint';
+import { MARKER_RADIUS, MIN_RING_PIXELS, buildGroundArc, buildGroundRing, formatTurn, getRotationRing } from './selectionShapes';
 import type { HeightsView } from './protocol';
 import { state } from './state';
 import type { ReliefSurface } from './state';
+
+export interface ToolPainter {
+  paint(context: CanvasRenderingContext2D): void;
+  hoveredArea(): number | undefined;
+  isAreaToolActive(): boolean;
+  paintGround?(context: CanvasRenderingContext2D, scale: number): void;
+}
+
+let toolPainter: ToolPainter | undefined;
+
+export const setToolPainter = (painter: ToolPainter): void => {
+  toolPainter = painter;
+};
 
 export const buildRelief = (heights: HeightsView): ReliefSurface => {
   const { width, height } = heights;
@@ -43,10 +64,42 @@ const drawBoundary = (heights: HeightsView) => {
   context.setLineDash([]);
 };
 
+const HATCH_PIXELS = 12;
+
+let hatch: CanvasPattern | null | undefined;
+
+const getHatch = (): CanvasPattern | string => {
+  if (hatch === undefined) {
+    const tile = document.createElement('canvas');
+    const paint = tile.getContext('2d');
+
+    tile.width = HATCH_PIXELS;
+    tile.height = HATCH_PIXELS;
+    if (paint) {
+      paint.fillStyle = 'rgba(208, 64, 224, 0.15)';
+      paint.fillRect(0, 0, HATCH_PIXELS, HATCH_PIXELS);
+      paint.strokeStyle = 'rgba(208, 64, 224, 0.45)';
+      paint.lineWidth = HATCH_PIXELS / 2 - 1;
+      paint.beginPath();
+      for (const offset of [-HATCH_PIXELS, 0, HATCH_PIXELS]) {
+        paint.moveTo(offset, HATCH_PIXELS);
+        paint.lineTo(offset + HATCH_PIXELS, 0);
+      }
+      paint.stroke();
+    }
+    hatch = paint ? context.createPattern(tile, 'repeat') : null;
+  }
+  return hatch ?? 'rgba(208, 64, 224, 0.3)';
+};
+
 const drawAreas = () => {
+  const hovered = toolPainter?.hoveredArea();
+  const isContrast = isHighContrast();
+
+  context.save();
   context.font = '11px sans-serif';
   for (const [areaIndex, area] of state.map.triggerAreas.entries()) {
-    if (!area.points.length) {
+    if (!area.points.length || state.hideLockIndex.hiddenAreas.has(areaIndex)) {
       continue;
     }
     context.beginPath();
@@ -60,17 +113,24 @@ const drawAreas = () => {
       }
     });
     context.closePath();
-    const chosen = state.selectedArea === areaIndex;
 
-    context.fillStyle = chosen
-      ? 'rgba(180, 90, 255, 0.32)'
-      : 'rgba(180, 90, 255, 0.18)';
-    context.strokeStyle = chosen ? '#ffffff' : 'rgba(200, 130, 255, 0.9)';
-    context.lineWidth = chosen ? 2 : 1;
-    context.fill();
+    const chosen = state.selection.has(toAreaId(areaIndex));
+    const isHovered = hovered === areaIndex;
+
+    if (chosen || (isHovered && !isContrast)) {
+      context.fillStyle = chosen ? getHatch() : 'rgba(208, 64, 224, 0.1)';
+      context.fill();
+    }
+
+    const width = (isContrast ? 3 : 2) + (chosen || isHovered ? 1 : 0);
+
+    context.strokeStyle = chosen ? (isContrast ? '#000000' : 'rgba(0, 0, 0, 0.85)') : HALO;
+    context.lineWidth = width + (chosen ? 4 : 2);
     context.stroke();
-    context.lineWidth = 1;
-    if (chosen) {
+    context.strokeStyle = chosen ? (isContrast ? readAccent() : '#ffffff') : AREA_COLOUR;
+    context.lineWidth = width;
+    context.stroke();
+    if (chosen && !toolPainter?.isAreaToolActive()) {
       context.fillStyle = '#ffffff';
       for (const [x, y] of area.points) {
         const [vx, vy] = project(x, y);
@@ -78,24 +138,20 @@ const drawAreas = () => {
         context.fillRect(vx - 3, vy - 3, 6, 6);
       }
     }
-    const [cx, cy] = project(
-      area.points.reduce((sum, p) => sum + p[0], 0) / area.points.length,
-      area.points.reduce((sum, p) => sum + p[1], 0) / area.points.length,
-    );
 
-    context.fillStyle = '#e8d4ff';
-    context.fillText(
-      area.name,
-      cx - context.measureText(area.name).width / 2,
-      cy,
-    );
+    const mode = state.areaNames;
+
+    if (mode === 'all' || chosen || (mode === 'hovered' && isHovered)) {
+      const [cx, cy] = getAreaCentre(area.points);
+
+      paintLabel(context, area.name, project(cx, cy));
+    }
   }
+  context.restore();
 };
 
 const drawLinks = () => {
   const ids = waypointsById(state.map.objects);
-  const chosen =
-    state.selected === undefined ? undefined : state.map.objects[state.selected];
 
   for (const link of state.map.waypointLinks) {
     const from = ids.get(link.from);
@@ -106,7 +162,7 @@ const drawLinks = () => {
     }
     const [ax, ay] = project(from.x, from.y);
     const [bx, by] = project(to.x, to.y);
-    const hot = chosen && (chosen === from || chosen === to);
+    const hot = state.selection.has(toObjectId(from.index)) || state.selection.has(toObjectId(to.index));
 
     context.strokeStyle = hot ? '#ffd23f' : 'rgba(63, 169, 255, 0.55)';
     context.fillStyle = context.strokeStyle;
@@ -136,6 +192,10 @@ const drawLinks = () => {
 
 const drawObjects = () => {
   for (const object of state.map.objects) {
+    if (state.hideLockIndex.hiddenObjects.has(object.index)) {
+      continue;
+    }
+
     const waypoint = isWaypoint(object);
     const start = waypoint && isStart(object);
 
@@ -149,7 +209,7 @@ const drawObjects = () => {
       continue;
     }
     const [px, py] = project(object.x, object.y);
-    const selected = state.selected === object.index;
+    const selected = state.selection.has(toObjectId(object.index));
 
     context.fillStyle = selected
       ? '#ff4040'
@@ -177,26 +237,85 @@ const drawObjects = () => {
   }
 };
 
-const drawDraft = () => {
-  context.strokeStyle = '#ffffff';
-  context.fillStyle = '#ffffff';
-  context.setLineDash([4, 3]);
-  context.beginPath();
-  state.draft.forEach(([x, y], index) => {
-    const [px, py] = project(x, y);
+const FLAT = () => 0;
 
-    if (index) {
-      context.lineTo(px, py);
-    } else {
-      context.moveTo(px, py);
-    }
-  });
-  context.stroke();
-  context.setLineDash([]);
-  for (const [x, y] of state.draft) {
-    const [px, py] = project(x, y);
+export const getRing2d = ():
+  | { centre: [number, number]; radius: number; facing: number; indexes: number[] }
+  | undefined => {
+  if (!state.heights || state.readOnly || state.mode) {
+    return undefined;
+  }
 
-    context.fillRect(px - 3, py - 3, 6, 6);
+  const indexes = listMovable(state.map.objects, listSelected(state.selection, 'object'));
+  const ring = getRotationRing(indexes.map((index) => ({ ...state.map.objects[index], radius: MARKER_RADIUS })));
+
+  if (!ring) {
+    return undefined;
+  }
+
+  const [ax] = project(ring.centre[0], ring.centre[1]);
+  const [bx] = project(ring.centre[0] + ring.radius, ring.centre[1]);
+  const pixels = Math.abs(bx - ax);
+  const last = getLastSelected(state.selection, 'object');
+
+  return {
+    centre: ring.centre,
+    radius: pixels > 0 && pixels < MIN_RING_PIXELS ? (ring.radius * MIN_RING_PIXELS) / pixels : ring.radius,
+    facing: last !== undefined && state.map.objects[last] ? state.map.objects[last].angle : 0,
+    indexes,
+  };
+};
+
+const projectFlat = ([x, y]: readonly number[]) => project(x, y);
+
+export const getArrows2d = (): GizmoArrow[] => {
+  const ring = getRing2d();
+  const anchor: [number, number, number] | undefined = ring && [ring.centre[0], ring.centre[1], 0];
+  const worldPerPixel = anchor && getWorldPerPixel(anchor, projectFlat);
+
+  return anchor && worldPerPixel ? buildGizmoArrows(anchor, worldPerPixel, projectFlat) : [];
+};
+
+const drawRing = () => {
+  const drag = state.drag?.kind === 'ring' ? state.drag : undefined;
+  const ring = getRing2d();
+
+  if (!ring) {
+    return;
+  }
+
+  const moving = state.drag?.kind === 'objects' && state.drag.isArrow ? state.drag.shownAxis : undefined;
+  const arrows = drag ? [] : getArrows2d().map((arrow) => ({ ...arrow, isHot: state.drag ? arrow.axis === moving : arrow.axis === state.hotHandle }));
+
+  const centre = drag?.centre ?? ring.centre;
+  const radius = drag?.radius ?? ring.radius;
+  const knob: [number, number, number] = [centre[0] + Math.cos(ring.facing) * radius, centre[1] + Math.sin(ring.facing) * radius, 0];
+
+  paintSelection(
+    context,
+    {
+      selected: [],
+      ring: {
+        ring: buildGroundRing(centre, radius, FLAT),
+        knob,
+        isHot: !!drag || (!state.drag && state.hotHandle === 'ring'),
+        ...(drag?.moved
+          ? { arc: buildGroundArc(centre, radius, ring.facing - drag.shownTurn, drag.shownTurn, FLAT), label: formatTurn(drag.shownTurn), labelAt: knob }
+          : {}),
+      },
+      arrows,
+    },
+    projectFlat,
+  );
+};
+
+const drawAxisGuide = () => {
+  const drag = state.drag?.kind === 'objects' && state.drag.moved ? state.drag : undefined;
+  const pressed = drag && state.map.objects[drag.indexes.find((index) => toObjectId(index) === drag.clicked) ?? drag.indexes[0]];
+  const line = drag && pressed && drag.shownAxis !== 'height' ? buildAxisGuide([pressed.x, pressed.y, 0], drag.shownAxis, FLAT) : undefined;
+
+  if (drag && line) {
+    paintSelection(context, { selected: [], guide: { line, label: drag.shownAxis.toUpperCase() } }, ([x, y]) => project(x, y));
   }
 };
 
@@ -228,6 +347,7 @@ export const draw = (): void => {
   }
   context.imageSmoothingEnabled = true;
   context.drawImage(relief.surface, 0, 0, canvas.width, canvas.height);
+  toolPainter?.paintGround?.(context, canvas.width / heights.width);
   if (state.layers.boundary) {
     drawBoundary(heights);
   }
@@ -238,7 +358,23 @@ export const draw = (): void => {
     drawLinks();
   }
   drawObjects();
-  if (state.mode && state.mode.kind === 'area' && state.draft.length) {
-    drawDraft();
+  drawRing();
+  drawAxisGuide();
+  toolPainter?.paint(context);
+  if (state.drag?.kind === 'box' && state.drag.moved) {
+    drawBox(state.drag.from, state.drag.to);
   }
+};
+
+const drawBox = ([ax, ay]: [number, number], [bx, by]: [number, number]) => {
+  const colour = getComputedStyle(document.body).getPropertyValue('--vscode-focusBorder').trim() || '#3794ff';
+
+  context.save();
+  context.strokeStyle = colour;
+  context.fillStyle = colour;
+  context.globalAlpha = 0.15;
+  context.fillRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+  context.globalAlpha = 1;
+  context.strokeRect(Math.min(ax, bx) + 0.5, Math.min(ay, by) + 0.5, Math.abs(bx - ax), Math.abs(by - ay));
+  context.restore();
 };

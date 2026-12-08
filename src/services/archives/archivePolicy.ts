@@ -1,74 +1,105 @@
-import { FileSystemError } from 'vscode';
-import { isGameArchive } from '../../game/install/gameArchives';
-import type { Archive } from './archive';
-import type { ArchiveSource } from './archiveSource';
+import { FileSystemError, l10n } from 'vscode';
+import type { Uri } from 'vscode';
 import {
-  ProtectedArchiveError,
-  ReadOnlySourceError,
-  assertWritableSource,
-  isReadOnlySource,
-} from './sourceAccess';
+  getInstallFolderCandidates,
+  isGameArchive,
+  isGameArchiveBelow,
+} from '../../game/install/gameArchives';
+import type { GameId } from '../../game/install/installLayers';
+import type { Archive } from './archive';
+import { findSourceFor, getPathInSource } from './archiveSource';
+import type { ArchiveSource } from './archiveSource';
 
 export type PolicedArchive = Pick<Archive, 'sourceId' | 'pathInSource' | 'name'>;
 
+export class ProtectedArchiveError extends Error {
+  constructor(name: string) {
+    super(
+      l10n.t('{0} came with the game, and bigFS keeps the game\'s own archives read-only so that looking around changes nothing by accident. Put your change in your mod\'s archive, or turn off the bigfs.protectGameArchives setting.', name),
+    );
+    this.name = 'ProtectedArchiveError';
+  }
+}
+
 export interface ArchivePolicy {
-  isReadOnly(sourceId: string): boolean;
-  ensureWritable(sourceId: string): void;
   isArchiveReadOnly(archive: PolicedArchive): boolean;
   ensureArchiveWritable(archive: PolicedArchive): void;
+  isProtectedPath(archivePath: string): boolean;
+  isFileReadOnly(uri: Uri, sources?: readonly ArchiveSource[]): boolean;
 }
 
 export const createArchivePolicy = (
   getSources: () => readonly ArchiveSource[],
   isProtectingGameArchives: () => boolean = () => true,
+  getInstallFolderGame: (
+    sourceId: string,
+    folder: string,
+  ) => GameId | undefined = () => undefined,
+  getInstallPaths: () => readonly string[] = () => [],
 ): ArchivePolicy => {
   const findSource = (sourceId: string): ArchiveSource | undefined =>
     getSources().find((each) => each.id === sourceId);
 
-  const isProtected = ({ sourceId, pathInSource }: PolicedArchive): boolean => {
-    const source = findSource(sourceId);
+  const isProtectedPath = (archivePath: string): boolean =>
+    isProtectingGameArchives() &&
+    isGameArchiveBelow(archivePath, getInstallPaths());
 
-    return Boolean(
-      source && isProtectingGameArchives() && isGameArchive(source.kind, pathInSource),
+  const findInstallGame = (source: ArchiveSource, folder: string): GameId | undefined => {
+    if (folder) {
+      return getInstallFolderGame(source.id, folder);
+    }
+
+    return source.kind === 'mod' ? undefined : source.kind;
+  };
+
+  const isProtected = (pathInSource: string, source: ArchiveSource): boolean => {
+    if (!isProtectingGameArchives()) {
+      return false;
+    }
+
+    const installs = getInstallFolderCandidates(pathInSource)
+      .map((folder) => ({ folder, game: findInstallGame(source, folder) }))
+      .filter((install): install is { folder: string; game: GameId } => !!install.game);
+
+    if (!installs.length) {
+      return isProtectedPath(`${source.baseUri.fsPath}/${pathInSource}`);
+    }
+
+    return installs.some(({ folder, game }) =>
+      isGameArchive(game, folder ? pathInSource.slice(folder.length + 1) : pathInSource),
     );
   };
 
-  const toPermissionError = (error: unknown): unknown =>
-    error instanceof ReadOnlySourceError || error instanceof ProtectedArchiveError
-      ? FileSystemError.NoPermissions(error.message)
-      : error;
-
-  const ensureWritable = (sourceId: string) => {
-    const source = findSource(sourceId);
-
-    if (!source) {
-      return;
-    }
-
-    try {
-      assertWritableSource(source);
-    } catch (error) {
-      throw toPermissionError(error);
-    }
-  };
-
   return {
-    isReadOnly: (sourceId) => {
-      const source = findSource(sourceId);
-
-      return Boolean(source && isReadOnlySource(source));
-    },
-    ensureWritable,
+    isProtectedPath,
     isArchiveReadOnly: (archive) => {
       const source = findSource(archive.sourceId);
 
-      return Boolean(source && isReadOnlySource(source)) || isProtected(archive);
+      return !source || isProtected(archive.pathInSource, source);
     },
     ensureArchiveWritable: (archive) => {
-      ensureWritable(archive.sourceId);
-      if (isProtected(archive)) {
-        throw toPermissionError(new ProtectedArchiveError(archive.name));
+      const source = findSource(archive.sourceId);
+
+      if (!source) {
+        throw FileSystemError.NoPermissions(
+          l10n.t('{0} is in a folder bigFS no longer reads, so nothing is written to it. Refresh the archive explorer and try again.', archive.name),
+        );
       }
+
+      if (isProtected(archive.pathInSource, source)) {
+        throw FileSystemError.NoPermissions(new ProtectedArchiveError(archive.name).message);
+      }
+    },
+    isFileReadOnly: (uri, sources = getSources()) => {
+      if (!/\.big$/i.test(uri.path)) {
+        return false;
+      }
+
+      const source = findSourceFor(sources, uri);
+
+      return source
+        ? isProtected(getPathInSource(source, uri), source)
+        : isProtectedPath(uri.fsPath);
     },
   };
 };

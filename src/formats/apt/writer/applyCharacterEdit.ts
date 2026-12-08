@@ -2,6 +2,7 @@ import type { AptMovie } from '../aptMovie';
 import type { AptEdit, EditResult } from './aptEdit';
 import { AptImage } from './aptImage';
 import { changeCharacter } from './changeCharacter';
+import { l10n } from '../../../core/l10n';
 
 export type CharacterEdit = Extract<
   AptEdit,
@@ -39,7 +40,7 @@ export const applyCharacterEdit = (
       const character = movie.characters[edit.id];
 
       if (!character) {
-        throw new Error(`No character #${edit.id}`);
+        throw new Error(l10n.t('No character #{0}', edit.id));
       }
 
       changeCharacter(image, character, edit.change);
@@ -165,7 +166,7 @@ export const applyCharacterEdit = (
         edit.id < 1 ||
         edit.id >= record.characterCount
       ) {
-        throw new Error(`There is no character #${edit.id} to remove`);
+        throw new Error(l10n.t('There is no character #{0} to remove', edit.id));
       }
       image.setU32(
         image.growArray(record.offset + 24, record.characterCount, 0) +

@@ -9,6 +9,22 @@ export const getParentPath = (nodePath: string): string => {
   return separatorIndex < 0 ? '' : nodePath.slice(0, separatorIndex);
 };
 
+export const getFileName = (nodePath: string): string =>
+  nodePath.slice(nodePath.lastIndexOf('/') + 1);
+
+export const resolveRelativePath = (filePath: string, relativePath: string): string => {
+  const resolved: string[] = [];
+
+  for (const segment of [...filePath.split('/').slice(0, -1), ...relativePath.split(/[\\/]/)]) {
+    if (segment === '..') {
+      resolved.pop();
+    } else if (segment && segment !== '.') {
+      resolved.push(segment);
+    }
+  }
+  return resolved.join('/');
+};
+
 export const splitPath = (nodePath: string): string[] =>
   nodePath.split('/').filter((segment) => segment.length);
 

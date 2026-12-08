@@ -31,6 +31,30 @@ suite('Game language', () => {
     );
   });
 
+  test("a patch's lang archive holds its language, never one of its own", () => {
+    assert.strictEqual(getArchiveLanguage('lang/EnglishPatch201.big'), 'english');
+    assert.deepStrictEqual(
+      listInstalledLanguages(['lang/English.big', 'lang/englishpatch102.big', 'lang/englishpatch105.big']),
+      ['english'],
+    );
+    assert.deepStrictEqual(chooseLanguage('englishpatch201', ['english']), { language: 'english', ask: false });
+    assert.deepStrictEqual(chooseLanguage('auto', ['english', 'german'], 'englishpatch201'), {
+      language: 'english',
+      ask: false,
+    });
+  });
+
+  test("a mod's own lang archive is no language, unless the setting names it", () => {
+    const archives = ['lang/English.big', 'lang/EnglishAudio.big', 'lang/mylang.big'];
+
+    assert.deepStrictEqual(listInstalledLanguages(archives), ['english']);
+    assert.deepStrictEqual(chooseLanguage('auto', listInstalledLanguages(archives, 'auto')), {
+      language: 'english',
+      ask: false,
+    });
+    assert.deepStrictEqual(listInstalledLanguages(archives, 'MyLang'), ['english', 'mylang']);
+  });
+
   test('auto takes the only language, else a remembered one, else asks', () => {
     assert.deepStrictEqual(chooseLanguage('auto', ['german']), {
       language: 'german',

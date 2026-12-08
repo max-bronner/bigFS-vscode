@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { formatCount } from '../../core/messages';
 import { checkMovie } from '../../formats/apt/aptIntegrity';
 import type { Problem } from '../../formats/apt/aptIntegrity';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
@@ -47,7 +48,7 @@ export const checkAptDocument = async (
     ...unresolved.map(
       (entry): Problem => ({
         severity: 'warning',
-        message: `The import ${entry} resolves in no install`,
+        message: vscode.l10n.t('The import {0} resolves in no install', entry),
       }),
     ),
   ];
@@ -64,7 +65,7 @@ export const checkAptWorkspace = async (
   await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
-      title: 'Checking APT movies',
+      title: vscode.l10n.t('Checking APT movies'),
       cancellable: true,
     },
     async (progress, token) => {
@@ -78,7 +79,7 @@ export const checkAptWorkspace = async (
           break;
         }
         progress.report({
-          message: `${index + 1} of ${movies.length}`,
+          message: vscode.l10n.t('{0} of {1}', index + 1, movies.length),
           increment: 100 / movies.length,
         });
 
@@ -107,7 +108,7 @@ export const checkAptWorkspace = async (
           found = [
             {
               severity: 'error',
-              message: `Cannot read the movie: ${describeError(error)}`,
+              message: vscode.l10n.t('Cannot read the movie: {0}', describeError(error)),
             },
           ];
         }
@@ -119,7 +120,12 @@ export const checkAptWorkspace = async (
       }
 
       void vscode.window.showInformationMessage(
-        `Checked ${movies.length} APT movie${movies.length === 1 ? '' : 's'}: ${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'}.`,
+        vscode.l10n.t(
+          'Checked {0}: {1}, {2}.',
+          formatCount(movies.length, vscode.l10n.t('APT movie'), vscode.l10n.t('APT movies')),
+          formatCount(errors, vscode.l10n.t('error'), vscode.l10n.t('errors')),
+          formatCount(warnings, vscode.l10n.t('warning'), vscode.l10n.t('warnings')),
+        ),
       );
       if (errors || warnings) {
         await vscode.commands.executeCommand(

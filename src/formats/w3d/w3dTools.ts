@@ -5,6 +5,7 @@ import { readMeshMaterials } from "./w3dMaterialChunks";
 import { pickMeshBlend } from "./pickMeshBlend";
 import { resolveMaterialDraws } from "./resolveMaterialDraws";
 import type { W3dBlend, W3dMaterialDraw } from "./w3dMaterialTypes";
+import { l10n } from '../../core/l10n';
 
 export interface W3dMesh {
   name: string;
@@ -201,7 +202,7 @@ const readMesh = (payload: Uint8Array): W3dMesh | undefined => {
     hasInfluences && vertexCount > 0 && secondPositions?.length === positions.length;
   if (indices.some((index) => index >= vertexCount)) {
     throw new Error(
-      `W3D mesh ${readName(header, 8, 16)} indexes past its vertices`,
+      l10n.t('W3D mesh {0} indexes past its vertices', readName(header, 8, 16)),
     );
   }
 
@@ -277,14 +278,14 @@ const readHlodArray = (payload: Uint8Array): W3dHlodArray => {
     if (chunk.type === CHUNK.HLOD_SUB_OBJECT_ARRAY_HEADER) {
       if (chunk.payload.length < HLOD_ARRAY_HEADER_SIZE) {
         throw new Error(
-          `W3D HLOD array header is ${chunk.payload.length} bytes, expected ${HLOD_ARRAY_HEADER_SIZE}`,
+          l10n.t('W3D HLOD array header is {0} bytes, expected {1}', chunk.payload.length, HLOD_ARRAY_HEADER_SIZE),
         );
       }
       maxScreenSize = createView(chunk.payload).getFloat32(4, true);
     } else if (chunk.type === CHUNK.HLOD_SUB_OBJECT) {
       if (chunk.payload.length < HLOD_SUB_OBJECT_SIZE) {
         throw new Error(
-          `W3D HLOD sub-object is ${chunk.payload.length} bytes, expected ${HLOD_SUB_OBJECT_SIZE}`,
+          l10n.t('W3D HLOD sub-object is {0} bytes, expected {1}', chunk.payload.length, HLOD_SUB_OBJECT_SIZE),
         );
       }
       subObjects.push({
@@ -336,7 +337,7 @@ const readHlod = (payload: Uint8Array): W3dHlod | undefined => {
 const readBox = (payload: Uint8Array): W3dBox => {
   if (payload.length < BOX_SIZE) {
     throw new Error(
-      `W3D BOX chunk is ${payload.length} bytes, expected ${BOX_SIZE}`,
+      l10n.t('W3D BOX chunk is {0} bytes, expected {1}', payload.length, BOX_SIZE),
     );
   }
 

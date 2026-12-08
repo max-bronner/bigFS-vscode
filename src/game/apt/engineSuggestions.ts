@@ -9,6 +9,7 @@ import {
   PARAMETER_RULES,
 } from './iniSuggestionRules';
 import type { SuggestionRule } from './suggestionKinds';
+import { l10n } from '../../core/l10n';
 
 export const findParameterSuggestion = (
   call: string,
@@ -32,8 +33,8 @@ export const findBindingSuggestion = (
   FIXED_BINDING_RULES.find((rule) => rule.name.test(name));
 
 export const PALANTIR_STATES = [
-  { value: '_good', evil: false, note: 'good sides' },
-  { value: '_evil', evil: true, note: 'evil sides' },
-  { value: '_goodSingle', evil: false, note: 'good, single resource bar' },
-  { value: '_evilSingle', evil: true, note: 'evil, single resource bar' },
+  { value: '_good', evil: false, note: l10n.t('good sides') },
+  { value: '_evil', evil: true, note: l10n.t('evil sides') },
+  { value: '_goodSingle', evil: false, note: l10n.t('good, single resource bar') },
+  { value: '_evilSingle', evil: true, note: l10n.t('evil, single resource bar') },
 ] as const;

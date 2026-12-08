@@ -5,6 +5,7 @@ import type { Instance } from './instance';
 import type { PageMovie } from './protocol';
 import type { ScriptQueue } from './scriptQueue';
 import { getFrames } from './timeline';
+import { l10n } from '../../core/l10n';
 
 const LEVEL_DEPTH = 1_000_000;
 
@@ -41,7 +42,7 @@ export const createMovieLoader = (host: MovieLoadHost) => {
 
     if (rootId < 0 || clip.removed) {
       host.log(
-        `loadMovie: ${movie.name} ${rootId < 0 ? 'has no root timeline' : 'was unloaded before it arrived'}`,
+        `loadMovie: ${movie.name} ${rootId < 0 ? l10n.t('has no root timeline') : l10n.t('was unloaded before it arrived')}`,
       );
       return;
     }

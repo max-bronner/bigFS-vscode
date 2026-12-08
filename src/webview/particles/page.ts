@@ -6,6 +6,7 @@ import { getVsCodeApi } from '../shared/vscodeApi';
 import { createViewer } from '../shared/viewer/createViewer';
 import { createPreviewSettings, readKeptSettings } from '../shared/createPreviewSettings';
 import { PARTICLE_PAGE_SECTION, PARTICLE_PAGE_SETTINGS } from './pageSettings';
+import { l10n } from '../../core/l10n';
 
 const api = getVsCodeApi<FromPage>();
 
@@ -39,7 +40,7 @@ if (isObjectPage) {
   const { modelSection } = viewer;
 
   modelSection.open = false;
-  modelSection.querySelector('summary')!.textContent = 'Model and particle load';
+  modelSection.querySelector('summary')!.textContent = l10n.t('Model and particle load');
   modelSection.append($('stats'), $('notes'));
   $('loadSection').remove();
   viewer.side.append(modelSection);

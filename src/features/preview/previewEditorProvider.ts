@@ -9,7 +9,12 @@ import {
 } from '../../formats/texture/textureTools';
 import { playableAudioTool } from '../../formats/audio/audioTools';
 import { buildW3dScene, loadSkeleton } from '../../formats/w3d/w3dScene';
+import { createDecodeCache } from '../../node/decodeCache';
+import type { DecodeCache } from '../../node/decodeCache';
 import { decodePng } from '../../node/png';
+import { decodeBmp } from '../../formats/texture/decodeBmp';
+import { readJpegSize } from '../../formats/texture/jpegSize';
+import { usesAlpha } from '../../game/imageExchange/readImageShape';
 import { parseW3dAnimations } from '../../formats/w3d/w3dAnimation';
 import {
   findAnimationCarrier,
@@ -35,10 +40,20 @@ import type {
   ToPreviewPage,
 } from '../../webview/preview/protocol';
 import { describeError } from '../../core/errors';
+import { getFileName as getPathFileName } from '../../core/paths';
 import { getTextureCandidates } from '../../formats/ini/sageIniAssets';
+import { encodeFileEditBackup, readFileEditBackup } from '../../core/fileEditBackup';
+import { WriteRefusedError } from '../../node/writeRefusedError';
+import { showErrorWithActions } from '../../platform/errorActions';
+import type { ArchiveModel } from '../../services/archives/archiveModel';
+import type { ModelEditFile, ModelEditor, ModelEdits } from '../../services/createModelEdits';
+import { findHeldElsewhere, PreviewDocument } from './previewDocument';
+import { writeEditedFiles } from './writeEditedFiles';
+import type { EditedFilesWrite } from './writeEditedFiles';
+import type { EditedFile } from '../../core/createFileEditHistory';
 
 const getFileName = (uri: vscode.Uri) =>
-  uri.path.slice(uri.path.lastIndexOf('/') + 1).toLowerCase();
+  getPathFileName(uri.path).toLowerCase();
 
 const findSettingsStore = (
   uri: vscode.Uri,
@@ -48,10 +63,14 @@ const findSettingsStore = (
 
   return extension === '.w3d'
     ? stores.model
-    : extension === '.tga' || extension === '.dds'
+    : ['.tga', '.dds', '.png', '.bmp'].includes(extension)
       ? stores.texture
       : undefined;
 };
+
+export type WatchFile = (uri: vscode.Uri, onChange: (changed?: readonly string[]) => void) => vscode.Disposable;
+
+const RELOAD_DELAY = 300;
 
 const MAPPED_IMAGE_DEFINITION = /^MappedImage\s/i;
 
@@ -70,16 +89,23 @@ type PreviewMessage = Extract<
   }
 >;
 
+interface DocumentFiles {
+  readOwn(): Promise<Uint8Array>;
+  read(fileName: string): Promise<Uint8Array | undefined>;
+}
+
 const buildMessage = async (
   uri: vscode.Uri,
   tools: ToolBox,
+  decoding: DecodeCache,
   locator: EntryLocator,
+  files: DocumentFiles,
   openMovie: (movie: Vp6Movie) => void,
 ): Promise<PreviewMessage> => {
   const extension = uri.path.slice(uri.path.lastIndexOf('.')).toLowerCase();
 
   try {
-    const read = await vscode.workspace.fs.readFile(uri);
+    const read = await files.readOwn();
     const bytes = isEarWrapped(read) ? decompressEar(read) : read;
 
     switch (extension) {
@@ -87,6 +113,27 @@ const buildMessage = async (
         return { kind: 'texture', ...(await tools.use(decodeTgaTool)(bytes)) };
       case '.dds':
         return { kind: 'texture', ...(await tools.use(decodeDdsTool)(bytes)) };
+      case '.png': {
+        const image = decodePng(bytes);
+
+        return { kind: 'texture', format: 'PNG', hasAlpha: usesAlpha(image), levels: [image] };
+      }
+      case '.bmp': {
+        const image = decodeBmp(bytes);
+
+        return { kind: 'texture', format: 'BMP', hasAlpha: usesAlpha(image), levels: [image] };
+      }
+      case '.jpg':
+      case '.jpeg': {
+        const size = readJpegSize(bytes);
+
+        return {
+          kind: 'error',
+          message: size
+            ? vscode.l10n.t('A JPEG of {0}×{1}; bigFS shows no picture of JPEG files, but holds the edits made in another program here until saved.', size[0], size[1])
+            : vscode.l10n.t('Not a JPEG file'),
+        };
+      }
       case '.wav':
         return {
           kind: 'audio',
@@ -113,8 +160,8 @@ const buildMessage = async (
         };
       }
       case '.w3d': {
-        const loadFile = (fileName: string) => locator.read(fileName, uri);
-        const scene = await buildW3dScene(bytes, loadFile, tools, decodePng);
+        const loadFile = (fileName: string) => files.read(fileName);
+        const scene = await buildW3dScene(bytes, loadFile, decoding.tools, decoding.decodePng);
 
         if (!scene.meshes.length && scene.animation && scene.skeleton) {
           const fromIni = await vscode.commands
@@ -149,7 +196,7 @@ const buildMessage = async (
         return { kind: 'model', ...scene };
       }
       default:
-        return { kind: 'error', message: `No preview for ${extension} files` };
+        return { kind: 'error', message: vscode.l10n.t('No preview for {0} files', extension) };
     }
   } catch (error) {
     return {
@@ -232,22 +279,23 @@ export const renderHtml = (
 `,
     body: `${settingsBlock}
 <header id="toolbar" hidden>
-  <button id="fit" aria-pressed="true" title="Fit to window">Fit</button>
-  <button id="actual" aria-pressed="false" title="Actual size">1:1</button>
-  <button id="zoom-out" title="Zoom out">−</button>
-  <button id="zoom-in" title="Zoom in">+</button>
-  <select id="channels" title="Channels">
+  <button id="fit" aria-pressed="true" title="${vscode.l10n.t('Fit to window')}">${vscode.l10n.t('Fit')}</button>
+  <button id="actual" aria-pressed="false" title="${vscode.l10n.t('Actual size')}">1:1</button>
+  <button id="zoom-out" title="${vscode.l10n.t('Zoom out')}">−</button>
+  <button id="zoom-in" title="${vscode.l10n.t('Zoom in')}">+</button>
+  <select id="channels" title="${vscode.l10n.t('Channels')}">
     <option value="rgba">RGBA</option>
     <option value="rgb">RGB</option>
-    <option value="alpha">Alpha</option>
+    <option value="alpha">${vscode.l10n.t('Alpha')}</option>
   </select>
-  <select id="background" title="Background">
-    <option value="checker">Checker</option>
-    <option value="black">Black</option>
-    <option value="white">White</option>
+  <select id="background" title="${vscode.l10n.t('Background')}">
+    <option value="checker">${vscode.l10n.t('Checker')}</option>
+    <option value="black">${vscode.l10n.t('Black')}</option>
+    <option value="white">${vscode.l10n.t('White')}</option>
   </select>
-  <select id="level" title="Mip level"></select>
-  <button id="popout" title="Open this editor in its own window, with more room for the texture and what uses it">Pop out</button>
+  <select id="level" title="${vscode.l10n.t('Mip level')}"></select>
+  <button id="edit-image" title="${vscode.l10n.t('Edit this image in Photoshop, GIMP, Paint.NET, Krita, Affinity Photo or another program; each save there comes back as an unsaved edit here, written with Ctrl+S')}">${vscode.l10n.t('Edit Image…')}</button>
+  <button id="popout" title="${vscode.l10n.t('Open this editor in its own window, with more room for the texture and what uses it')}">${vscode.l10n.t('Pop out')}</button>
   <span class="status" id="status"></span>
 </header>
 <div class="content">
@@ -257,9 +305,13 @@ export const renderHtml = (
   });
 
 export class PreviewEditorProvider
-  implements vscode.CustomReadonlyEditorProvider
+  implements vscode.CustomEditorProvider<PreviewDocument>, ModelEditor
 {
+  private readonly changeEmitter = new vscode.EventEmitter<vscode.CustomDocumentEditEvent<PreviewDocument>>();
+  public readonly onDidChangeCustomDocument = this.changeEmitter.event;
+  private readonly documents = new Map<string, PreviewDocument>();
   private readonly settings: { model: PreviewSettingsStore; texture: PreviewSettingsStore };
+  private readonly decoding: DecodeCache;
 
   public constructor(
     private readonly tools: ToolBox,
@@ -268,7 +320,10 @@ export class PreviewEditorProvider
     private readonly regions: TextureRegions,
     private readonly findRelated: FindRelatedModels,
     state: vscode.Memento,
+    private readonly watchFile: WatchFile,
+    private readonly archives: ArchiveModel,
   ) {
+    this.decoding = createDecodeCache(tools, decodePng);
     this.settings = {
       model: createPreviewSettingsStore(state, 'model'),
       texture: createPreviewSettingsStore(state, 'texture'),
@@ -282,24 +337,154 @@ export class PreviewEditorProvider
     regions: TextureRegions,
     findRelated: FindRelatedModels,
     state: vscode.Memento,
+    watchFile: WatchFile,
+    archives: ArchiveModel,
+    modelEdits: ModelEdits,
   ): vscode.Disposable {
-    return vscode.window.registerCustomEditorProvider(
-      PREVIEW_VIEW_TYPE,
-      new PreviewEditorProvider(
-        tools,
-        locator,
-        extensionUri,
-        regions,
-        findRelated,
-        state,
-      ),
-      { supportsMultipleEditorsPerDocument: true },
+    const provider = new PreviewEditorProvider(
+      tools,
+      locator,
+      extensionUri,
+      regions,
+      findRelated,
+      state,
+      watchFile,
+      archives,
     );
+
+    return vscode.Disposable.from(
+      provider.changeEmitter,
+      modelEdits.provide(provider),
+      vscode.window.registerCustomEditorProvider(PREVIEW_VIEW_TYPE, provider, {
+        supportsMultipleEditorsPerDocument: true,
+      }),
+    );
+  }
+
+  private async readFile(document: PreviewDocument, fileName: string): Promise<Uint8Array | undefined> {
+    return document.findByName(fileName)?.content ?? (await this.locator.read(fileName, document.uri));
+  }
+
+  private async readOwn(document: PreviewDocument): Promise<Uint8Array> {
+    const edited = document.findOwn();
+
+    if (edited?.content) {
+      return edited.content;
+    }
+    const found = edited && (await this.locator.read(getFileName(document.uri), document.uri));
+
+    return found ?? vscode.workspace.fs.readFile(document.uri);
+  }
+
+  public async apply(model: vscode.Uri, files: readonly ModelEditFile[], label: string): Promise<void> {
+    if (!this.documents.has(model.toString())) {
+      await vscode.commands.executeCommand('vscode.openWith', model, PREVIEW_VIEW_TYPE, {
+        viewColumn: vscode.ViewColumn.Beside,
+        preserveFocus: true,
+      });
+    }
+    const document = this.documents.get(model.toString());
+
+    if (!document) {
+      throw new Error(vscode.l10n.t('{0} could not be opened to take the edit', getFileName(model)));
+    }
+    const keys = files.map((file) => file.uri.toString());
+    const saved = new Map<string, Uint8Array | undefined>();
+
+    for (const file of files.filter((each) => !document.history.find(each.uri.toString()))) {
+      saved.set(file.uri.toString(), await Promise.resolve(vscode.workspace.fs.readFile(file.uri)).catch(() => undefined));
+    }
+    await document.whenSaved();
+    const held = findHeldElsewhere(document, this.documents.values(), keys);
+
+    if (held) {
+      throw new Error(
+        vscode.l10n.t('{0} is edited, unsaved, in the editor of {1}; save or revert it there first, so the two edits do not write over each other', getFileName(vscode.Uri.parse(held.key)), getFileName(held.document.uri)),
+      );
+    }
+    const step = document.record(
+      files.map((file) => ({ key: file.uri.toString(), content: file.content })),
+      (key) => saved.get(key),
+    );
+
+    this.changeEmitter.fire({
+      document,
+      label,
+      undo: () => document.undo(step),
+      redo: () => document.redo(step),
+    });
+  }
+
+  public async save(model: vscode.Uri): Promise<boolean> {
+    await Promise.resolve(vscode.workspace.save(model)).catch(() => undefined);
+    const document = this.documents.get(model.toString());
+
+    return !!document && !document.history.listUnsaved().length;
+  }
+
+  public find(model: vscode.Uri, name: string): { content: Uint8Array | undefined } | undefined {
+    return this.documents.get(model.toString())?.findByName(name);
+  }
+
+  public async saveCustomDocument(document: PreviewDocument): Promise<void> {
+    let failed: EditedFilesWrite['failed'] = [];
+
+    try {
+      await document.save(async (files) => {
+        const result = await writeEditedFiles(
+          this.archives,
+          files.map((file) => ({ uri: vscode.Uri.parse(file.key), content: file.content })),
+        );
+
+        failed = result.failed;
+        return result.written.map((file) => ({ key: file.uri.toString(), content: file.content }));
+      });
+    } catch (error) {
+      if (error instanceof WriteRefusedError) {
+        void showErrorWithActions(error.message, error, () => vscode.workspace.save(document.uri));
+        throw new vscode.CancellationError();
+      }
+      throw error;
+    }
+    if (failed.length) {
+      void vscode.window.showErrorMessage(
+        vscode.l10n.t('Saving {0} could not remove {1}; the rest is written, and saving again tries the removal again.', getFileName(document.uri), failed.map(({ file, reason }) => `${getFileName(file.uri)} (${reason})`).join(', ')),
+      );
+      throw new vscode.CancellationError();
+    }
+  }
+
+  public async saveCustomDocumentAs(document: PreviewDocument, destination: vscode.Uri): Promise<void> {
+    const others = document.listOtherUnsaved();
+
+    if (others.length) {
+      void vscode.window.showErrorMessage(
+        vscode.l10n.t('Save As writes {0} alone, but the unsaved edit also changed {1}. Save (Ctrl+S) writes them all where they belong.', getFileName(document.uri), others.map((file) => getFileName(vscode.Uri.parse(file.key))).join(', ')),
+      );
+      throw new vscode.CancellationError();
+    }
+    await vscode.workspace.fs.writeFile(destination, await this.readOwn(document));
+  }
+
+  public revertCustomDocument(document: PreviewDocument): Promise<void> {
+    document.revert();
+    return Promise.resolve();
+  }
+
+  public async backupCustomDocument(
+    document: PreviewDocument,
+    context: vscode.CustomDocumentBackupContext,
+  ): Promise<vscode.CustomDocumentBackup> {
+    await vscode.workspace.fs.writeFile(context.destination, encodeFileEditBackup(document.history.listUnsaved()));
+    return {
+      id: context.destination.toString(),
+      delete: () => void Promise.resolve(vscode.workspace.fs.delete(context.destination)).catch(() => undefined),
+    };
   }
 
   private async findAnimations(
     skeleton: SceneSkeleton,
-    uri: vscode.Uri,
+    document: PreviewDocument,
   ): Promise<SkeletonClips> {
     const name = skeleton.name.toLowerCase();
     const prefix = `${name.replace(/_skl$/, '')}_`;
@@ -309,27 +494,27 @@ export class PreviewEditorProvider
         each.endsWith('.w3d') &&
         each !== `${name}.w3d`,
       '**/*.{w3d,W3D}',
-      uri,
+      document.uri,
     );
 
     return sortClipsBySkeleton(
       skeleton,
       names,
-      (fileName) => this.locator.read(fileName, uri),
+      (fileName) => this.readFile(document, fileName),
       this.tools,
     );
   }
 
-  private async addDetail(shown: ToPreviewPage, uri: vscode.Uri): Promise<ToPreviewPage> {
+  private async addDetail(shown: ToPreviewPage, document: PreviewDocument): Promise<ToPreviewPage> {
     if (shown.kind !== 'model' || !shown.meshes.length) {
       return shown;
     }
 
     const detail = await findDetailFiles(
-      shown.relatedFile ?? shown.shownOn ?? getFileName(uri),
+      shown.relatedFile ?? shown.shownOn ?? getFileName(document.uri),
       async (file) => {
         try {
-          const read = await this.locator.read(file, uri);
+          const read = await this.readFile(document, file);
 
           return read && readW3dHeader(isEarWrapped(read) ? decompressEar(read) : read).hierarchy;
         } catch {
@@ -344,30 +529,31 @@ export class PreviewEditorProvider
   private async buildRetexturedModel(
     file: string | undefined,
     shown: ToPreviewPage,
-    uri: vscode.Uri,
+    document: PreviewDocument,
     textures: TextureLayers,
   ): Promise<ToPreviewPage> {
+    const uri = document.uri;
     const carrier = shown.kind === 'model' ? shown.shownOn : undefined;
     const name = file ?? carrier;
 
     try {
       const read = name
-        ? await this.locator.read(name, uri)
-        : await vscode.workspace.fs.readFile(uri);
+        ? await this.readFile(document, name)
+        : await this.readOwn(document);
 
       if (!read) {
         return {
           kind: 'modelError',
           file: name ?? getFileName(uri),
-          message: `${name} is not in any archive or folder`,
+          message: vscode.l10n.t('{0} is not in any archive or folder', String(name)),
         };
       }
 
       const scene = await buildW3dScene(
         isEarWrapped(read) ? decompressEar(read) : read,
-        (fileName: string) => this.locator.read(fileName, uri),
-        this.tools,
-        decodePng,
+        (fileName: string) => this.readFile(document, fileName),
+        this.decoding.tools,
+        this.decoding.decodePng,
         textures,
         async (fileName) => !!(await this.locator.findUri(fileName, uri)),
       );
@@ -380,24 +566,24 @@ export class PreviewEditorProvider
 
   private async buildRelatedModel(
     file: string,
-    uri: vscode.Uri,
+    document: PreviewDocument,
   ): Promise<ToPreviewPage> {
     try {
-      const read = await this.locator.read(file, uri);
+      const read = await this.readFile(document, file);
 
       if (!read) {
         return {
           kind: 'modelError',
           file,
-          message: `${file} is not in any archive or folder`,
+          message: vscode.l10n.t('{0} is not in any archive or folder', file),
         };
       }
 
       const scene = await buildW3dScene(
         isEarWrapped(read) ? decompressEar(read) : read,
-        (fileName: string) => this.locator.read(fileName, uri),
-        this.tools,
-        decodePng,
+        (fileName: string) => this.readFile(document, fileName),
+        this.decoding.tools,
+        this.decoding.decodePng,
       );
 
       return { kind: 'model', ...scene, relatedFile: file };
@@ -406,12 +592,36 @@ export class PreviewEditorProvider
     }
   }
 
-  public openCustomDocument(uri: vscode.Uri): vscode.CustomDocument {
-    return { uri, dispose: () => undefined };
+  private async readBackup(uri: vscode.Uri, backupId: string): Promise<EditedFile[]> {
+    const decoded = await readFileEditBackup(() => vscode.workspace.fs.readFile(vscode.Uri.parse(backupId)));
+
+    if ('error' in decoded) {
+      void vscode.window.showWarningMessage(
+        vscode.l10n.t('The unsaved edits of {0} kept over the restart could not be restored ({1}); it opens as saved.', getFileName(uri), decoded.error),
+      );
+      return [];
+    }
+    return decoded;
+  }
+
+  public async openCustomDocument(
+    uri: vscode.Uri,
+    { backupId }: vscode.CustomDocumentOpenContext,
+  ): Promise<PreviewDocument> {
+    const document = new PreviewDocument(uri, backupId ? await this.readBackup(uri, backupId) : []);
+    const key = uri.toString();
+
+    this.documents.set(key, document);
+    document.onDidDispose(() => {
+      if (this.documents.get(key) === document) {
+        this.documents.delete(key);
+      }
+    });
+    return document;
   }
 
   public async resolveCustomEditor(
-    document: vscode.CustomDocument,
+    document: PreviewDocument,
     panel: vscode.WebviewPanel,
   ): Promise<void> {
     const scripts = vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview');
@@ -441,17 +651,62 @@ export class PreviewEditorProvider
         await panel.webview.postMessage(reply);
       }
     };
-    const message = buildMessage(
-      document.uri,
-      this.tools,
-      this.locator,
-      (opened) => {
-        movie = opened;
-      },
-    ).then((built) => this.addDetail(built, document.uri));
+    const ownName = getFileName(document.uri);
+    let readNames = new Set<string>();
+    const build = () => {
+      const names = new Set([ownName]);
+
+      readNames = names;
+      return buildMessage(
+        document.uri,
+        this.tools,
+        this.decoding,
+        this.locator,
+        {
+          readOwn: () => this.readOwn(document),
+          read: (fileName) => {
+            names.add(fileName.toLowerCase());
+            return this.readFile(document, fileName);
+          },
+        },
+        (opened) => {
+          movie = opened;
+        },
+      ).then((built) => this.addDetail(built, document));
+    };
+    let message = build();
+    let reloadTimer: NodeJS.Timeout | undefined;
+    let isReady = false;
+    const reload = (changed?: readonly string[], delay = RELOAD_DELAY) => {
+      if (changed && !changed.some((name) => readNames.has(name))) {
+        return;
+      }
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(async () => {
+        if (isDisposed) {
+          return;
+        }
+        message = build();
+        const isCurrent = modelRequests.begin();
+        const built = await message;
+
+        if (isReady && built.kind === 'model') {
+          if (isCurrent()) {
+            await post(built);
+          }
+        } else if (!isDisposed) {
+          panel.webview.html = renderHtml(panel.webview, vscode.Uri.joinPath(scripts, 'model.js'), settings?.renderBlock());
+        }
+      }, delay);
+    };
+    const watch = vscode.Disposable.from(
+      this.watchFile(document.uri, reload),
+      document.onDidChange(() => reload(undefined, 0)),
+    );
     const subscription = panel.webview.onDidReceiveMessage(
       async (received: FromPreviewPage) => {
         if (received.kind === 'ready') {
+          isReady = true;
           const isCurrent = modelRequests.begin();
           const built = await message;
 
@@ -477,7 +732,7 @@ export class PreviewEditorProvider
           if (built.kind === 'model' && built.skeleton) {
             const clips = await clipLists.get(
               built.skeleton.name.toLowerCase(),
-              () => this.findAnimations(built.skeleton!, document.uri),
+              () => this.findAnimations(built.skeleton!, document),
             );
 
             if (isCurrent()) {
@@ -501,7 +756,7 @@ export class PreviewEditorProvider
             const retextured = await this.buildRetexturedModel(
               received.file,
               await message,
-              document.uri,
+              document,
               received.textures,
             );
 
@@ -514,8 +769,8 @@ export class PreviewEditorProvider
           const isCurrent = modelRequests.begin();
           const shown = received.file
             ? await this.addDetail(
-                await this.buildRelatedModel(received.file, document.uri),
-                document.uri,
+                await this.buildRelatedModel(received.file, document),
+                document,
               )
             : await message;
 
@@ -527,7 +782,7 @@ export class PreviewEditorProvider
             const skeleton = shown.skeleton;
             const clips = skeleton
               ? await clipLists.get(skeleton.name.toLowerCase(), () =>
-                  this.findAnimations(skeleton, document.uri),
+                  this.findAnimations(skeleton, document),
                 )
               : { own: [], foreign: [] };
 
@@ -558,6 +813,10 @@ export class PreviewEditorProvider
           await vscode.window.showTextDocument(vscode.Uri.parse(received.uri), {
             selection: new vscode.Range(position, position),
           });
+        } else if (received.kind === 'editImage') {
+          await vscode.commands.executeCommand('bigfs.editImage', document.uri);
+        } else if (received.kind === 'editModel') {
+          await vscode.commands.executeCommand('bigfs.editModel', document.uri);
         } else if (received.kind === 'saveCursorFrame' && Number.isInteger(received.index)) {
           await vscode.commands.executeCommand('bigfs.exportCursorPng', document.uri, received.index);
         } else if (received.kind === 'videoFrame' && movie) {
@@ -582,7 +841,7 @@ export class PreviewEditorProvider
           let reply: ToPreviewPage;
 
           try {
-            const bytes = await this.locator.read(name, document.uri);
+            const bytes = await this.readFile(document, name);
             const [animation] = bytes ? parseW3dAnimations(bytes) : [];
 
             reply = animation
@@ -592,13 +851,13 @@ export class PreviewEditorProvider
                   animation,
                   skeleton: await loadSkeleton(
                     animation.hierarchyName,
-                    (fileName) => this.locator.read(fileName, document.uri),
+                    (fileName) => this.readFile(document, fileName),
                     this.tools,
                   ),
                 }
               : {
                   kind: 'animationError',
-                  message: `${name} holds no animation`,
+                  message: vscode.l10n.t('{0} holds no animation', name),
                 };
           } catch (error) {
             reply = {
@@ -614,6 +873,8 @@ export class PreviewEditorProvider
 
     panel.onDidDispose(() => {
       isDisposed = true;
+      clearTimeout(reloadTimer);
+      watch.dispose();
       subscription.dispose();
       attached?.dispose();
     });

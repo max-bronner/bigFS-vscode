@@ -25,6 +25,7 @@ export const swapTextures = async (
   loadFile: LoadFile,
   isExcluded: (mesh: W3dMesh, pattern: string) => boolean,
   hasFile: HasFile = async (fileName) => !!(await loadFile(fileName)),
+  canDecodePng = true,
 ): Promise<{ meshes: W3dMesh[]; missing: string[] }> => {
   let budget = MAX_TEXTURE_SWAPS;
   const bounded = layers.slice(0, MAX_TEXTURE_SWAPS).map((layer) => {
@@ -44,7 +45,7 @@ export const swapTextures = async (
         stem,
         (await hasFile(`${stem}.dds`)) ||
           (await hasFile(`${stem}.tga`)) ||
-          (await hasFile(`${stem}.png`)),
+          (canDecodePng && (await hasFile(`${stem}.png`))),
       );
     }
     if (!found.get(stem)) {

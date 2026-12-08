@@ -1,6 +1,7 @@
-import { TabInputCustom, TabInputText, TabInputTextDiff, window, workspace } from 'vscode';
+import { TabInputCustom, TabInputText, TabInputTextDiff, window } from 'vscode';
 import type { Disposable, Tab, TreeView, Uri } from 'vscode';
 import { SCHEME } from '../../constants';
+import { settings } from '../../platform/settings';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import type { ExplorerRow } from '../../services/archives/explorerRow';
 import type { GameViewModel } from '../../services/archives/gameViewModel';
@@ -17,8 +18,7 @@ const getTabUri = (tab: Tab | undefined): Uri | undefined => {
   return input instanceof TabInputTextDiff ? input.modified : undefined;
 };
 
-const isAutoRevealOn = (): boolean =>
-  workspace.getConfiguration('explorer').get<boolean | string>('autoReveal', true) !== false;
+const isAutoRevealOn = (): boolean => settings.explorerAutoReveal.get() !== false;
 
 export const followActiveTab = (
   treeView: TreeView<ExplorerRow>,

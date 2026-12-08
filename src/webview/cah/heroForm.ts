@@ -9,10 +9,11 @@ import {
 } from './heroText';
 import { captureFocus } from '../shared/captureFocus';
 import type { FromCahPage, HeroView } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const byId = (id: string): HTMLElement => document.getElementById(id)!;
 
-const COLOR_NAMES = ['Primary', 'Secondary', 'Tertiary'];
+const COLOR_NAMES = [l10n.t('Primary'), l10n.t('Secondary'), l10n.t('Tertiary')];
 
 export const renderHero = (
   hero: HeroView,
@@ -37,20 +38,20 @@ const buildForm = (
 
   byId('hero').replaceChildren(
     ...createFormRow(
-      'Name',
+      l10n.t('Name'),
       createField(hero.name, readOnly, (value) => ({ kind: 'setName', value }), post),
     ),
     ...createFormRow(
-      'Id',
+      l10n.t('Id'),
       hero.id === undefined
         ? create('span', {
             className: 'muted',
-            textContent: 'none before record version 7',
+            textContent: l10n.t('none before record version 7'),
           })
         : createField(hero.id, readOnly, (value) => ({ kind: 'setId', value }), post),
     ),
     ...createFormRow(
-      'Class',
+      l10n.t('Class'),
       hero.classes.length
         ? createChoiceSelect(
             hero.classes,
@@ -68,7 +69,7 @@ const buildForm = (
           ),
     ),
     ...createFormRow(
-      'Subclass',
+      l10n.t('Subclass'),
       hero.subclasses.length
         ? createChoiceSelect(
             hero.subclasses,
@@ -107,7 +108,7 @@ const buildForm = (
           input,
           create('span', {
             className: 'muted',
-            textContent: ` ${color.hex}, alpha ${color.alpha}`,
+            textContent: l10n.t(' {0}, alpha {1}', color.hex, color.alpha),
           }),
         ),
       );
@@ -132,11 +133,11 @@ const buildForm = (
       );
 
       if (used && power.buttonKnown === false) {
-        button.title = 'No CommandButton of this name is in the INI index';
+        button.title = l10n.t('No CommandButton of this name is in the INI index');
       }
       const clear = create('button', {
         textContent: '×',
-        title: 'Clear this slot',
+        title: l10n.t('Clear this slot'),
         disabled: readOnly || !used,
       });
 
@@ -163,7 +164,7 @@ const buildForm = (
             post,
             'number',
           ),
-          create('span', { className: 'muted', textContent: ' slot ' }),
+          create('span', { className: 'muted', textContent: l10n.t(' slot ') }),
           createField(
             power.commandSlot,
             readOnly,
@@ -190,7 +191,7 @@ const buildForm = (
     ...hero.blings.map((bling) => {
       const remove = create('button', {
         textContent: '×',
-        title: 'Remove this bling',
+        title: l10n.t('Remove this bling'),
         disabled: readOnly,
       });
 
@@ -245,24 +246,24 @@ const buildForm = (
 
   byId('file').replaceChildren(
     ...createFormRow(
-      'Record version',
+      l10n.t('Record version'),
       create('span', { textContent: describeVersion(hero.version) }),
     ),
-    ...createFormRow('Object id', create('span', { textContent: String(hero.objectId) })),
+    ...createFormRow(l10n.t('Object id'), create('span', { textContent: String(hero.objectId) })),
     ...createFormRow(
-      'System hero',
+      l10n.t('System hero'),
       create('span', {
         textContent: hero.isSystem === undefined ? 'n/a' : String(hero.isSystem),
       }),
     ),
     ...createFormRow(
-      'Checksum (CRC-32)',
+      l10n.t('Checksum (CRC-32)'),
       create('span', { textContent: describeChecksum(file) }),
     ),
     ...(file.trailing
       ? createFormRow(
-          'Trailing bytes',
-          create('span', { textContent: `${file.trailing} (dropped on save)` }),
+          l10n.t('Trailing bytes'),
+          create('span', { textContent: l10n.t('{0} (dropped on save)', file.trailing) }),
         )
       : []),
   );

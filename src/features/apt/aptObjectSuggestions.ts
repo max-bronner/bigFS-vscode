@@ -3,6 +3,7 @@ import type { SuggestionOption } from '../../game/apt/suggestionKinds';
 import type { HeroSystem } from '../../game/objects/cahSystem';
 import { readDefinitionFields, readFields } from './aptDefinitionFields';
 import type { DefinitionFields, ReadText, SuggestionIndex } from './aptDefinitionFields';
+import { l10n } from '../../core/l10n';
 
 const MAX_COMPOSED = 200;
 
@@ -100,7 +101,7 @@ export const readClassIcons = (system: HeroSystem | undefined): SuggestionOption
   iconOptions(
     (system?.classes ?? []).map((each, at) => ({
       image: each.iconImage,
-      label: `class ${at}${each.nameTag ? `: ${each.nameTag}` : ''}`,
+      label: l10n.t('class {0}{1}', at, each.nameTag ? `: ${each.nameTag}` : ''),
     })),
   );
 
@@ -109,7 +110,7 @@ export const readTypeIcons = (system: HeroSystem | undefined): SuggestionOption[
     (system?.classes ?? []).flatMap((each, at) =>
       each.subclasses.map((sub, subAt) => ({
         image: sub.iconImage,
-        label: `class ${at} type ${subAt}${sub.nameTag ? `: ${sub.nameTag}` : ''}`,
+        label: l10n.t('class {0} type {1}{2}', at, subAt, sub.nameTag ? `: ${sub.nameTag}` : ''),
       })),
     ),
   );

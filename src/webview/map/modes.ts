@@ -1,40 +1,34 @@
-import { showNotice } from '../shared/noticeBar';
 import { canvas } from './elements';
 import { draw } from './draw';
-import { roundTo, waypointsById } from './mapModel';
-import { sendEdit } from './messaging';
-import { describeMode, pickAreaName } from './modeText';
+import { describeMode } from './modeText';
+import { labelAddObject } from './editLabels';
 import type { MapMode } from './modeText';
 import { state } from './state';
+import { NEUTRAL_OWNER, buildPlaceEdit, getNextUniqueNumber } from './selectionEdits';
+import type { Placement } from './selectionEdits';
+import { sendAdditions } from './objectEdits';
+import { l10n } from '../../core/l10n';
 
-export const WAYPOINT_TEMPLATE = '*Waypoints/Waypoint';
+export const placeObjects = (placements: readonly Placement[], owner = NEUTRAL_OWNER): void => {
+  const first = getNextUniqueNumber(state.map.objects);
+  const edits = placements.map((placement, at) => buildPlaceEdit(placement, owner, first + at));
+  const label = placements.length === 1 ? labelAddObject(placements[0].template, false) : l10n.t('Add {0} objects', placements.length);
+
+  sendAdditions({ edits, label }, placements.length);
+};
 
 export const setMode = (mode: MapMode | undefined): void => {
   state.mode = mode;
-  state.draft = [];
   canvas.style.cursor = mode ? 'copy' : 'crosshair';
-  document.getElementById('hint')!.textContent = describeMode(mode);
   document.getElementById('modebar')!.hidden = !mode;
   draw();
+  onModeChanged(describeMode(mode));
 };
 
-export const finishArea = (): void => {
-  if (!state.mode || state.mode.kind !== 'area') {
-    return;
-  }
-  if (state.draft.length < 3) {
-    showNotice('A trigger area has at least three points');
-    return;
-  }
-  const taken = new Set(state.map.triggerAreas.map((area) => area.name));
+let onModeChanged: (hint: string) => void = () => {};
 
-  sendEdit({
-    kind: 'areaAdd',
-    name: pickAreaName(taken),
-    points: state.draft,
-  });
-  state.selectedArea = state.map.triggerAreas.length;
-  setMode(undefined);
+export const watchMode = (listener: (hint: string) => void): void => {
+  onModeChanged = listener;
 };
 
 export const placeAt = (x: number, y: number): void => {
@@ -43,34 +37,6 @@ export const placeAt = (x: number, y: number): void => {
   if (mode?.kind !== 'place') {
     return;
   }
-  const properties = mode.waypoint
-    ? (() => {
-        const ids = [...waypointsById(state.map.objects).keys()];
-        const id = ids.length ? Math.max(...ids) + 1 : 1;
-
-        return [
-          { key: 'waypointID', value: { type: 'int' as const, value: id } },
-          {
-            key: 'waypointName',
-            value: { type: 'string' as const, value: `Waypoint ${id}` },
-          },
-        ];
-      })()
-    : [
-        {
-          key: 'objectInitialHealth',
-          value: { type: 'int' as const, value: 100 },
-        },
-        { key: 'objectEnabled', value: { type: 'bool' as const, value: true } },
-      ];
-
-  state.pendingSelect = state.map.objects.length;
-  sendEdit({
-    kind: 'objectAdd',
-    template: mode.template,
-    x: roundTo(x),
-    y: roundTo(y),
-    properties,
-  });
+  placeObjects([{ template: mode.template, x, y, angle: 0 }]);
   setMode(undefined);
 };

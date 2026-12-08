@@ -5,7 +5,7 @@ import {
   CancellationError,
   FileType,
   ProgressLocation,
-  Uri,
+  Uri, l10n,
 } from 'vscode';
 import type { CancellationToken, Progress } from 'vscode';
 import path from 'path';
@@ -17,7 +17,7 @@ import type { RegisterNodeCommand } from '../../services/archives/nodeCommands';
 import type { VirtualNode } from '../../services/archives/virtualNode';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 
-const REVEAL_LABEL = 'Reveal in File Explorer';
+const REVEAL_LABEL = l10n.t('Reveal in File Explorer');
 
 interface ExtractedFile {
   name: string;
@@ -50,7 +50,7 @@ export const getExtractedFiles = (
 
       if (!isContainedPath(relativePath)) {
         throw new Error(
-          `Refusing to extract outside the target: ${relativePath}`,
+          l10n.t('Refusing to extract outside the target: {0}', relativePath),
         );
       }
 
@@ -92,7 +92,7 @@ const withoutSkippedFiles = async (
 const extractToFile = async (node: VirtualNode): Promise<Uri | undefined> => {
   const targetUri = await window.showSaveDialog({
     defaultUri: Uri.file(node.name),
-    saveLabel: 'Extract',
+    saveLabel: l10n.t('Extract'),
   });
 
   if (!targetUri) {
@@ -114,7 +114,7 @@ const extractToDirectory = async (
     canSelectFiles: false,
     canSelectFolders: true,
     canSelectMany: false,
-    openLabel: 'Extract Here',
+    openLabel: l10n.t('Extract Here'),
   });
 
   const targetDirectoryUri = targetDirectoryUris?.[0];
@@ -146,7 +146,7 @@ const extractToDirectory = async (
       written += 1;
       progress.report({
         increment,
-        message: `${written} of ${extractedFiles.length}`,
+        message: l10n.t('{0} of {1}', written, extractedFiles.length),
       });
 
       await workspace.fs.writeFile(file.targetUri, content);
@@ -157,7 +157,7 @@ const extractToDirectory = async (
     await window.withProgress(
       {
         location: ProgressLocation.Notification,
-        title: 'Extracting',
+        title: l10n.t('Extracting'),
         cancellable: true,
       },
       writeFiles,
@@ -192,7 +192,7 @@ const extractNodes = async (
   }
 
   const selectedOption = await window.showInformationMessage(
-    `Extracted to ${targetUri.fsPath}.`,
+    l10n.t('Extracted to {0}.', targetUri.fsPath),
     REVEAL_LABEL,
   );
 

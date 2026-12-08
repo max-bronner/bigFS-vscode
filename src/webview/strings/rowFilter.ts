@@ -1,4 +1,5 @@
 import type { StringRow } from './protocol';
+import { l10n } from '../../core/l10n';
 
 export const ROWS_PER_PAGE = 200;
 
@@ -18,4 +19,4 @@ export const filterRows = (
 };
 
 export const describeCount = (visible: number, total: number): string =>
-  visible === total ? `${total} labels` : `${visible} of ${total} labels`;
+  visible === total ? l10n.t('{0} labels', total) : l10n.t('{0} of {1} labels', visible, total);

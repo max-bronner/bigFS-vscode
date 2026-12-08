@@ -1,5 +1,5 @@
 import { classifyBlend } from "./classifyBlend";
-import { getIndices, groupTriangles } from "./groupTriangles";
+import { getIndices, groupTriangles, pickTriangleGroup } from "./groupTriangles";
 import type { MaterialGroup } from "./groupTriangles";
 import {
   readFxBool,
@@ -28,6 +28,7 @@ const MAX_DEPTH_COMPARE = 7;
 const EFFECT_BLENDS = new Set(["1,0", "2,5", "1,1"]);
 const EFFECT_DETAIL_COLORS = new Set([0, 2, 8, 11, 12]);
 const GRADIENT_DISABLE = 0;
+const GRADIENT_MODULATE = 1;
 const GRADIENT_MODULATE2X = 5;
 const GRADIENT_BUMPENVMAP = 3;
 const MAX_DETAIL_COLOR = 12;
@@ -125,6 +126,9 @@ const resolveDraw = (
         fxMaterial?.shaderName.toLowerCase() === "simple.fx",
       modulate2x:
         !isEffect && !!texture && shader?.primaryGradient === GRADIENT_MODULATE2X,
+      modulate2xWithOverbright:
+        !isEffect && !!texture && shader?.primaryGradient === GRADIENT_MODULATE,
+      effectLit: materials.fxMaterials.length > 0 || isEffect,
       vertexColour: colors && resolveVertexColour(isEffect, colours),
       detailColor:
         detailTexture && shader && shader.detailColor <= MAX_DETAIL_COLOR ? shader.detailColor : 0,
@@ -170,3 +174,12 @@ export const resolveMaterialDraws = (
 
   return draws.length > MAX_DRAWS_PER_MESH ? resolveAll(false) : draws;
 };
+
+export const resolveTriangleDraws = (
+  materials: W3dMeshMaterials,
+  geometry: W3dMaterialGeometry,
+  triangle: number,
+): W3dMaterialDraw[] =>
+  (materials.passes.length ? materials.passes.slice(0, MAX_PASSES_PER_MESH) : [EMPTY_PASS]).map((pass, passIndex) =>
+    resolveDraw(materials, pass, passIndex, { ...pickTriangleGroup(pass, geometry, materials, triangle), triangles: [] }, geometry),
+  );

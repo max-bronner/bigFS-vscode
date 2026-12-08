@@ -56,6 +56,7 @@ export interface FileEntries {
   macros: EntryMacro[];
   constantUses: EntryConstantUse[];
   bodyTokens: EntryBodyToken[];
+  includes?: string[];
 }
 
 const BODY_TOKEN = /[^\s,()]+/g;
@@ -74,6 +75,7 @@ export const collectEntries = (
     macros: [],
     constantUses: [],
     bodyTokens: [],
+    includes: parsed.includes.map((include) => include.path),
   };
 
   for (const macro of parsed.macros) {

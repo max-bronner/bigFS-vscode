@@ -30,6 +30,19 @@ const findByPath = (
   return node.winner ? node : undefined;
 };
 
+const findFolder = (root: GameViewNode, folder: string): GameViewNode | undefined => {
+  let node: GameViewNode | undefined = root;
+
+  for (const segment of folder.split(/[\\/]/).filter(Boolean)) {
+    node = node.children?.get(segment.toLowerCase());
+
+    if (!node) {
+      return undefined;
+    }
+  }
+  return node;
+};
+
 export class EntryLocator implements Disposable {
   private readonly allNames = new Map<string, Promise<Set<string>>>();
   private contentRevision = 0;
@@ -60,6 +73,33 @@ export class EntryLocator implements Disposable {
 
   public get revision(): number {
     return this.contentRevision;
+  }
+
+  public getStackKey(nearUri: Uri): string {
+    return this.archiveModel.loadOrder.getStackKey(nearUri);
+  }
+
+  public async listLoadOrderFiles(nearUri: Uri, folders: readonly string[]): Promise<Uri[]> {
+    await this.archiveModel.whenReady();
+
+    const archives = this.archiveModel.loadOrder
+      .getStack(nearUri)
+      .flatMap((source) => this.archiveModel.getArchivesOf(source.id).map((archive) => Uri.file(archive.archivePath)));
+    const root = await this.gameView.getRoot(nearUri);
+    const loose: Uri[] = [];
+    const walk = (node: GameViewNode | undefined) => {
+      const ref = node?.winner?.ref;
+
+      if (ref?.kind === 'loose') {
+        loose.push(ref.uri);
+      }
+      node?.children?.forEach(walk);
+    };
+
+    for (const folder of folders) {
+      walk(findFolder(root, folder));
+    }
+    return [...archives, ...loose];
   }
 
   private forgetNames(): void {
@@ -129,6 +169,24 @@ export class EntryLocator implements Disposable {
     return 'node' in found
       ? this.archiveModel.getFileContent(found.node)
       : workspace.fs.readFile(found.uri);
+  }
+
+  public async readGameFile(
+    fileName: string,
+    nearUri: Uri,
+  ): Promise<Uint8Array | undefined> {
+    const root = await this.gameView.getRoot(nearUri);
+    const held =
+      (/[\\/]/.test(fileName) ? findByPath(root, fileName) : undefined) ??
+      (await this.gameView.getNames(nearUri)).get(getBaseName(fileName).toLowerCase());
+    const winner = held?.winner?.ref;
+
+    if (!winner) {
+      return undefined;
+    }
+    return winner.kind === 'entry'
+      ? this.archiveModel.getFileContent(winner.node)
+      : workspace.fs.readFile(winner.uri);
   }
 
   public async findUri(

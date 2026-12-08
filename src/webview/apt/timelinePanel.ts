@@ -24,6 +24,8 @@ import type { Jump, TimelineFlow } from '../../formats/apt/aptFlow';
 import { buildDisplayList } from './timeline';
 import { buildTimelineContextMenu, buildTimelineMenus } from './timelineMenus';
 import type { TimelineForm, TimelineMenus } from './timelineMenus';
+import { formatCount } from '../../core/messages';
+import { l10n } from '../../core/l10n';
 
 const panel = byId('timeline');
 
@@ -185,7 +187,7 @@ const tweenForm = (depth: number): HTMLElement => {
   element.append(
     ...inputs.map(([key, control]) => field(key, control)),
     field('easing', easing),
-    createButton('Apply', () => {
+    createButton(l10n.t('Apply'), () => {
       const values = Object.fromEntries(
         inputs.map(([key, control]) => [key, Number(control.value)]),
       );
@@ -227,8 +229,8 @@ const formulaForm = (depth: number): HTMLElement => {
   inputs.forEach(([, control]) => control.classList.replace('short', 'line'));
   element.append(
     ...inputs.map(([key, control]) => field(key, control)),
-    field('easing for t', easing),
-    createButton('Apply', () => {
+    field(l10n.t('easing for t'), easing),
+    createButton(l10n.t('Apply'), () => {
       const formulas = Object.fromEntries(
         inputs
           .filter(([, control]) => control.value.trim())
@@ -255,9 +257,7 @@ const formulaForm = (depth: number): HTMLElement => {
     error,
   );
   element.title =
-    't: 0 to 1 over the range, eased · i: frames since the start · n: frames in the range · f: the frame\n' +
-    'x0, y0, scaleX0, scaleY0, rotation0 (degrees), skew0, alpha0 (0 to 1): the pose at the start\n' +
-    '+ - * / % ^, sin cos tan asin acos atan atan2 sqrt abs min max pow floor ceil round exp log sign clamp lerp, pi, e';
+    l10n.t('t: 0 to 1 over the range, eased · i: frames since the start · n: frames in the range · f: the frame\nx0, y0, scaleX0, scaleY0, rotation0 (degrees), skew0, alpha0 (0 to 1): the pose at the start\n+ - * / % ^, sin cos tan asin acos atan atan2 sqrt abs min max pow floor ceil round exp log sign clamp lerp, pi, e');
   return element;
 };
 
@@ -282,7 +282,7 @@ const scriptForm = (tweens: DetectedTween[]): HTMLElement => {
   error.className = 'error-text';
   element.append(
     area,
-    createButton('Run', () => {
+    createButton(l10n.t('Run'), () => {
       const timeline = shownTimeline();
 
       try {
@@ -299,7 +299,7 @@ const scriptForm = (tweens: DetectedTween[]): HTMLElement => {
             : String(problem);
       }
     }),
-    createButton('From the timeline', () => {
+    createButton(l10n.t('From the timeline'), () => {
       scriptText = undefined;
       showTimeline();
     }),
@@ -375,7 +375,7 @@ const menusFor = (frameCount: number): TimelineMenus => {
 
       copied = {
         motion: readMotion(decodeTimeline(undefined, timeline.frames), depth!, from, to),
-        from: `depth ${depth}, frames ${from}–${to}`,
+        from: l10n.t('depth {0}, frames {1}–{2}', depth, from, to),
       };
       showTimeline();
     },
@@ -399,15 +399,15 @@ const toolbar = (frameCount: number): HTMLElement => {
     Object.assign(document.createElement('span'), {
       className: 'muted',
       textContent:
-        `Frames ${from}–${to}` +
-        (depth === undefined ? ', every depth' : `, depth ${depth}`),
+        l10n.t('Frames {0}–{1}', from, to) +
+        (depth === undefined ? l10n.t(', every depth') : l10n.t(', depth {0}', depth)),
     }),
-    menu('Frames', 'Insert, delete, duplicate, reverse or retime the selected frames', (menus) => menus.frames),
-    menu('Motion', 'Tween, formula, and copying a motion from one range to another', (menus) => menus.motion),
-    menu('Placement', 'Show, fade out or remove what is at the selected depth', (menus) => menus.placement),
+    menu(l10n.t('Frames'), l10n.t('Insert, delete, duplicate, reverse or retime the selected frames'), (menus) => menus.frames),
+    menu(l10n.t('Motion'), l10n.t('Tween, formula, and copying a motion from one range to another'), (menus) => menus.motion),
+    menu(l10n.t('Placement'), l10n.t('Show, fade out or remove what is at the selected depth'), (menus) => menus.placement),
     Object.assign(
-      createButton('Script…', () => toggleForm('script')),
-      { title: 'The whole timeline as a few lines, like a CSS animation: edit and run it' },
+      createButton(l10n.t('Script…'), () => toggleForm('script')),
+      { title: l10n.t('The whole timeline as a few lines, like a CSS animation: edit and run it') },
     ),
   );
   return element;
@@ -423,13 +423,13 @@ const openContextMenu = (x: number, y: number, frameCount: number) =>
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
 const describeTween = (tween: DetectedTween): string =>
-  `Tween, frames ${tween.from}–${tween.to}, ${tween.easing}: ` +
+  l10n.t('Tween, frames {0}–{1}, {2}: ', tween.from, tween.to, tween.easing) +
   tween.changes
     .map(
       (key) => `${key} ${round2(tween.start[key])}→${round2(tween.end[key])}`,
     )
     .join(', ') +
-  '. Double-click to edit it as one tween.';
+  l10n.t('. Double-click to edit it as one tween.');
 
 const editTween = (tween: DetectedTween) => {
   select(tween.from, tween.depth, false);
@@ -466,9 +466,9 @@ const select = (frame: number, depth: number | undefined, extend: boolean) => {
 };
 
 const describeJump = (jump: Jump): string =>
-  `${jump.from.kind === 'button' ? `button ${jump.from.character} at depth ${jump.from.depth}` : `frame ${jump.from.frame}`}: ` +
-  `${jump.play ? 'gotoAndPlay' : 'gotoAndStop'} ${jump.label !== undefined ? `"${jump.label}"` : `frame ${jump.to}`}` +
-  (jump.to === undefined ? ' (no such label here)' : ` → frame ${jump.to}`);
+  `${jump.from.kind === 'button' ? l10n.t('button {0} at depth {1}', jump.from.character, jump.from.depth) : l10n.t('frame {0}', jump.from.frame)}: ` +
+  `${jump.play ? 'gotoAndPlay' : 'gotoAndStop'} ${jump.label !== undefined ? `"${jump.label}"` : l10n.t('frame {0}', jump.to)}` +
+  (jump.to === undefined ? l10n.t(' (no such label here)') : l10n.t(' → frame {0}', jump.to));
 
 const pointTo = (cell: HTMLElement, frames: number[]) => {
   const mark = (on: boolean) =>
@@ -492,7 +492,7 @@ const labelRow = (
   const row = table.insertRow();
   let next = 0;
 
-  row.insertCell().textContent = 'labels';
+  row.insertCell().textContent = l10n.t('labels');
   flow.labels.forEach((label, at) => {
     if (label.frame < next) {
       return;
@@ -515,9 +515,9 @@ const labelRow = (
     cell.dataset.frame = String(label.frame);
     cell.textContent = `⚑ ${names.join(', ')}`;
     cell.title =
-      `Frame ${label.frame}: "${names.join('", "')}"` +
+      l10n.t('Frame {0}: "{1}"', label.frame, names.join('", "')) +
       (incoming.length
-        ? `\nJumped to from:\n${incoming.map(describeJump).join('\n')}`
+        ? l10n.t('\nJumped to from:\n{0}', incoming.map(describeJump).join('\n'))
         : '');
     cell.onclick = () => select(label.frame, undefined, false);
     next = end;
@@ -534,7 +534,7 @@ const scriptRow = (
 ) => {
   const row = table.insertRow();
 
-  row.insertCell().textContent = 'script';
+  row.insertCell().textContent = l10n.t('script');
   for (let frame = 0; frame < frameCount; frame++) {
     const cell = row.insertCell();
     const jumps = flow.jumps.filter((jump) => jump.from.frame === frame);
@@ -543,7 +543,7 @@ const scriptRow = (
       ...(flow.plays.includes(frame) ? ['play()'] : []),
       ...jumps.map(describeJump),
       ...(flow.conditional.includes(frame)
-        ? ['the script branches; it may do more than this']
+        ? [l10n.t('the script branches; it may do more than this')]
         : []),
     ];
 
@@ -614,7 +614,7 @@ export const showTimeline = (): void => {
 
   const head = table.insertRow();
 
-  head.insertCell().textContent = 'frame';
+  head.insertCell().textContent = l10n.t('frame');
   timeline.frames.forEach((frame, index) => {
     const cell = head.insertCell();
     const scripts = frame.items.filter(
@@ -625,8 +625,8 @@ export const showTimeline = (): void => {
     cell.dataset.frame = String(index);
     cell.textContent = index % 5 ? '' : String(index);
     cell.title =
-      `Frame ${index}` +
-      (scripts ? `, ${scripts} script${scripts > 1 ? 's' : ''}` : '');
+      l10n.t('Frame {0}', index) +
+      (scripts ? `, ${formatCount(scripts, l10n.t('script'), l10n.t('scripts'))}` : '');
     cell.onclick = (event) => select(index, undefined, event.shiftKey);
     cell.oncontextmenu = (event) => {
       event.preventDefault();
@@ -678,7 +678,7 @@ export const showTimeline = (): void => {
 
   scroller.className = 'grid';
   scroller.tabIndex = 0;
-  scroller.title = 'Click a cell to select it, Shift+click to select a range; right-click or Shift+F10 for its commands';
+  scroller.title = l10n.t('Click a cell to select it, Shift+click to select a range; right-click or Shift+F10 for its commands');
   scroller.append(table);
   scroller.addEventListener('keydown', (event) => {
     if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
@@ -694,16 +694,16 @@ export const showTimeline = (): void => {
       ? [scriptForm(tweens)]
       : form === 'insert'
         ? [
-            countForm('Frames to insert after frame ' + selection.to, 1, 'Insert', (count) =>
+            countForm(l10n.t('Frames to insert after frame ') + selection.to, 1, l10n.t('Insert'), (count) =>
               run({ op: 'insert', at: selection.to + 1, count }),
             ),
           ]
         : form === 'retime'
           ? [
               countForm(
-                `Retime frames ${selection.from}–${selection.to} to`,
+                l10n.t('Retime frames {0}–{1} to', selection.from, selection.to),
                 selection.to - selection.from + 1,
-                'Retime',
+                l10n.t('Retime'),
                 (length) => run({ op: 'retime', from: selection.from, to: selection.to, length }),
               ),
             ]
@@ -726,8 +726,8 @@ export const showTimeline = (): void => {
     blockCard({
       key: 'timeline',
       kind: 'timeline',
-      title: 'Timeline',
-      summary: `${frameCount} frame${frameCount === 1 ? '' : 's'}`,
+      title: l10n.t('Timeline'),
+      summary: `${formatCount(frameCount, l10n.t('frame'), l10n.t('frames'))}`,
       open: true,
       body: () => [bar, ...forms, scroller],
     }),

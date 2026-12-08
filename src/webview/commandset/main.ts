@@ -4,6 +4,7 @@ import type {
   FromCommandSetPage,
 } from './protocol';
 import { getVsCodeApi } from '../shared/vscodeApi';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromCommandSetPage>();
 const grid = document.getElementById('grid')!;
@@ -37,7 +38,7 @@ const createSlotElement = (number: number, slot: EditorSlot | undefined) => {
   if (!slot) {
     element.classList.add('empty');
     element.append('+');
-    element.title = `Add a button to slot ${number}`;
+    element.title = l10n.t('Add a button to slot {0}', number);
     element.onclick = () => vscode.postMessage({ kind: 'add', slot: number });
     return element;
   }
@@ -51,7 +52,7 @@ const createSlotElement = (number: number, slot: EditorSlot | undefined) => {
 
   clear.className = 'clear';
   clear.textContent = '×';
-  clear.title = 'Clear this slot';
+  clear.title = l10n.t('Clear this slot');
   clear.onclick = () => vscode.postMessage({ kind: 'clear', slot: number });
   if (picture instanceof HTMLImageElement) {
     picture.src = slot.icon!;
@@ -62,8 +63,8 @@ const createSlotElement = (number: number, slot: EditorSlot | undefined) => {
   text.className = 'text';
   text.textContent = slot.defined
     ? (slot.text ?? slot.button).replace(/&(?!&)/, '')
-    : `${slot.button} (not defined)`;
-  text.title = `${slot.button}: open it`;
+    : l10n.t('{0} (not defined)', slot.button);
+  text.title = l10n.t('{0}: open it', slot.button);
   text.style.cursor = 'pointer';
   text.onclick = () => vscode.postMessage({ kind: 'reveal', slot: number });
   if (slot.hotkey) {
@@ -72,8 +73,8 @@ const createSlotElement = (number: number, slot: EditorSlot | undefined) => {
     key.className = slot.clashes?.length ? 'clash' : '';
     key.textContent = ` [${slot.hotkey}]`;
     key.title = slot.clashes?.length
-      ? `Same hotkey as slot ${slot.clashes.join(', ')}`
-      : 'Hotkey';
+      ? l10n.t('Same hotkey as slot {0}', slot.clashes.join(', '))
+      : l10n.t('Hotkey');
     text.append(key);
   }
   command.className = 'command';

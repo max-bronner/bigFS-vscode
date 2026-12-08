@@ -5,6 +5,7 @@ import { movieToText } from './fromMovie';
 import type { ScriptText } from './textModel';
 import { printMovieText } from './printer';
 import { describeError } from '../../../core/errors';
+import { l10n } from '../../../core/l10n';
 
 export const createScriptReader =
   (apt: Uint8Array, constants: readonly ConstItem[]) =>
@@ -25,7 +26,7 @@ export const createScriptReader =
     } catch (error) {
       return {
         mode: 'listing',
-        text: `; the block at ${block} cannot be read: ${describeError(error)}`,
+        text: l10n.t('; the block at {0} cannot be read: {1}', block, describeError(error)),
         block,
       };
     }

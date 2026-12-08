@@ -1,4 +1,4 @@
-import { window } from 'vscode';
+import { Uri, window } from 'vscode';
 import type { ExtensionContext, LogOutputChannel } from 'vscode';
 import { setCommandLog } from '../platform/commands';
 import { ArchiveModel } from './archives/archiveModel';
@@ -14,6 +14,10 @@ import { parseW3dTool } from '../formats/w3d/w3dTools';
 import { SageIniDocuments } from './ini/sageIniDocuments';
 import { SageIniIndex } from './ini/sageIniIndex';
 import { GameLanguage } from './ini/gameLanguage';
+import { createModelEdits } from './createModelEdits';
+import type { ModelEdits } from './createModelEdits';
+import { createCatalogueStore } from '../node/catalogueStore';
+import { createMapReaders, type MapReaders } from './map/mapReaders';
 
 export interface Services {
   log: LogOutputChannel;
@@ -25,6 +29,8 @@ export interface Services {
   iniDocuments: SageIniDocuments;
   iniIndex: SageIniIndex;
   gameLanguage: GameLanguage;
+  modelEdits: ModelEdits;
+  mapReaders: MapReaders;
 }
 
 export const createServices = (context: ExtensionContext): Services => {
@@ -80,5 +86,14 @@ export const createServices = (context: ExtensionContext): Services => {
     iniDocuments,
     iniIndex,
     gameLanguage,
+    modelEdits: createModelEdits(),
+    mapReaders: createMapReaders({
+      index: iniIndex,
+      documents: iniDocuments,
+      locator,
+      state: context.globalState,
+      catalogueStore: createCatalogueStore(Uri.joinPath(context.globalStorageUri, 'catalogues').fsPath),
+      version: String(context.extension.packageJSON.version),
+    }),
   };
 };

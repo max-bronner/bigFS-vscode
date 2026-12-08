@@ -72,19 +72,19 @@ const describeRegion = (
 
   return {
     id: getRuRegionId(source),
-    label: `${source.uri.path.slice(source.uri.path.lastIndexOf('/') + 1)} · image #${style.character}`,
-    group: 'Shape geometry',
+    label: vscode.l10n.t('{0} · image #{1}', source.uri.path.slice(source.uri.path.lastIndexOf('/') + 1), style.character),
+    group: vscode.l10n.t('Shape geometry'),
     rect: box,
     rotated: turned,
     editable,
     note:
       [
         turned
-          ? 'The mapping is turned: the box is the box around it, and moving it keeps the turn.'
+          ? vscode.l10n.t('The mapping is turned: the box is the box around it, and moving it keeps the turn.')
           : '',
         editable
-          ? 'Changes rewrite this style line of the .ru file; close the movie in the APT editor first, which holds its own copy.'
-          : 'In a read-only archive: override the file in a folder to edit it.',
+          ? vscode.l10n.t('Changes rewrite this style line of the .ru file; close the movie in the APT editor first, which holds its own copy.')
+          : vscode.l10n.t('In a read-only archive: override the file in a folder to edit it.'),
       ]
         .filter((each) => each)
         .join(' ') || undefined,
@@ -136,7 +136,7 @@ export const createRuRegionKind = (archives: ArchiveModel): RegionKind => ({
       await offerOverride(
         archives,
         [source.uri],
-        'This geometry is in a read-only archive. Override the file in a folder to edit its texture region.',
+        vscode.l10n.t('This geometry is in a read-only archive. Override the file in a folder to edit its texture region.'),
       );
       return false;
     }

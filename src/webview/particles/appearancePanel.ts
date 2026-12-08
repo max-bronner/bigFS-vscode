@@ -27,8 +27,9 @@ import { element } from '../shared/element';
 import type { LookChip } from './lookChips';
 import { $ } from './page';
 import { revealFold } from './revealFold';
+import { l10n } from '../../core/l10n';
 
-const PLAYED_LOOKS = new Set(['Damage', 'Construction']);
+const PLAYED_LOOKS = new Set([l10n.t('Damage'), l10n.t('Construction')]);
 
 const panel = {
   scene: undefined as ObjectScene | undefined,
@@ -136,9 +137,9 @@ const createInput = (
 };
 
 const createStatesLink = (title: string) => {
-  const link = element('button', 'see states', 'see-also');
+  const link = element('button', l10n.t('see states'), 'see-also');
 
-  link.title = `The animations of ${title.toLowerCase()} in State and animation; picking one sets its look here`;
+  link.title = l10n.t('The animations of {0} in State and animation; picking one sets its look here', title.toLowerCase());
   link.onclick = (event) => {
     event.preventDefault();
 
@@ -211,7 +212,7 @@ const createChecks = (key: 'sides' | 'forms', steps: readonly ConditionStep[]) =
       'checkbox',
       step.isIniName ? step.names.join(' ') : step.title,
       step.isIniName
-        ? `${step.names.join(' ')}: the INI's name; what it means is up to the object's scripts and upgrades`
+        ? l10n.t('{0}: the INI\'s name; what it means is up to the object\'s scripts and upgrades', step.names.join(' '))
         : step.names.join('\n'),
       () => panel.picks[key].has(step.title),
       (on) =>
@@ -235,7 +236,7 @@ const createUpgradeRows = ({ upgrades }: AppearanceControls) =>
     const { row, input } = createInput(
       'checkbox',
       title,
-      [fullTitle, name, ...needs.map((need) => `needs ${need}`)].join('\n'),
+      [fullTitle, name, ...needs.map((need) => l10n.t('needs {0}', need))].join('\n'),
       () =>
         isHeld ||
         walkUpgrades(panel.scene!, getAppearance().upgrades).active.has(name.toLowerCase()),
@@ -247,9 +248,9 @@ const createUpgradeRows = ({ upgrades }: AppearanceControls) =>
         }),
     );
     const notes = [
-      ...(isHeld ? ['from creation'] : []),
+      ...(isHeld ? [l10n.t('from creation')] : []),
       ...needs.map(
-        (need) => `needs ${upgrades.find((each) => each.name === need)?.title ?? need}`,
+        (need) => l10n.t('needs {0}', upgrades.find((each) => each.name === need)?.title ?? need),
       ),
     ];
 
@@ -265,8 +266,8 @@ const createRandomFold = (count: number) => {
 
   select.id = 'objectRandomTexture';
   select.append(
-    new Option("The model's own", ''),
-    ...Array.from({ length: count }, (_, at) => new Option(`Skin ${at + 1}`, String(at))),
+    new Option(l10n.t('The model\'s own'), ''),
+    ...Array.from({ length: count }, (_, at) => new Option(l10n.t('Skin {0}', at + 1), String(at))),
   );
   select.onchange = () =>
     change((picks) => {
@@ -276,18 +277,18 @@ const createRandomFold = (count: number) => {
     select.value = String(panel.picks.randomTexture ?? '');
   });
   return createFold(
-    'Random skin',
+    l10n.t('Random skin'),
     () =>
       panel.picks.randomTexture === undefined
-        ? "the model's own"
-        : `skin ${panel.picks.randomTexture + 1}`,
+        ? l10n.t('the model\'s own')
+        : l10n.t('skin {0}', panel.picks.randomTexture + 1),
     true,
     [select],
     () => panel.picks.randomTexture !== undefined,
   );
 };
 
-const countPicked = (count: number) => (count ? `${count} on` : 'none');
+const countPicked = (count: number) => (count ? l10n.t('{0} on', count) : 'none');
 
 const render = () => {
   const { scene } = panel;
@@ -307,13 +308,13 @@ const render = () => {
   panel.looks = [];
   if (controls.canSnow) {
     const weather = [
-      { title: 'Normal', snowy: false },
-      { title: 'Snow', snowy: true },
+      { title: l10n.t('Normal'), snowy: false },
+      { title: l10n.t('Snow'), snowy: true },
     ].map(({ title, snowy }) => {
       const { row, input } = createInput(
         'radio',
         title,
-        snowy ? 'A snowy map: every object holds SNOW' : '',
+        snowy ? l10n.t('A snowy map: every object holds SNOW') : '',
         () => picks.isSnowy === snowy,
         () =>
           change((next) => {
@@ -326,13 +327,13 @@ const render = () => {
     });
 
     groups.push(
-      createFold('Weather', () => (picks.isSnowy ? 'Snow' : 'Normal'), true, weather, () => picks.isSnowy),
+      createFold(l10n.t('Weather'), () => (picks.isSnowy ? l10n.t('Snow') : l10n.t('Normal')), true, weather, () => picks.isSnowy),
     );
   }
   if (factions.length) {
     groups.push(
       createFold(
-        'Faction',
+        l10n.t('Faction'),
         () => getStepTitle(factions, picks.faction),
         false,
         createRadios('faction', factions),
@@ -343,7 +344,7 @@ const render = () => {
   if (levels.length) {
     groups.push(
       createFold(
-        'Level',
+        l10n.t('Level'),
         () => getStepTitle(levels, picks.level),
         true,
         createRadios('level', levels),
@@ -354,7 +355,7 @@ const render = () => {
   if (upgrades.length) {
     groups.push(
       createFold(
-        'Upgrades',
+        l10n.t('Upgrades'),
         () => countPicked(picks.upgrades.length),
         true,
         createUpgradeRows(controls),
@@ -368,11 +369,11 @@ const render = () => {
   if (damage.length || brokenSides.length) {
     groups.push(
       createFold(
-        'Damage',
+        l10n.t('Damage'),
         () =>
           [
             getStepTitle(damage, picks.damage),
-            ...(picks.sides.size ? [`${picks.sides.size} sides broken`] : []),
+            ...(picks.sides.size ? [l10n.t('{0} sides broken', picks.sides.size)] : []),
           ]
             .filter(Boolean)
             .join(', '),
@@ -385,7 +386,7 @@ const render = () => {
   if (construction.length) {
     groups.push(
       createFold(
-        'Construction',
+        l10n.t('Construction'),
         () => getStepTitle(construction, picks.construction),
         false,
         createRadios('construction', construction),
@@ -396,7 +397,7 @@ const render = () => {
   if (variations.length) {
     groups.push(
       createFold(
-        'Variation',
+        l10n.t('Variation'),
         () => getStepTitle(variations, picks.variation),
         false,
         createRadios('variation', variations),
@@ -407,7 +408,7 @@ const render = () => {
   if (forms.length) {
     groups.push(
       createFold(
-        'Other forms',
+        l10n.t('Other forms'),
         () => countPicked(picks.forms.size),
         false,
         createChecks('forms', forms),

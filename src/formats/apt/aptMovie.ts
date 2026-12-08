@@ -1,7 +1,8 @@
 import { createByteReader, type ByteReader } from '../../core/byteReader';
+import { l10n } from '../../core/l10n';
 
 const outsideTheFile = (offset: number, length: number, size: number): string =>
-  `Read of ${length} bytes at ${offset} is outside the ${size} byte file`;
+  l10n.t('Read of {0} bytes at {1} is outside the {2} byte file', length, offset, size);
 
 export const CHARACTER_SIGNATURE = 0x09876543;
 
@@ -10,6 +11,8 @@ const CONST_MAGIC = 'Apt constant file\x1a\0\0';
 export class AptReader {
   private readonly cursor: ByteReader;
   private recordsCounted = 0;
+  private readonly strings = new Map<number, string>();
+  private stringBytesRead = 0;
 
   public constructor(public readonly bytes: Uint8Array) {
     this.cursor = createByteReader(bytes, true, {
@@ -20,7 +23,7 @@ export class AptReader {
   public countRecords(count: number): void {
     this.recordsCounted += count;
     if (this.recordsCounted > 16 * this.bytes.length + 1e6) {
-      throw new Error('The file refers to more records than it can hold');
+      throw new Error(l10n.t('The file refers to more records than it can hold'));
     }
   }
 
@@ -53,6 +56,12 @@ export class AptReader {
   }
 
   public cstr(offset: number, maxLength = 65536): string {
+    const known = this.strings.get(offset);
+
+    if (known !== undefined && known.length <= maxLength) {
+      return known;
+    }
+
     this.u8(offset);
     this.cursor.seek(offset);
 
@@ -61,11 +70,17 @@ export class AptReader {
     try {
       text = this.cursor.cstring();
     } catch {
-      throw new Error(`Unterminated string at ${offset}`);
+      throw new Error(l10n.t('Unterminated string at {0}', offset));
     }
     if (text.length > maxLength) {
-      throw new Error(`Unterminated string at ${offset}`);
+      throw new Error(l10n.t('Unterminated string at {0}', offset));
     }
+
+    this.stringBytesRead += text.length;
+    if (this.stringBytesRead > 4 * this.bytes.length + 65536) {
+      throw new Error(l10n.t('The file refers to more text than it can hold'));
+    }
+    this.strings.set(offset, text);
 
     return text;
   }
@@ -92,7 +107,7 @@ export const parseConst = (bytes: Uint8Array): ConstFile => {
     String.fromCharCode(...bytes.subarray(0, CONST_MAGIC.length)) !==
     CONST_MAGIC
   ) {
-    throw new Error('Not an APT constant file');
+    throw new Error(l10n.t('Not an APT constant file'));
   }
 
   const movieOffset = reader.u32(0x14);
@@ -300,7 +315,7 @@ export const parseMovieRecord = (
     reader.u32(offset) !== 9 ||
     reader.u32(offset + 4) !== CHARACTER_SIGNATURE
   ) {
-    throw new Error(`No Movie record at ${offset}`);
+    throw new Error(l10n.t('No Movie record at {0}', offset));
   }
 
   return {
@@ -321,7 +336,7 @@ export const parseMovieRecord = (
 
 const checkCount = (reader: AptReader, count: number, stride: number): void => {
   if (count * stride > reader.bytes.length) {
-    throw new Error(`A count of ${count} cannot fit in the file`);
+    throw new Error(l10n.t('A count of {0} cannot fit in the file', count));
   }
   reader.countRecords(count);
 };

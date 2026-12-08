@@ -4,6 +4,7 @@ import { getSoundEvent } from './movieLoad';
 import { AsObject } from './value';
 import type { Value } from './value';
 import type { EngineHooks, EngineVm } from './vmState';
+import { l10n } from '../../../core/l10n';
 
 export interface Seen {
   name: string;
@@ -333,7 +334,7 @@ export class Engine implements EngineHooks {
     if (seen) {
       seen.count++;
       seen.last = args ?? seen.last;
-    } else {
+    } else if (table.size < MAX_READS) {
       table.set(key, { name, count: 1, last: args });
       this.changed();
     }
@@ -411,12 +412,12 @@ export class Engine implements EngineHooks {
 
     if (asked) {
       asked.count++;
-    } else {
+    } else if (this.sounds.size < MAX_READS) {
       this.sounds.set(key, { event, count: 1 });
       this.changed();
     }
     this.onLog(
-      `movie sound: ${event} (${this.playMovieSounds ? 'playing' : 'not played, Play movie sounds is off'})`,
+      `movie sound: ${event} (${this.playMovieSounds ? 'playing' : l10n.t('not played, Play movie sounds is off')})`,
     );
     if (this.playMovieSounds) {
       this.onSound(event);

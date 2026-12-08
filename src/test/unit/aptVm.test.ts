@@ -330,4 +330,35 @@ suite('APT ActionScript machine', () => {
     assert.deepStrictEqual(readTraced(lines), ['16744448', '50', '51']);
     assert.deepStrictEqual(player.find('/1')!.tint!.mult.slice(0, 1), [0.5]);
   });
+
+  test('array and string natives stay within the limits of the action that calls them', () => {
+    const { lines } = run(
+      {},
+      `
+big = new Array(2000000000);
+big.length = 0;
+trace("emptied " + big.length);
+nested = new Array(1, 2);
+i = 0;
+while (i < 40) { nested = new Array(nested, nested); i++; }
+trace(nested.join(""));
+trace("unreached");
+`,
+    );
+    const long = run(
+      {},
+      `
+text = "0123456789abcdef";
+i = 0;
+while (i < 11) { text = text.concat(text); i++; }
+trace("fits " + text.length);
+trace(text.concat(text, "x").length);
+`,
+    );
+
+    assert.deepStrictEqual(readTraced(lines), ['emptied 0']);
+    assert.ok(lines.some((line) => /script stopped .*over 100000 instructions/.test(line)));
+    assert.deepStrictEqual(readTraced(long.lines), ['fits 32768']);
+    assert.ok(long.lines.some((line) => /script stopped .*a string grew too long/.test(line)));
+  });
 });

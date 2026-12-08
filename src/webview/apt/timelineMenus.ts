@@ -1,5 +1,6 @@
 import type { TimelineOperation } from '../../formats/apt/aptTimelineEdits';
 import type { MenuEntry } from './popupMenu';
+import { l10n } from '../../core/l10n';
 
 export type TimelineForm = 'tween' | 'formula' | 'script' | 'insert' | 'retime';
 
@@ -30,8 +31,8 @@ export const buildTimelineMenus = (context: TimelineMenuContext): TimelineMenus 
   const paste = (label: string, mirror: 'x' | 'y' | undefined, how: string): MenuEntry => ({
     label,
     title: copiedFrom
-      ? `Play the motion of ${copiedFrom} here from frame ${from}${how}`
-      : 'Copy a motion first',
+      ? l10n.t('Play the motion of {0} here from frame {1}{2}', copiedFrom, from, how)
+      : l10n.t('Copy a motion first'),
     enabled: isPlacedAtDepth && !!copiedFrom,
     run: () => context.pasteMotion(mirror),
   });
@@ -39,73 +40,73 @@ export const buildTimelineMenus = (context: TimelineMenuContext): TimelineMenus 
   return {
     frames: [
       {
-        label: 'Insert Frames…',
-        title: 'Insert frames after the range, holding its last frame',
+        label: l10n.t('Insert Frames…'),
+        title: l10n.t('Insert frames after the range, holding its last frame'),
         run: () => context.openForm('insert'),
       },
       {
-        label: 'Delete Frames',
-        title: 'Delete the frames, with their scripts and labels',
+        label: l10n.t('Delete Frames'),
+        title: l10n.t('Delete the frames, with their scripts and labels'),
         enabled: to - from + 1 < frameCount,
         run: () => run({ op: 'delete', from, to }),
       },
       {
-        label: 'Duplicate Frames',
-        title: 'Copy the frames after the range',
+        label: l10n.t('Duplicate Frames'),
+        title: l10n.t('Copy the frames after the range'),
         run: () => run({ op: 'duplicate', from, to }),
       },
       {
-        label: 'Reverse',
-        title: 'Play the range backwards',
+        label: l10n.t('Reverse'),
+        title: l10n.t('Play the range backwards'),
         enabled: to > from,
         run: () => run({ op: 'reverse', from, to }),
       },
       {
-        label: 'Retime…',
-        title: 'Stretch or squeeze the range to a number of frames, interpolating motion',
+        label: l10n.t('Retime…'),
+        title: l10n.t('Stretch or squeeze the range to a number of frames, interpolating motion'),
         run: () => context.openForm('retime'),
       },
     ],
     motion: [
       {
-        label: 'Tween…',
-        title: 'Move, scale, turn or fade from the pose at the first frame to an end pose',
+        label: l10n.t('Tween…'),
+        title: l10n.t('Move, scale, turn or fade from the pose at the first frame to an end pose'),
         enabled: isPlacedAtDepth,
         run: () => context.openForm('tween'),
       },
       {
-        label: 'Formula…',
-        title: 'Set properties by formulas of the frame',
+        label: l10n.t('Formula…'),
+        title: l10n.t('Set properties by formulas of the frame'),
         enabled: isPlacedAtDepth,
         run: () => context.openForm('formula'),
       },
       'separator',
       {
-        label: 'Copy Motion',
-        title: 'Remember how this depth moves over the range, relative to its first frame',
+        label: l10n.t('Copy Motion'),
+        title: l10n.t('Remember how this depth moves over the range, relative to its first frame'),
         enabled: isPlacedAtDepth && to > from,
         run: context.copyMotion,
       },
-      paste('Paste Motion', undefined, ''),
-      paste('Paste Mirrored ↔', 'x', ', mirrored left to right'),
-      paste('Paste Mirrored ↕', 'y', ', mirrored top to bottom'),
+      paste(l10n.t('Paste Motion'), undefined, ''),
+      paste(l10n.t('Paste Mirrored ↔'), 'x', l10n.t(', mirrored left to right')),
+      paste(l10n.t('Paste Mirrored ↕'), 'y', l10n.t(', mirrored top to bottom')),
     ],
     placement: [
       {
-        label: 'Show',
-        title: `Show it for the range as it is in frame ${nearestPlaced ?? '?'}, fully opaque`,
+        label: l10n.t('Show'),
+        title: l10n.t('Show it for the range as it is in frame {0}, fully opaque', nearestPlaced ?? '?'),
         enabled: hasDepth && (nearestPlaced !== undefined || isPlacedAtDepth),
         run: () => run({ op: 'show', depth: depth!, from, to, like: nearestPlaced ?? from }),
       },
       {
-        label: 'Fade Out',
-        title: 'Alpha 0 for the range; the instance stays, so its own animation goes on',
+        label: l10n.t('Fade Out'),
+        title: l10n.t('Alpha 0 for the range; the instance stays, so its own animation goes on'),
         enabled: hasDepth,
         run: () => run({ op: 'hide', depth: depth!, from, to, how: 'alpha' }),
       },
       {
-        label: 'Remove',
-        title: 'Take it off the stage for the range; it is placed again afterwards',
+        label: l10n.t('Remove'),
+        title: l10n.t('Take it off the stage for the range; it is placed again afterwards'),
         enabled: hasDepth,
         run: () => run({ op: 'hide', depth: depth!, from, to, how: 'remove' }),
       },
@@ -117,18 +118,18 @@ export const buildTimelineContextMenu = (
   menus: TimelineMenus,
   openScript: () => void,
 ): MenuEntry[] => [
-  { heading: 'Frames' },
+  { heading: l10n.t('Frames') },
   ...menus.frames,
   'separator',
-  { heading: 'Motion' },
+  { heading: l10n.t('Motion') },
   ...menus.motion,
   'separator',
-  { heading: 'Placement' },
+  { heading: l10n.t('Placement') },
   ...menus.placement,
   'separator',
   {
-    label: 'Motion Script…',
-    title: 'The whole timeline as a few lines, like a CSS animation: edit and run it',
+    label: l10n.t('Motion Script…'),
+    title: l10n.t('The whole timeline as a few lines, like a CSS animation: edit and run it'),
     run: openScript,
   },
 ];

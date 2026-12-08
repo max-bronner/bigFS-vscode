@@ -1,5 +1,6 @@
 import type { RuRun } from './aptGeometry';
 import type { AptMovie, Frame } from './aptMovie';
+import { l10n } from '../../core/l10n';
 
 export const findReferencesTo = (
   movie: AptMovie,
@@ -19,10 +20,10 @@ export const findReferencesTo = (
     frames.forEach((frame, index) => {
       for (const item of frame.items) {
         if (item.type === 'placeObject' && item.character === id) {
-          found.push(`frame ${index} of #${owner} places it at @${item.depth}`);
+          found.push(l10n.t('frame {0} of #{1} places it at @{2}', index, owner, item.depth));
         }
         if (item.type === 'initAction' && item.sprite === id) {
-          found.push(`frame ${index} of #${owner} initialises it`);
+          found.push(l10n.t('frame {0} of #{1} initialises it', index, owner));
         }
       }
     });
@@ -50,12 +51,12 @@ export const findReferencesTo = (
   }
   for (const entry of movie.exports) {
     if (entry.character === id) {
-      found.push(`it is exported as "${entry.name}"`);
+      found.push(l10n.t('it is exported as "{0}"', entry.name));
     }
   }
   for (const entry of movie.imports) {
     if (entry.character === id) {
-      found.push(`the import ${entry.movie}:${entry.name} fills it`);
+      found.push(l10n.t('the import {0}:{1} fills it', entry.movie, entry.name));
     }
   }
   return found;

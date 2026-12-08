@@ -1,3 +1,5 @@
+import { l10n } from './l10n';
+
 export interface ToolBox {
   use<Input, Output>(tool: Tool<Input, Output>): (input: Input) => Promise<Output>;
 }
@@ -20,7 +22,7 @@ export const createToolRegistry = (): ToolRegistry => {
     register(...added) {
       for (const tool of added) {
         if (tools.has(tool.id)) {
-          throw new Error(`A tool is already registered as '${tool.id}'`);
+          throw new Error(l10n.t('A tool is already registered as \'{0}\'', tool.id));
         }
 
         tools.set(tool.id, tool);

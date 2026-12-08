@@ -7,6 +7,7 @@ import type { BigFileEntry } from '../../formats/big/bigFormat';
 import { buildGameTree, getGameFiles, indexByName } from '../../game/install/gameView';
 import {
   detectInstallKind,
+  isInstallFolder,
   orderLayers,
   parseRegistryPath,
 } from '../../game/install/installLayers';
@@ -304,6 +305,12 @@ suite('Install layers', () => {
       'rotwk',
     );
     assert.strictEqual(detectInstallKind(['data']), 'mod');
+  });
+
+  test('any of the three games marks an install folder, BFME too', () => {
+    assert.strictEqual(isInstallFolder(['LotrBfme.exe']), true);
+    assert.strictEqual(isInstallFolder(['lotrbfme2ep1.exe']), true);
+    assert.strictEqual(isInstallFolder(['data', 'mod.big']), false);
   });
 
   test('layers order mod, ROTWK, BFME II, unnamed base, workspace order within a rank', () => {

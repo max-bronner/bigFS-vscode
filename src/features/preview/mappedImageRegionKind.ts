@@ -1,5 +1,5 @@
 import type { ArchiveModel } from '../../services/archives/archiveModel';
-import { readWorkspaceText } from '../../services/ini/workspaceText';
+import { readWorkspaceLines } from '../../services/ini/workspaceText';
 import { parseMappedImageRegionId } from './mappedImageRegionId';
 import type { MappedImageSource } from './mappedImageRegionId';
 import { readMappedImageRegion } from './readMappedImageRegion';
@@ -24,9 +24,7 @@ export const createMappedImageRegionKind = (
     const regions = await Promise.all(
       [...byDocument.values()].map(async (sources) => {
         try {
-          const lines = (await readWorkspaceText(sources[0].uri)).split(
-            /\r?\n/,
-          );
+          const lines = await readWorkspaceLines(sources[0].uri);
 
           return sources.flatMap(
             (source) =>

@@ -3,6 +3,7 @@ import { element } from '../shared/element';
 import { pageSoundPlayer } from '../shared/pageSoundPlayer';
 import { getVsCodeApi } from '../shared/vscodeApi';
 import type { FromSoundPage, ToSoundPage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const HISTORY = 12;
 
@@ -19,13 +20,13 @@ const describeState = (): string => {
 
   switch (phase) {
     case 'loading':
-      return `Loading ${name}`;
+      return l10n.t('Loading {0}', name);
     case 'playing':
-      return `Playing ${name}`;
+      return l10n.t('Playing {0}', name);
     case 'blocked':
-      return 'VS Code starts sound only after one click or key press here. Leave this panel open and the next ones play at once.';
+      return l10n.t('VS Code starts sound only after one click or key press here. Leave this panel open and the next ones play at once.');
     default:
-      return error ?? (name ? `Stopped ${name}` : 'Nothing played yet');
+      return error ?? (name ? l10n.t('Stopped {0}', name) : l10n.t('Nothing played yet'));
   }
 };
 
@@ -44,7 +45,7 @@ const showStart = () => {
 
   start.hidden = phase !== 'blocked';
   if (!start.hidden) {
-    start.textContent = `▶ Play ${name} (Enter)`;
+    start.textContent = l10n.t('▶ Play {0} (Enter)', name);
     start.focus();
   }
 };

@@ -1,5 +1,6 @@
 import * as path from 'path';
 import { getArchiveOrderKey } from '../game/install/gameView';
+import { l10n } from '../core/l10n';
 
 export type Delivery = 'gameFolder' | 'modFolder';
 
@@ -97,30 +98,30 @@ export const renderOverrideReport = (
     report.added.length + report.overrides.length + report.ignored.length;
 
   return [
-    `# Packaging ${archiveName}`,
+    l10n.t('# Packaging {0}', archiveName),
     '',
     delivery === 'gameFolder'
-      ? `Copied into the game folder, it loads by its name: it beats a base archive whose path sorts after \`${archiveName}\`, and loses to one that sorts before.`
-      : 'Loaded with `-mod`, it is a layer before the game and wins over every base archive.',
+      ? l10n.t('Copied into the game folder, it loads by its name: it beats a base archive whose path sorts after `{0}`, and loses to one that sorts before.', archiveName)
+      : l10n.t('Loaded with `-mod`, it is a layer before the game and wins over every base archive.'),
     '',
-    `${total} files: ${report.overrides.length} override the game, ${report.added.length} are new, ${report.ignored.length} would be ignored.`,
+    l10n.t('{0} files: {1} override the game, {2} are new, {3} would be ignored.', total, report.overrides.length, report.added.length, report.ignored.length),
     ...(baseKnown
       ? []
       : [
           '',
-          '> No base game folder is set (`bigfs.baseGameFolder`), so every file counts as new.',
+          l10n.t('> No base game folder is set (`bigfs.baseGameFolder`), so every file counts as new.'),
         ]),
     '',
-    `## Ignored: a base archive loads first (${report.ignored.length})`,
+    l10n.t('## Ignored: a base archive loads first ({0})', report.ignored.length),
     '',
     list(
       report.ignored.map(
         ({ path, keptBy }) =>
-          `\`${path}\`: kept by \`${keptBy}\`; rename the archive to sort before it, or load the mod with \`-mod\``,
+          l10n.t('`{0}`: kept by `{1}`; rename the archive to sort before it, or load the mod with `-mod`', path, keptBy),
       ),
     ),
     '',
-    `## INI errors (${problems.length})`,
+    l10n.t('## INI errors ({0})', problems.length),
     '',
     list(
       problems.map(
@@ -128,16 +129,16 @@ export const renderOverrideReport = (
       ),
     ),
     '',
-    `## Overrides (${report.overrides.length})`,
+    l10n.t('## Overrides ({0})', report.overrides.length),
     '',
     list(
       report.overrides.map(
         ({ path, over }) =>
-          `\`${path}\` over ${over.map((each) => `\`${each}\``).join(', ')}`,
+          l10n.t('`{0}` over {1}', path, over.map((each) => `\`${each}\``).join(', ')),
       ),
     ),
     '',
-    `## New (${report.added.length})`,
+    l10n.t('## New ({0})', report.added.length),
     '',
     list(report.added.map((path) => `\`${path}\``)),
     '',

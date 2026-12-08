@@ -5,7 +5,7 @@ import {
   ViewColumn,
   commands,
   window,
-  workspace,
+  workspace, l10n,
 } from 'vscode';
 import type { CancellationToken, EventEmitter, Progress } from 'vscode';
 import { formatCount } from '../../core/messages';
@@ -26,6 +26,8 @@ import { compareAssetCatalogue, isRecordStale } from '../../game/asset/compareAs
 import type { AssetFile, RecordCheck } from '../../game/asset/compareAssetCatalogue';
 import type { GameFile } from '../../game/install/gameView';
 import { getOriginalTime, writeKeepingOriginal } from '../../node/originalCopy';
+import { WriteRefusedError } from '../../node/writeRefusedError';
+import { findErrorAction, showErrorWithActions } from '../../platform/errorActions';
 import {
   getPageBundleFolder,
   getPageBundleOptions,
@@ -46,6 +48,7 @@ import { isChangeOf } from './catalogueChange';
 import type { CatalogueChange } from './catalogueChange';
 import { canHoldCatalogue, canWriteCatalogue, chooseCatalogueTarget } from './chooseCatalogueTarget';
 import { collectAssetCandidates } from './collectAssetCandidates';
+import { readSyncBase } from './readSyncBase';
 import { renderAssetCataloguePage } from './renderAssetCataloguePage';
 
 type GameAsset = AssetFile<GameFile<GameFileRef>>;
@@ -121,13 +124,13 @@ const findDifferences = async (
 ): Promise<SyncFindings> => {
   const catalogue = await readCatalogue(uri);
 
-  progress.report({ message: 'reading the game view' });
+  progress.report({ message: l10n.t('reading the game view') });
 
   const scope = await collectAssetCandidates(uri, services.archives, services.gameView);
 
   if (!scope) {
     throw new Error(
-      `${uri.fsPath} is in no workspace folder or game install bigFS reads, so there are no files to compare it with.`,
+      l10n.t('{0} is in no workspace folder or game install bigFS reads, so there are no files to compare it with.', uri.fsPath),
     );
   }
 
@@ -146,7 +149,7 @@ const findDifferences = async (
       }
       done++;
       progress.report({
-        message: `checking models, ${done} of ${toCheck.length}`,
+        message: l10n.t('checking models, {0} of {1}', done, toCheck.length),
         increment: step,
       });
     },
@@ -206,7 +209,7 @@ const toSyncMessage = (
   catalogue: uri.fsPath,
   target: canHoldCatalogue(findings.source)
     ? uri.fsPath
-    : `asset.dat in a mod folder you choose (Override in Folder); ${findings.source.label} keeps its own`,
+    : l10n.t('asset.dat in a mod folder you choose (Copy to Mod); {0} keeps its own', findings.source.label),
   original,
   groups: {
     missing: findings.missing.map((file) => ({
@@ -255,20 +258,20 @@ const applySelection = async (
   const replaced = !exists
     ? ''
     : originalTime !== undefined
-      ? ` The file there is replaced; asset.dat.org, kept on ${new Date(originalTime).toLocaleString()}, stays as it is.`
+      ? l10n.t(' The file there is replaced; asset.dat.org, kept on {0}, stays as it is.', new Date(originalTime).toLocaleString())
       : isKeepingOriginal
-        ? ' The file there is kept as asset.dat.org first, then replaced.'
-        : ' The file there is replaced, and no original is kept.';
+        ? l10n.t(' The file there is kept as asset.dat.org first, then replaced.')
+        : l10n.t(' The file there is replaced, and no original is kept.');
   const answer = await window.showInformationMessage(
-    `Write ${formatCount(count, 'change')} to ${target.fsPath}?`,
+    l10n.t('Write {0} to {1}?', formatCount(count, l10n.t('change'), l10n.t('changes')), target.fsPath),
     {
       modal: true,
-      detail: `${missing.length} added, ${stale.length} written again, ${remove.length} removed.${replaced}`,
+      detail: l10n.t('{0} added, {1} written again, {2} removed.{3}', missing.length, stale.length, remove.length, replaced),
     },
-    'Write',
+    l10n.t('Write'),
   );
 
-  if (answer !== 'Write') {
+  if (answer !== l10n.t('Write')) {
     return undefined;
   }
 
@@ -279,7 +282,7 @@ const applySelection = async (
   const contents = new Map<GameAsset, W3dAssetContents>();
   const getTime = createTimeReader();
   const put: RecordUpdate[] = await window.withProgress(
-    { location: ProgressLocation.Notification, title: 'Reading the models to catalogue', cancellable: true },
+    { location: ProgressLocation.Notification, title: l10n.t('Reading the models to catalogue'), cancellable: true },
     async (_progress, token) => {
       await readGameFiles(
         toWrite
@@ -300,7 +303,10 @@ const applySelection = async (
       );
     },
   );
-  const synced = applyAssetChanges(findings.catalogue, { put, remove });
+  const base = await readSyncBase(uri.fsPath, target.fsPath, findings.catalogue, (filePath) =>
+    readCatalogue(Uri.file(filePath)),
+  );
+  const synced = applyAssetChanges(base, { put, remove });
 
   const kept = await writeKeepingOriginal(
     target.fsPath,
@@ -315,7 +321,7 @@ const applySelection = async (
 
   return {
     kind: 'applied',
-    text: `Wrote ${target.fsPath}: ${formatCount(synced.records.length, 'record')}.${kept === 'kept' ? ' The original is kept as asset.dat.org.' : ''}`,
+    text: l10n.t('Wrote {0}: {1}.{2}', target.fsPath, formatCount(synced.records.length, l10n.t('record'), l10n.t('records')), kept === 'kept' ? l10n.t(' The original is kept as asset.dat.org.') : ''),
   };
 };
 
@@ -354,7 +360,7 @@ const showSyncPanel = (
       post(toSyncMessage(uri, findings, await findOriginalState(uri, services)));
     } catch (error) {
       if (!(error instanceof CancellationError)) {
-        post({ kind: 'failed', text: `The restored catalogue was not compared: ${describeError(error)}` });
+        post({ kind: 'failed', text: l10n.t('The restored catalogue was not compared: {0}', describeError(error)) });
       }
     }
   });
@@ -388,16 +394,22 @@ const showSyncPanel = (
             changes,
           )) ?? {
             kind: 'failed',
-            text: 'Nothing was written.',
+            text: l10n.t('Nothing was written.'),
           },
         );
       } catch (error) {
+        if (error instanceof WriteRefusedError && findErrorAction(error)) {
+          void showErrorWithActions(error.message, error);
+        }
+
         post({
           kind: 'failed',
           text:
             error instanceof CancellationError
-              ? 'Cancelled; nothing was written.'
-              : `Nothing was written: ${describeError(error)}`,
+              ? l10n.t('Cancelled; nothing was written.')
+              : error instanceof WriteRefusedError
+                ? error.message
+                : l10n.t('Nothing was written: {0}', describeError(error)),
         });
       }
     }
@@ -411,11 +423,11 @@ const pickCatalogue = async ({ archives }: Services): Promise<Uri | undefined> =
     const found = await findAssetCatalogue(source);
 
     if (found) {
-      items.push({ label: `asset.dat of ${source.label}`, description: found.fsPath, uri: found });
+      items.push({ label: l10n.t('asset.dat of {0}', source.label), description: found.fsPath, uri: found });
     } else if (canHoldCatalogue(source)) {
       items.push({
-        label: `New asset.dat in ${source.label}`,
-        description: 'built from the files of this folder',
+        label: l10n.t('New asset.dat in {0}', source.label),
+        description: l10n.t('built from the files of this folder'),
         uri: Uri.joinPath(source.baseUri, ASSET_CATALOGUE_NAME),
       });
     }
@@ -423,19 +435,19 @@ const pickCatalogue = async ({ archives }: Services): Promise<Uri | undefined> =
 
   if (!items.length) {
     void window.showInformationMessage(
-      'No asset.dat to sync: open a game install or a mod folder first.',
+      l10n.t('No asset.dat to sync: open a game install or a mod folder first.'),
     );
     return undefined;
   }
 
-  return (await window.showQuickPick(items, { title: 'Sync with Assets', placeHolder: 'Catalogue to compare with the game\'s files' }))?.uri;
+  return (await window.showQuickPick(items, { title: l10n.t('Sync with Assets'), placeHolder: l10n.t('Catalogue to compare with the game\'s files') }))?.uri;
 };
 
 const compareWithProgress = (uri: Uri, services: Services): Thenable<SyncFindings> =>
   window.withProgress(
     {
       location: ProgressLocation.Notification,
-      title: `Comparing ${ASSET_CATALOGUE_NAME} with the game's files`,
+      title: l10n.t('Comparing {0} with the game\'s files', ASSET_CATALOGUE_NAME),
       cancellable: true,
     },
     (progress, token) => findDifferences(uri, services, progress, token),

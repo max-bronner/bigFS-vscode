@@ -1,4 +1,4 @@
-import { window, workspace } from 'vscode';
+import { l10n, window, workspace } from 'vscode';
 import { SCHEME } from '../../constants';
 import { isPathBelow } from '../../core/paths';
 import { getNodePath } from '../../services/archives/nodeAddress';
@@ -23,7 +23,11 @@ export const refuseDirtyEditors = (
   }
 
   window.showWarningMessage(
-    `Save or close ${dirty.map((document) => document.uri.path.split('/').pop()).join(', ')} before you ${operation} it: it has unsaved changes.`,
+    l10n.t(
+      'Save or close {0} before you {1} it: it has unsaved changes.',
+      dirty.map((document) => document.uri.path.split('/').pop()).join(', '),
+      ({ move: l10n.t('move'), rename: l10n.t('rename'), delete: l10n.t('delete') } as Record<string, string>)[operation] ?? operation,
+    ),
   );
 
   return true;

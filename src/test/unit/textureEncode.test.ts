@@ -1,7 +1,9 @@
 import { deflateSync } from 'zlib';
 import * as assert from 'assert';
-import { decodeDds, decodeTga } from '../../formats/texture/textureTools';
+import { decodeDds, decodeTexture, decodeTga, hasTgaAlpha, readDdsLayout } from '../../formats/texture/textureTools';
 import { encodeDds, encodeTga } from '../../formats/texture/textureEncode';
+import { isSameBytes } from '../../core/isSameBytes';
+import { decodeImage } from '../../node/decodeImage';
 import { decodePng, encodePng } from '../../node/png';
 import { compressEar } from '../../formats/refpack/refpack';
 
@@ -21,6 +23,57 @@ const buildGradient = () => {
 };
 
 suite('Texture encoding', () => {
+  test('a header says what decoding says of a DDS or TGA: its format, its whole mip levels and its alpha', () => {
+    const image = { width: 8, height: 4, pixels: new Uint8Array(8 * 4 * 4).fill(200) };
+
+    for (const format of ['DXT1', 'DXT3', 'DXT5', 'RGBA'] as const) {
+      for (const hasMips of [false, true]) {
+        const bytes = encodeDds(image, format, hasMips);
+        const decoded = decodeDds(bytes);
+
+        assert.deepStrictEqual(readDdsLayout(bytes), { format: decoded.format, levelCount: decoded.levels.length }, `${format} ${hasMips}`);
+        const cut = bytes.subarray(0, bytes.length - 1);
+
+        const levels = (read: () => number) => {
+          try {
+            return read();
+          } catch (error) {
+            return (error as Error).message;
+          }
+        };
+
+        assert.strictEqual(levels(() => readDdsLayout(cut).levelCount), levels(() => decodeDds(cut).levels.length), `${format} ${hasMips} cut`);
+      }
+    }
+    for (const hasAlpha of [false, true]) {
+      const bytes = encodeTga(image, hasAlpha);
+
+      assert.strictEqual(hasTgaAlpha(bytes), decodeTga(bytes).hasAlpha);
+    }
+    assert.throws(() => readDdsLayout(new Uint8Array(10)), /Too short/);
+  });
+
+  test('two byte arrays are the same only when every byte is, wherever in their buffers they start', () => {
+    const bytes = Uint8Array.from({ length: 103 }, (_value, at) => (at * 7) & 255);
+    const shifted = new Uint8Array(104);
+
+    shifted.set(bytes, 1);
+    for (const [a, b] of [
+      [bytes, bytes.slice()],
+      [bytes, shifted.subarray(1)],
+      [bytes.subarray(4), bytes.slice(4)],
+    ]) {
+      assert.ok(isSameBytes(a, b));
+      for (const at of [0, 50, a.length - 1]) {
+        const other = b.slice();
+
+        other[at] ^= 1;
+        assert.ok(!isSameBytes(a, other), `byte ${at}`);
+      }
+    }
+    assert.ok(!isSameBytes(bytes, bytes.subarray(1)));
+  });
+
   test('a TGA is stored bottom up, as retail TGAs are', () => {
     const source = buildGradient();
     const bytes = encodeTga(source, true);
@@ -50,6 +103,22 @@ suite('Texture encoding', () => {
         (value, index) => index % 4 !== 3 || value === 255,
       ),
     );
+  });
+
+  test('a file name picks the decoder: .dds in any case a DDS, .png a PNG, any other name a TGA', () => {
+    const source = buildGradient();
+    const dds = encodeDds(source, 'RGBA', true);
+    const tga = encodeTga(source, true);
+    const png = encodePng(source);
+
+    assert.deepStrictEqual(decodeTexture('art/textures/Grass.DDS', dds), decodeDds(dds));
+    assert.strictEqual(decodeTexture('art/textures/Grass.DDS', dds).levels.length, 4);
+    assert.deepStrictEqual(decodeTexture('grass.tga', tga), decodeTga(tga));
+    assert.deepStrictEqual(decodeTexture('grass', tga), decodeTga(tga));
+    assert.throws(() => decodeTexture('grass.tga', dds));
+    assert.deepStrictEqual(decodeImage('a/Grass.PNG', png), source);
+    assert.deepStrictEqual(decodeImage('a/grass.dds', dds), decodeDds(dds).levels[0]);
+    assert.deepStrictEqual(decodeImage('a/grass.tga', tga), decodeTga(tga).levels[0]);
   });
 
   test('DDS reads back in its format, with mips and close colours', () => {

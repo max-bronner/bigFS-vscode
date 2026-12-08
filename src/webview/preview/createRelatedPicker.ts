@@ -4,6 +4,7 @@ import type {
 } from '../../game/objects/findRelatedModels';
 import { element } from '../shared/element';
 import { createSideRow } from './createSideRow';
+import { l10n } from '../../core/l10n';
 
 export interface RelatedPicker {
   list: HTMLElement;
@@ -24,9 +25,9 @@ export type RelatedLine =
   | { kind: 'more'; group: RelatedModelKind; hidden: number };
 
 const GROUPS: [RelatedModelKind, string][] = [
-  ['model', 'Models'],
-  ['skeleton', 'Skeleton'],
-  ['animation', 'Animations'],
+  ['model', l10n.t('Models')],
+  ['skeleton', l10n.t('Skeleton')],
+  ['animation', l10n.t('Animations')],
 ];
 
 const ROWS_SHOWN = 10;
@@ -44,7 +45,7 @@ export const layOutRelatedList = (
   {
     kind: 'file',
     name: withoutExtension(openedFile),
-    detail: 'this file',
+    detail: l10n.t('this file'),
     isPicked: picked === undefined,
   },
   ...GROUPS.flatMap(([group, label]): RelatedLine[] => {
@@ -66,7 +67,7 @@ export const layOutRelatedList = (
           entry,
           name: withoutExtension(entry.file),
           detail: entry.uses[0]
-            ? `${entry.uses[0].object}: ${shortenState(entry.uses[0].state)}${entry.uses.length > 1 ? ` +${entry.uses.length - 1}` : ''}`
+            ? l10n.t('{0}: {1}{2}', entry.uses[0].object, shortenState(entry.uses[0].state), entry.uses.length > 1 ? ` +${entry.uses.length - 1}` : '')
             : undefined,
           title: entry.uses.map((use) => `${use.object}: ${use.state}`).join('\n') || undefined,
           isPicked: entry.file === picked,
@@ -88,7 +89,7 @@ export const createRelatedPicker = (
   let files: RelatedModel[] = [];
   let picked: string | undefined;
 
-  list.title = 'Related W3D files: the states, skins, skeleton and animations that belong with this one';
+  list.title = l10n.t('Related W3D files: the states, skins, skeleton and animations that belong with this one');
 
   const render = () => {
     list.replaceChildren(
@@ -97,7 +98,7 @@ export const createRelatedPicker = (
           return element('div', line.text, 'side-group');
         }
         if (line.kind === 'more') {
-          const more = element('button', `Show all, ${line.hidden} more`, 'side-more');
+          const more = element('button', l10n.t('Show all, {0} more', line.hidden), 'side-more');
 
           more.onclick = () => {
             expanded.add(line.group);

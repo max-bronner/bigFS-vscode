@@ -2,6 +2,7 @@ import type { AnimationRow } from '../../formats/cursor/buildAnimation';
 import { jiffiesToMilliseconds } from '../../formats/cursor/jiffies';
 import { drawCursorFrame, pickCursorScale } from '../shared/drawCursorFrame';
 import { element } from '../shared/element';
+import { l10n } from '../../core/l10n';
 
 export interface LoopPreview {
   element: HTMLElement;
@@ -12,7 +13,7 @@ export const createLoopPreview = (): LoopPreview => {
   const root = element('div');
   const stage = element('div', undefined, 'stage checker');
   const canvas = element('canvas', undefined, 'pixelated');
-  const play = element('button', 'Pause');
+  const play = element('button', l10n.t('Pause'));
   const label = element('p', undefined, 'status');
   let rows: AnimationRow[] = [];
   let position = 0;
@@ -26,13 +27,13 @@ export const createLoopPreview = (): LoopPreview => {
 
     if (!row) {
       canvas.width = canvas.height = 0;
-      label.textContent = 'Add images to see the animation';
+      label.textContent = l10n.t('Add images to see the animation');
 
       return;
     }
 
     drawCursorFrame(canvas, row.frame, pickCursorScale(row.frame, 160));
-    label.textContent = `frame ${position + 1} / ${rows.length} · ${jiffiesToMilliseconds(row.jiffies)} ms`;
+    label.textContent = l10n.t('frame {0} / {1} · {2} ms', position + 1, rows.length, jiffiesToMilliseconds(row.jiffies));
   };
   const tick = () => {
     show();
@@ -50,10 +51,10 @@ export const createLoopPreview = (): LoopPreview => {
   const stop = () => {
     window.clearTimeout(timer);
     timer = undefined;
-    play.textContent = 'Play';
+    play.textContent = l10n.t('Play');
   };
   const start = () => {
-    play.textContent = 'Pause';
+    play.textContent = l10n.t('Pause');
     tick();
   };
 
@@ -69,7 +70,7 @@ export const createLoopPreview = (): LoopPreview => {
       rows = next;
       position = Math.min(position, Math.max(0, rows.length - 1));
 
-      if (wasPlaying || play.textContent === 'Pause') {
+      if (wasPlaying || play.textContent === l10n.t('Pause')) {
         start();
       } else {
         show();

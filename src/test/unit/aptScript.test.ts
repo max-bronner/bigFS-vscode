@@ -8,6 +8,7 @@ import {
   replaceBlock,
 } from '../../formats/apt/aptScript';
 import { parseScript } from '../../formats/apt/aptScriptParser';
+import { printStatements } from '../../formats/apt/aptScriptSyntax';
 import { AptImage } from '../../formats/apt/writer/aptImage';
 import { buildMovie } from './aptMovieFixtures';
 
@@ -153,5 +154,35 @@ suite('APT scripts', () => {
         ),
       /takes 1/,
     );
+  });
+
+  test('a script that would compile to another meaning is refused', () => {
+    const compile = (source: string) =>
+      compileScript(parseScript(source), new AptImage(new Uint8Array(64)), []);
+
+    assert.throws(() => compile('x = pop();'), /pop\(\) must come before/);
+    assert.doesNotThrow(() => compile('push(pop() + 1);'));
+    assert.doesNotThrow(() => compile('while (pop()) { x = 1; }'));
+    assert.throws(() => compile('while (a) { break; }'), /break is not part of this language/);
+    assert.throws(() => compile('x = "a\\qb";'), /Unknown escape \\q/);
+    assert.doesNotThrow(() => compile('x = "a\\\\q\\x41\\n\\t\\"";'));
+    assert.throws(() => compile('x = -16777217;'), /cannot be stored/);
+    assert.doesNotThrow(() => compile('x = -16777216; y = 4294967295; z = 0.1;'));
+  });
+
+  test('a register store used as a value prints in the parentheses the parser needs', () => {
+    const store = { k: 'setreg', n: 1, value: { k: 'var', name: 'v' } } as const;
+    const text = printStatements([
+      { k: 'setvar', name: 'x', value: store },
+      { k: 'push', e: store },
+      { k: 'expr', e: store, isVoid: false },
+      { k: 'expr', e: { k: 'var', name: 'break' }, isVoid: false },
+    ]);
+
+    assert.strictEqual(
+      text,
+      lines('x = ($r1 = v);', 'push(($r1 = v));', '$r1 = v;', '`break`;'),
+    );
+    assert.strictEqual(printStatements(parseScript(text)), text);
   });
 });

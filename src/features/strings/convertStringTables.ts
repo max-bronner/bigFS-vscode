@@ -2,8 +2,10 @@ import * as vscode from 'vscode';
 import { OUTPUT_FIELD, createReview } from '../../core/converterDialog';
 import { CONVERTER_FILE_TYPES } from '../../core/converterFileTypes';
 import type { ConverterValues } from '../../core/converterDialog';
+import { describeError } from '../../core/errors';
 import { decodeIniText, encodeWindows1252 } from '../../core/windows1252';
 import { collectConverterFiles } from '../../platform/collectConverterFiles';
+import { noteDroppedCopies } from '../../platform/noteDroppedCopies';
 import { resolveOutputUris } from '../../platform/resolveOutputUris';
 import { openConverterDialog } from '../../platform/webview/openConverterDialog';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
@@ -31,16 +33,14 @@ const convertOne = async (source: vscode.Uri, output: vscode.Uri): Promise<strin
   await vscode.workspace.fs.writeFile(output, encodeWindows1252(text, 0x3f));
   if (unencodable.length) {
     notes.push(
-      `The .str file is Windows-1252, which lacks ${unencodable
+      vscode.l10n.t('The .str file is Windows-1252, which lacks {0}{1}; {2} written as ?', unencodable
         .slice(0, 8)
         .map((char) => JSON.stringify(char))
-        .join(' ')}${unencodable.length > 8 ? ' and more' : ''}; ${
-        unencodable.length === 1 ? 'it was' : 'they were'
-      } written as ?`,
+        .join(' '), unencodable.length > 8 ? vscode.l10n.t(' and more') : '', unencodable.length === 1 ? vscode.l10n.t('it was') : vscode.l10n.t('they were')),
     );
   }
   if (dropped) {
-    notes.push(`${dropped} speech names or extra strings have no place in a .str file and were left out`);
+    notes.push(vscode.l10n.t('{0} speech names or extra strings have no place in a .str file and were left out', dropped));
   }
   return notes;
 };
@@ -52,12 +52,10 @@ export const convertStringTables = async (
   selection?: unknown,
   values?: ConverterValues,
 ): Promise<void> => {
-  const given = toUris(target, selection);
-  const active = vscode.window.activeTextEditor?.document.uri;
-  const files = await collectConverterFiles(
-    given.length || !active ? given : [active],
-    CONVERTER_FILE_TYPES.strings,
-  );
+  const files = await collectConverterFiles(toUris(target, selection), {
+    ...CONVERTER_FILE_TYPES.strings,
+    active: vscode.window.activeTextEditor?.document.uri,
+  });
 
   if (!files) {
     return;
@@ -68,9 +66,9 @@ export const convertStringTables = async (
   await openConverterDialog(
     extensionUri,
     {
-      title: 'Convert String Tables',
-      heading: 'Convert string tables',
-      about: 'A .str becomes the .csf the game reads, and a .csf the .str you can edit, each beside its source or in a folder you choose.',
+      title: vscode.l10n.t('Convert String Tables'),
+      heading: vscode.l10n.t('Convert string tables'),
+      about: vscode.l10n.t('A .str becomes the .csf the game reads, and a .csf the .str you can edit, each beside its source or in a folder you choose.'),
       files: files.accepted.map((uri) => ({ name: getFileName(uri), detail: `→ ${getOutputName(uri)}` })),
       skipped: files.skipped,
       fields: [OUTPUT_FIELD],
@@ -80,8 +78,9 @@ export const convertStringTables = async (
         const fallback = files.accepted.filter((uri) => !canWriteBeside(uri)).length;
 
         if (output === 'beside' && fallback) {
-          review.notes.push(`${fallback} of the files are in the base game, so they go to a folder you choose.`);
+          review.notes.push(vscode.l10n.t('{0} of the files are in the base game, so they go to a folder you choose.', fallback));
         }
+        noteDroppedCopies(review, files.accepted, output);
         return review;
       },
       convert: async ({ output }, run) => {
@@ -93,7 +92,7 @@ export const convertStringTables = async (
         );
 
         if (!outputs) {
-          return 'Nothing written';
+          return vscode.l10n.t('Nothing written');
         }
 
         let written = 0;
@@ -102,7 +101,7 @@ export const convertStringTables = async (
           if (run.isCancelled()) {
             break;
           }
-          run.progress(`Converting ${getFileName(source)}`, at / files.accepted.length);
+          run.progress(vscode.l10n.t('Converting {0}', getFileName(source)), at / files.accepted.length);
           try {
             const notes = await convertOne(source, outputs[at]);
 
@@ -110,10 +109,10 @@ export const convertStringTables = async (
             run.log(`${getFileName(source)} → ${getFileName(outputs[at])}`);
             notes.forEach((note) => run.log(`${getFileName(source)}: ${note}`));
           } catch (error) {
-            run.log(`${getFileName(source)}: ${error instanceof Error ? error.message : String(error)}`, true);
+            run.log(`${getFileName(source)}: ${describeError(error)}`, true);
           }
         }
-        return `${written} of ${files.accepted.length} converted`;
+        return vscode.l10n.t('{0} of {1} converted', written, files.accepted.length);
       },
     },
     values,

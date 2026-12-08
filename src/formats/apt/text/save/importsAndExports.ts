@@ -2,6 +2,7 @@ import type { MovieText } from '../textModel';
 import { alignLists, checkAppended } from './alignLists';
 import type { SaveSession } from './saveSession';
 import { TextSaveError } from './textSaveError';
+import { l10n } from '../../../../core/l10n';
 
 export const saveImports = (
   session: SaveSession,
@@ -33,7 +34,7 @@ export const saveImports = (
 
       if (next.character !== id) {
         throw new TextSaveError(
-          `A new import takes the next character id, ${id}; write import ${id} and add character ${id} placeholder`,
+          l10n.t('A new import takes the next character id, {0}; write import {1} and add character {2} placeholder', id, id, id),
           next.line,
         );
       }

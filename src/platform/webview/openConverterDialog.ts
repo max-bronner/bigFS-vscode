@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { createReview } from '../../core/converterDialog';
 import type {
   ConverterDialogContent,
   ConverterReview,
@@ -68,6 +69,12 @@ const STYLE = `
   [hidden] { display: none !important; }
 `;
 
+const isConverterValues = (values: unknown): values is ConverterValues =>
+  typeof values === 'object' &&
+  values !== null &&
+  !Array.isArray(values) &&
+  Object.values(values).every((value) => ['string', 'number', 'boolean'].includes(typeof value));
+
 const runConverter = async (
   spec: ConverterDialogSpec,
   given: ConverterValues,
@@ -82,7 +89,7 @@ const runConverter = async (
         log: (text, isError) => isError && failures.push(text),
         progress: () => undefined,
         isCancelled: () => false,
-        decodeImage: () => Promise.reject(new Error('Only the dialog decodes this kind of image')),
+        decodeImage: () => Promise.reject(new Error(vscode.l10n.t('Only the dialog decodes this kind of image'))),
       });
     }
   } finally {
@@ -134,7 +141,7 @@ export const openConverterDialog = async (
     decodeImage: (bytes) =>
       new Promise((resolve, reject) => {
         if (isClosed) {
-          reject(new Error('The dialog was closed'));
+          reject(new Error(vscode.l10n.t('The dialog was closed')));
           return;
         }
 
@@ -145,11 +152,22 @@ export const openConverterDialog = async (
       }),
   };
 
-  const convert = async (values: ConverterValues) => {
-    const review = spec.review(values);
+  const review = (values: unknown): ConverterReview => {
+    try {
+      if (isConverterValues(values)) {
+        return spec.review(values);
+      }
+    } catch (error) {
+      return { ...createReview(), errors: [describeError(error)] };
+    }
+    return { ...createReview(), errors: [vscode.l10n.t('The dialog sent values that cannot be read')] };
+  };
 
-    if (review.errors.length || isRunning) {
-      post({ kind: 'review', review });
+  const convert = async (values: unknown) => {
+    const reviewed = review(values);
+
+    if (reviewed.errors.length || isRunning || !isConverterValues(values)) {
+      post({ kind: 'review', review: reviewed });
       return;
     }
     isRunning = true;
@@ -162,10 +180,13 @@ export const openConverterDialog = async (
       text = await spec.convert(values, run);
     } catch (error) {
       run.log(describeError(error), true);
-      text = 'Stopped by an error';
+      text = vscode.l10n.t('Stopped by an error');
     }
     isRunning = false;
-    post({ kind: 'finished', text: isCancelled ? 'Cancelled' : text });
+    post({ kind: 'finished', text: isCancelled ? vscode.l10n.t('Cancelled') : text });
+    if (isClosed) {
+      spec.dispose?.();
+    }
   };
 
   panel.webview.onDidReceiveMessage((message: FromConverterDialog) => {
@@ -179,11 +200,11 @@ export const openConverterDialog = async (
           skipped: spec.skipped,
           fields: spec.fields,
           values: spec.values,
-          review: spec.review(spec.values),
+          review: review(spec.values),
         });
         break;
       case 'change':
-        post({ kind: 'review', review: spec.review(message.values) });
+        post({ kind: 'review', review: review(message.values) });
         break;
       case 'convert':
         void convert(message.values);
@@ -211,14 +232,14 @@ export const openConverterDialog = async (
           height > MAX_DECODED_SIDE ||
           pixels.length !== width * height * 4
         ) {
-          waiting?.reject(new Error('The page sent an image that does not hold together'));
+          waiting?.reject(new Error(vscode.l10n.t('The page sent an image that does not hold together')));
         } else {
           waiting?.resolve({ width, height, pixels });
         }
         break;
       }
       case 'decodeFailed':
-        decoding.get(message.id)?.reject(new Error(`Cannot read it as an image: ${message.message}`));
+        decoding.get(message.id)?.reject(new Error(vscode.l10n.t('Cannot read it as an image: {0}', message.message)));
         decoding.delete(message.id);
         break;
     }
@@ -226,10 +247,12 @@ export const openConverterDialog = async (
   panel.onDidDispose(() => {
     isClosed = true;
     for (const waiting of decoding.values()) {
-      waiting.reject(new Error('The dialog was closed'));
+      waiting.reject(new Error(vscode.l10n.t('The dialog was closed')));
     }
     decoding.clear();
-    spec.dispose?.();
+    if (!isRunning) {
+      spec.dispose?.();
+    }
   });
   panel.webview.html = renderWebviewPage({
     style: STYLE,

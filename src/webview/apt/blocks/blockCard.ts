@@ -1,6 +1,7 @@
 import { BLOCK_ICONS } from './blockModel';
 import type { BlockKind } from './blockModel';
 import { state } from '../state';
+import { l10n } from '../../../core/l10n';
 
 export interface BlockOptions {
   key: string;
@@ -85,7 +86,7 @@ export const blockCard = (options: BlockOptions): HTMLElement => {
 
     handle.className = 'bk-handle';
     handle.textContent = '⋮⋮';
-    handle.title = 'Drag to reorder; Alt+↑ and Alt+↓ move it from the keyboard';
+    handle.title = l10n.t('Drag to reorder; Alt+↑ and Alt+↓ move it from the keyboard');
     handle.draggable = true;
     handle.addEventListener('dragstart', (event) => {
       event.dataTransfer?.setData('text/plain', options.key);
@@ -103,15 +104,15 @@ export const blockCard = (options: BlockOptions): HTMLElement => {
   tools.append(...(options.actions ?? []));
   if (options.onMove) {
     tools.append(
-      iconButton('↑', 'Move up (Alt+↑)', () => move(-1)),
-      iconButton('↓', 'Move down (Alt+↓)', () => move(1)),
+      iconButton('↑', l10n.t('Move up (Alt+↑)'), () => move(-1)),
+      iconButton('↓', l10n.t('Move down (Alt+↓)'), () => move(1)),
     );
   }
   if (options.onDuplicate) {
-    tools.append(iconButton('⧉', 'Duplicate (Ctrl+D)', options.onDuplicate));
+    tools.append(iconButton('⧉', l10n.t('Duplicate (Ctrl+D)'), options.onDuplicate));
   }
   if (options.onRemove) {
-    tools.append(iconButton('🗑', 'Remove (Delete)', options.onRemove));
+    tools.append(iconButton('🗑', l10n.t('Remove (Delete)'), options.onRemove));
   }
   if (options.problem) {
     card.classList.add('bk-problem');

@@ -8,10 +8,11 @@ import type {
   VersionCandidate,
   VersionLayer,
 } from '../../game/install/listFileVersions';
+import { findGameNode } from '../../game/install/gameView';
 import type { GameFile } from '../../game/install/gameView';
 import type { ArchiveModel } from './archiveModel';
 import type { ArchiveSource } from './archiveSource';
-import type { GameFileRef, GameViewModel, GameViewNode } from './gameViewModel';
+import type { GameFileRef, GameViewModel } from './gameViewModel';
 import { getNodeUri } from './nodeAddress';
 
 export interface VersionRef {
@@ -29,7 +30,7 @@ const toKey = (uri: Uri): string => uri.toString().toLowerCase();
 
 const toLayer = ({ label, kind, base }: ArchiveSource): VersionLayer => ({ label, kind, base });
 
-const getGamePath = (archives: ArchiveModel, uri: Uri): string | undefined => {
+export const getGamePath = (archives: ArchiveModel, uri: Uri): string | undefined => {
   const resolved = archives.resolveUri(uri);
 
   if (resolved) {
@@ -53,12 +54,6 @@ const getGamePath = (archives: ArchiveModel, uri: Uri): string | undefined => {
   return data < 0 ? undefined : filePath.slice(data + 1);
 };
 
-const findGameNode = (root: GameViewNode, gamePath: string): GameViewNode | undefined =>
-  gamePath
-    .toLowerCase()
-    .split('/')
-    .filter(Boolean)
-    .reduce<GameViewNode | undefined>((node, segment) => node?.children?.get(segment), root);
 
 export const findFileVersions = async (
   archives: ArchiveModel,

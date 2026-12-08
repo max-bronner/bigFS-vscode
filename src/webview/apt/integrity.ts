@@ -1,5 +1,7 @@
 import type { Problem } from '../../formats/apt/aptIntegrity';
 import { byId } from './dom';
+import { formatCount } from '../../core/messages';
+import { l10n } from '../../core/l10n';
 
 const panel = byId('integrity');
 
@@ -15,8 +17,8 @@ export const showIntegrity = (
 
   header.textContent =
     errors || warnings
-      ? `Integrity: ${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'}`
-      : 'Integrity: the movie and its files hold together';
+      ? l10n.t('Integrity: {0}, {1}', formatCount(errors, l10n.t('error'), l10n.t('errors')), formatCount(warnings, l10n.t('warning'), l10n.t('warnings')))
+      : l10n.t('Integrity: the movie and its files hold together');
   header.className = errors ? 'error' : warnings ? 'warning' : 'info';
 
   const rows = problems.map((problem) => {
@@ -28,7 +30,7 @@ export const showIntegrity = (
       const character = problem.character;
 
       element.dataset.character = String(character);
-      element.title = `Select #${character}`;
+      element.title = l10n.t('Select #{0}', character);
       element.onclick = () => select(character);
     }
     return element;

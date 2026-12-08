@@ -10,6 +10,7 @@ import type { RuRun } from './aptGeometry';
 import { parseAptMovie } from './aptMovie';
 import { applyAptEdit } from './writer/applyAptEdit';
 import type { AptImage } from './writer/aptImage';
+import { l10n } from '../../core/l10n';
 
 export const MAX_TEXTURE = 4096;
 
@@ -63,7 +64,7 @@ export const addTexture = (
     height > MAX_TEXTURE ||
     pixels.length !== width * height * 4
   ) {
-    throw new Error(`An image is 1 to ${MAX_TEXTURE} pixels a side`);
+    throw new Error(l10n.t('An image is 1 to {0} pixels a side', MAX_TEXTURE));
   }
 
   const id = applyAptEdit(image, movieOffset, {

@@ -2,6 +2,7 @@ import { findPointerTargetAt } from './hitTest';
 import type { Instance } from './instance';
 import type { Player } from './player';
 import type { HitArea } from './scene';
+import { l10n } from '../../core/l10n';
 
 export interface StageTool {
   down(point: [number, number], event: MouseEvent): boolean;
@@ -58,7 +59,7 @@ export const attachStagePointer = (
       host.tools.map((each) => each.cursor(point)).find(Boolean) ?? 'default';
     if (next !== hovered) {
       hovered = next;
-      canvas.title = next ? next.path || 'the shown character' : '';
+      canvas.title = next ? next.path || l10n.t('the shown character') : '';
       host.render();
     }
   };

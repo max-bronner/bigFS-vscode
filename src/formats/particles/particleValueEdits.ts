@@ -33,9 +33,23 @@ const partNames = (keyword: string, count: number): string[] => {
   );
 };
 
-export const findNumericFields = (definition: IniDefinition): NumericField[] =>
-  definition.lines.flatMap((line) => {
+const countEarlier = (keys: string[], index: number): number =>
+  keys.slice(0, index).filter((key) => key === keys[index]).length;
+
+export const findNumericFields = (definition: IniDefinition): NumericField[] => {
+  const slots = definition.modules.map((module) => module.slot.toLowerCase());
+  const lineKeys = definition.lines.map((line) => {
+    const slot =
+      line.moduleIndex < 0
+        ? ''
+        : `${slots[line.moduleIndex]}#${countEarlier(slots, line.moduleIndex)}`;
+
+    return `${slot}/${line.keyword.text.toLowerCase()}`;
+  });
+
+  return definition.lines.flatMap((line, lineIndex) => {
     const parts = partNames(line.keyword.text, line.values.length);
+    const lineId = `${lineKeys[lineIndex]}#${countEarlier(lineKeys, lineIndex)}`;
 
     return line.values.flatMap((value, token) => {
       const number = parseIniNumber(value.text);
@@ -48,7 +62,7 @@ export const findNumericFields = (definition: IniDefinition): NumericField[] =>
 
       return [
         {
-          id: `${line.line}:${token}`,
+          id: `${lineId}:${token}`,
           line: line.line,
           token,
           module: line.module
@@ -69,6 +83,7 @@ export const findNumericFields = (definition: IniDefinition): NumericField[] =>
       ];
     });
   });
+};
 
 export const formatIniNumber = (value: number, integer: boolean): string => {
   if (integer || Number.isInteger(value)) {
@@ -84,6 +99,26 @@ export interface ValueEdit {
   text: string;
 }
 
+export const prunePendingValues = (
+  definition: IniDefinition,
+  values: Map<string, number>,
+): number => {
+  const written = new Map(
+    findNumericFields(definition).map((field) => [field.id, field.value]),
+  );
+  let gone = 0;
+
+  for (const [id, value] of [...values]) {
+    if (!written.has(id)) {
+      gone += 1;
+    }
+    if (written.get(id) === value || !written.has(id)) {
+      values.delete(id);
+    }
+  }
+  return gone;
+};
+
 export const computeValueEdits = (
   definition: IniDefinition,
   values: ReadonlyMap<string, number>,
@@ -98,13 +133,14 @@ export const computeValueEdits = (
     const token = definition.lines.find((line) => line.line === field.line)!
       .values[field.token];
     const prefix = /^[A-Za-z]:/.exec(token.text)?.[0] ?? '';
+    const suffix = token.text.endsWith('%') ? '%' : '';
 
     return [
       {
         line: field.line,
         start: token.start,
         end: token.end,
-        text: prefix + formatIniNumber(value, field.integer),
+        text: prefix + formatIniNumber(value, field.integer) + suffix,
       },
     ];
   });

@@ -1,13 +1,13 @@
-import { window } from 'vscode';
+import { window, l10n } from 'vscode';
 import { validateEntryName } from '../core/entryName';
 import type { ConflictChoice } from '../core/transferPlan';
 
 const MAX_LISTED_NAMES = 5;
 
-const REPLACE_LABEL = 'Replace';
-const SKIP_LABEL = 'Skip';
-const KEEP_BOTH_LABEL = 'Keep Both';
-const DELETE_LABEL = 'Delete';
+const REPLACE_LABEL = l10n.t('Replace');
+const SKIP_LABEL = l10n.t('Skip');
+const KEEP_BOTH_LABEL = l10n.t('Keep Both');
+const DELETE_LABEL = l10n.t('Delete');
 
 type OverwriteChoice = 'replace' | 'skip' | 'cancel';
 
@@ -45,7 +45,7 @@ export const askForName = async (
     const key = result.name.toLowerCase();
 
     return key !== currentKey && takenKeys.has(key)
-      ? `${result.name} already exists here.`
+      ? l10n.t('{0} already exists here.', result.name)
       : undefined;
   };
 
@@ -69,7 +69,7 @@ const formatNameList = (names: string[]): string => {
   const hiddenCount = names.length - listedNames.length;
 
   if (hiddenCount) {
-    listedNames.push(`and ${hiddenCount} more`);
+    listedNames.push(l10n.t('and {0} more', hiddenCount));
   }
 
   return listedNames.join(', ');
@@ -77,10 +77,10 @@ const formatNameList = (names: string[]): string => {
 
 const askForOverwrite = async (names: string[]): Promise<OverwriteChoice> => {
   const subject =
-    names.length === 1 ? 'item already exists' : 'items already exist';
+    names.length === 1 ? l10n.t('item already exists') : l10n.t('items already exist');
 
   const selectedOption = await window.showWarningMessage(
-    `${names.length} ${subject} here.`,
+    l10n.t('{0} {1} here.', names.length, subject),
     { modal: true, detail: formatNameList(names) },
     REPLACE_LABEL,
     SKIP_LABEL,
@@ -100,10 +100,10 @@ export const askForTransferConflict = async (
   names: string[],
 ): Promise<ConflictChoice | undefined> => {
   const subject =
-    names.length === 1 ? 'file already exists' : 'files already exist';
+    names.length === 1 ? l10n.t('file already exists') : l10n.t('files already exist');
 
   const selectedOption = await window.showWarningMessage(
-    `${names.length} ${subject} in the target.`,
+    l10n.t('{0} {1} in the target.', names.length, subject),
     { modal: true, detail: formatNameList(names) },
     REPLACE_LABEL,
     SKIP_LABEL,
@@ -148,10 +148,10 @@ export const confirmDeleteArchives = async (
   names: string[],
 ): Promise<boolean> => {
   const subject =
-    names.length === 1 ? 'this archive' : `these ${names.length} archives`;
+    names.length === 1 ? l10n.t('this archive') : l10n.t('these {0} archives', names.length);
 
   const selectedOption = await window.showWarningMessage(
-    `Move ${subject} to the trash?`,
+    l10n.t('Move {0} to the trash?', subject),
     { modal: true, detail: formatNameList(names) },
     DELETE_LABEL,
   );
@@ -161,10 +161,10 @@ export const confirmDeleteArchives = async (
 
 export const confirmDelete = async (names: string[]): Promise<boolean> => {
   const subject =
-    names.length === 1 ? 'this item' : `these ${names.length} items`;
+    names.length === 1 ? l10n.t('this item') : l10n.t('these {0} items', names.length);
 
   const selectedOption = await window.showWarningMessage(
-    `Permanently delete ${subject} from the archive?`,
+    l10n.t('Permanently delete {0} from the archive?', subject),
     { modal: true, detail: formatNameList(names) },
     DELETE_LABEL,
   );

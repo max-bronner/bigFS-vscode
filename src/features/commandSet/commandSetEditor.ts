@@ -23,7 +23,7 @@ import { parseSageIni } from '../../formats/ini/sageIniParser';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import type { GameLanguage } from '../../services/ini/gameLanguage';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
-import { readWorkspaceText } from '../../services/ini/workspaceText';
+import { readWorkspaceLines } from '../../services/ini/workspaceText';
 import { registerCommand } from '../../platform/commands';
 import { describeError } from '../../core/errors';
 import { createDebouncer } from '../../core/debounce';
@@ -53,7 +53,7 @@ const createCommandSetEditor = (
   }, REFRESH_DELAY);
   const panel = createSingletonPanel<FromCommandSetPage, CommandSetMessage>({
     viewType: 'bigfs.commandSet',
-    title: `CommandSet: ${name}`,
+    title: vscode.l10n.t('CommandSet: {0}', name),
     column: vscode.ViewColumn.Beside,
     options: {
       enableScripts: true,
@@ -84,7 +84,7 @@ body { color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vsco
 .clash { color: var(--vscode-editorWarning-foreground, #cca700); font-weight: 600; }
 .muted { opacity: 0.7; }
 `,
-        body: '<p class="muted">Drag a button to another slot to move it (it swaps with what is there); click an empty slot to add one; click a name to open it.</p><div id="grid"></div>',
+        body: `<p class="muted">${vscode.l10n.t('Drag a button to another slot to move it (it swaps with what is there); click an empty slot to add one; click a name to open it.')}</p><div id="grid"></div>`,
       });
       return [
         gameLanguage.onDidChange(refreshSoon.schedule),
@@ -104,7 +104,7 @@ body { color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vsco
   });
 
   const readBlock = async () => {
-    const lines = (await readWorkspaceText(uri)).split(/\r?\n/);
+    const lines = await readWorkspaceLines(uri);
     const block = parseSageIni(lines, await documents.getSchema()).blocks.find(
       (each) =>
         each.keyword.toLowerCase() === 'commandset' &&
@@ -217,7 +217,7 @@ body { color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vsco
 
   const refreshStale = async (): Promise<void> => {
     void vscode.window.showErrorMessage(
-      'The file changed since the editor was drawn; it has been refreshed',
+      vscode.l10n.t('The file changed since the editor was drawn; it has been refreshed'),
     );
     await refresh();
   };
@@ -241,7 +241,7 @@ body { color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vsco
         const button =
           message.button ??
           (await vscode.window.showQuickPick(index.getNames('CommandButton'), {
-            placeHolder: `The button for slot ${message.slot}`,
+            placeHolder: vscode.l10n.t('The button for slot {0}', message.slot),
           }));
 
         if (button) {
@@ -281,7 +281,7 @@ const createCommandSetLensProvider = (): vscode.CodeLensProvider => ({
       if (name) {
         lenses.push(
           new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
-            title: 'Edit slots',
+            title: vscode.l10n.t('Edit slots'),
             command: 'bigfs.editCommandSet',
             arguments: [document.uri, name],
           }),
@@ -333,7 +333,7 @@ export const registerCommandSetEditor = (
       async (uri?: vscode.Uri, name?: string, message?: FromCommandSetPage) => {
         if (!uri || !name) {
           void vscode.window.showInformationMessage(
-            'Use the Edit slots lens on a CommandSet',
+            vscode.l10n.t('Use the Edit slots lens on a CommandSet'),
           );
           return undefined;
         }

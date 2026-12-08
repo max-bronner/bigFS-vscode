@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { OUTPUT_FIELD, createReview } from '../../core/converterDialog';
 import { CONVERTER_FILE_TYPES } from '../../core/converterFileTypes';
 import type { ConverterValues } from '../../core/converterDialog';
+import { describeError } from '../../core/errors';
 import { decodeDds, decodeTga } from '../../formats/texture/textureTools';
 import type { RgbaImage } from '../../formats/texture/textureTools';
 import {
@@ -15,6 +16,7 @@ import {
 import type { TextureTarget } from '../../formats/texture/textureTargets';
 import { decodePng } from '../../node/png';
 import { collectConverterFiles } from '../../platform/collectConverterFiles';
+import { noteDroppedCopies } from '../../platform/noteDroppedCopies';
 import { resolveOutputUris } from '../../platform/resolveOutputUris';
 import { openConverterDialog } from '../../platform/webview/openConverterDialog';
 import type { ConversionRun } from '../../platform/webview/openConverterDialog';
@@ -39,7 +41,7 @@ const readImage = async (uri: vscode.Uri, run: ConversionRun): Promise<RgbaImage
           : await run.decodeImage(bytes);
 
   if (!image || image.width > MAX_SIDE || image.height > MAX_SIDE) {
-    throw new Error(image ? `${image.width}×${image.height} is larger than ${MAX_SIDE} on a side` : 'No image in it');
+    throw new Error(image ? vscode.l10n.t('{0}×{1} is larger than {2} on a side', image.width, image.height, MAX_SIDE) : vscode.l10n.t('No image in it'));
   }
   return image;
 };
@@ -65,22 +67,22 @@ export const convertImages = async (
   await openConverterDialog(
     extensionUri,
     {
-      title: 'Convert to Game Texture',
-      heading: 'Convert images to game textures',
-      about: 'PNG, JPEG, BMP, GIF, WebP, TGA or DDS to the TGA or DDS the game reads.',
+      title: vscode.l10n.t('Convert to Game Texture'),
+      heading: vscode.l10n.t('Convert images to game textures'),
+      about: vscode.l10n.t('PNG, JPEG, BMP, GIF, WebP, TGA or DDS to the TGA or DDS the game reads.'),
       files: files.accepted.map((uri) => ({ name: getFileName(uri) })),
       skipped: files.skipped,
       fields: [
         {
           kind: 'select',
           id: 'target',
-          label: 'Format',
+          label: vscode.l10n.t('Format'),
           options: TEXTURE_TARGETS.map(({ target: value, label, description }) => ({
             value,
             label: `${label} (${description})`,
           })),
         },
-        { kind: 'checkbox', id: 'mipmaps', label: 'Mipmaps (the smaller levels a DDS carries)' },
+        { kind: 'checkbox', id: 'mipmaps', label: vscode.l10n.t('Mipmaps (the smaller levels a DDS carries)') },
         OUTPUT_FIELD,
       ],
       values: { target: 'DXT5', mipmaps: true, output: 'beside' },
@@ -91,11 +93,12 @@ export const convertImages = async (
         if (!isDdsTarget(readTarget(format))) {
           review.hidden.push('mipmaps');
         } else {
-          review.notes.push('A DDS should be a power of two on each side; the result says which are not.');
+          review.notes.push(vscode.l10n.t('A DDS should be a power of two on each side; the result says which are not.'));
         }
         if (output === 'beside' && fallback) {
-          review.notes.push(`${fallback} of the images are in an archive or the base game, so their textures go to a folder you choose.`);
+          review.notes.push(vscode.l10n.t('{0} of the images are in an archive or the base game, so their textures go to a folder you choose.', fallback));
         }
+        noteDroppedCopies(review, files.accepted, output);
         return review;
       },
       convert: async ({ target: format, mipmaps, output }, run) => {
@@ -109,7 +112,7 @@ export const convertImages = async (
         );
 
         if (!outputs) {
-          return 'Nothing written';
+          return vscode.l10n.t('Nothing written');
         }
 
         let written = 0;
@@ -118,7 +121,7 @@ export const convertImages = async (
           if (run.isCancelled()) {
             break;
           }
-          run.progress(`Converting ${getFileName(source)}`, at / files.accepted.length);
+          run.progress(vscode.l10n.t('Converting {0}', getFileName(source)), at / files.accepted.length);
           try {
             const image = await readImage(source, run);
 
@@ -127,14 +130,14 @@ export const convertImages = async (
             run.log(
               `${getFileName(source)} → ${getFileName(outputs[at])} (${image.width}×${image.height})` +
                 (isDdsTarget(textureTarget) && !hasPowerOfTwoSides(image)
-                  ? ': not a power of two on each side, which the game may not load'
+                  ? vscode.l10n.t(': not a power of two on each side, which the game may not load')
                   : ''),
             );
           } catch (error) {
-            run.log(`${getFileName(source)}: ${error instanceof Error ? error.message : String(error)}`, true);
+            run.log(`${getFileName(source)}: ${describeError(error)}`, true);
           }
         }
-        return `${written} of ${files.accepted.length} converted`;
+        return vscode.l10n.t('{0} of {1} converted', written, files.accepted.length);
       },
     },
     values,

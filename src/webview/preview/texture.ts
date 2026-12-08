@@ -4,6 +4,7 @@ import type { SettingsSection } from '../shared/createPreviewSettings';
 import { MAX_ZOOM } from './previewPageSettings';
 import type { TextureSettings } from './previewPageSettings';
 import type { TextureMessage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const MARGIN = 24;
 
@@ -14,7 +15,7 @@ export const createTexturePage = (
   main: HTMLElement,
   regions: RegionEditor,
   settings: SettingsSection<TextureSettings>,
-  events: { onPopOut(): void },
+  events: { onPopOut(): void; onEditImage(): void },
 ) => {
   const toolbar = byId('toolbar');
   const status = byId('status');
@@ -73,7 +74,7 @@ export const createTexturePage = (
     byId('actual').setAttribute('aria-pressed', String(state.zoom === 1));
     status.textContent =
       `${state.format} · ${width}×${height}` +
-      (state.levels.length > 1 ? ` · ${state.levels.length} mips` : '') +
+      (state.levels.length > 1 ? l10n.t(' · {0} mips', state.levels.length) : '') +
       ` · ${Math.round(scale * 100)}%`;
   };
 
@@ -132,6 +133,7 @@ export const createTexturePage = (
     stage!.className = `stage ${backgroundSelect.value}`;
   };
   byId('popout').onclick = events.onPopOut;
+  byId('edit-image').onclick = events.onEditImage;
   new ResizeObserver(() => canvas && layout()).observe(main);
   main.addEventListener('scroll', () => canvas && fitRegions());
 
@@ -150,7 +152,7 @@ export const createTexturePage = (
         const option = document.createElement('option');
 
         option.value = String(index);
-        option.textContent = `Mip ${index} (${level.width}×${level.height})`;
+        option.textContent = l10n.t('Mip {0} ({1}×{2})', index, level.width, level.height);
 
         return option;
       }),

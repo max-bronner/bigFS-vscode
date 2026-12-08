@@ -1,3 +1,5 @@
+import { joinBytes } from '../../core/joinBytes';
+import { l10n } from '../../core/l10n';
 export interface AptSnapshot {
   apt: Uint8Array;
   constBytes: Uint8Array;
@@ -21,15 +23,7 @@ export const packSnapshot = (snapshot: AptSnapshot): Uint8Array => {
     blob(bytes);
   }
 
-  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let at = 0;
-
-  for (const part of parts) {
-    out.set(part, at);
-    at += part.length;
-  }
-
-  return out;
+  return joinBytes(parts);
 };
 
 export const unpackSnapshot = (bytes: Uint8Array): AptSnapshot => {
@@ -46,7 +40,7 @@ export const unpackSnapshot = (bytes: Uint8Array): AptSnapshot => {
     const length = word();
 
     if (at + length > bytes.length) {
-      throw new Error('The backup is cut short');
+      throw new Error(l10n.t('The backup is cut short'));
     }
 
     at += length;

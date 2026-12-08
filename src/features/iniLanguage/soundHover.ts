@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { formatCount } from '../../core/messages';
 import { findAssetReferences } from '../../formats/ini/sageIniAssets';
 import { resolveAudio } from '../../game/audio/sageAudioResolve';
 import type { AudioLookup } from '../../game/audio/sageAudioResolve';
@@ -33,7 +34,7 @@ export const describeSound = async (
 
   if (reference) {
     text.appendMarkdown(
-      `${toCodeSpan(reference.name)} — sound\n\n${toCommandLink('▶ Play', 'bigfs.playSound', [reference.name, documentUri.toString()])} · ${toCommandLink('Open file', 'bigfs.openSound', [reference.name, documentUri.toString()])}`,
+      vscode.l10n.t('{0} — sound\n\n{1} · {2}', toCodeSpan(reference.name), toCommandLink(vscode.l10n.t('▶ Play'), 'bigfs.playSound', [reference.name, documentUri.toString()]), toCommandLink(vscode.l10n.t('Open file'), 'bigfs.openSound', [reference.name, documentUri.toString()])),
     );
     return text;
   }
@@ -47,15 +48,15 @@ export const describeSound = async (
   const shown = variants.slice(0, MAX_HOVER_LINKS);
 
   text.appendMarkdown(
-    `${toCodeSpan(token.text)} — ${variants.length} sound${variants.length === 1 ? '' : 's'}\n\n` +
+    vscode.l10n.t('{0} — {1}', toCodeSpan(token.text), formatCount(variants.length, vscode.l10n.t('sound'), vscode.l10n.t('sounds'))) + '\n\n' +
       shown
         .map(
           (variant) =>
-            `${variants.length > 1 ? `${escapeMarkdown(variant.label)}: ` : ''}${toCommandLink(`▶ ${variant.file}`, 'bigfs.playSound', [variant.file, documentUri.toString()])} (${toCommandLink('open', 'bigfs.openSound', [variant.file, documentUri.toString()])})`,
+            vscode.l10n.t('{0}{1} ({2})', variants.length > 1 ? `${escapeMarkdown(variant.label)}: ` : '', toCommandLink(`▶ ${variant.file}`, 'bigfs.playSound', [variant.file, documentUri.toString()]), toCommandLink('open', 'bigfs.openSound', [variant.file, documentUri.toString()])),
         )
         .join(variants.length > 1 ? '\n\n' : ' · ') +
       (variants.length > shown.length
-        ? `\n\n…and ${variants.length - shown.length} more; use the Play lens`
+        ? vscode.l10n.t('\n\n…and {0} more; use the Play lens', variants.length - shown.length)
         : ''),
   );
   return text;

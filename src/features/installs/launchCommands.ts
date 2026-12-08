@@ -12,8 +12,8 @@ const askExecutable = async (): Promise<string | undefined> => {
   const picked = await vscode.window.showOpenDialog({
     canSelectFiles: true,
     canSelectMany: false,
-    openLabel: 'Use This Game',
-    title: 'The game to launch, e.g. lotrbfme2ep1.exe or lotrbfme2.exe',
+    openLabel: vscode.l10n.t('Use This Game'),
+    title: vscode.l10n.t('The game to launch, e.g. lotrbfme2ep1.exe or lotrbfme2.exe'),
     filters:
       process.platform === 'win32'
         ? { Programs: ['exe'] }
@@ -50,7 +50,7 @@ const findModFolder = async (target: Target): Promise<string | undefined> => {
   }
 
   const picked = await vscode.window.showWorkspaceFolderPick({
-    placeHolder: 'The mod folder to launch',
+    placeHolder: vscode.l10n.t('The mod folder to launch'),
   });
 
   return picked?.uri.fsPath;
@@ -91,7 +91,7 @@ const launch = async (target: Target): Promise<void> => {
     });
   });
   void vscode.window.setStatusBarMessage(
-    `Started ${path.basename(executable)} with ${path.basename(modFolder)}`,
+    vscode.l10n.t('Started {0} with {1}', path.basename(executable), path.basename(modFolder)),
     5000,
   );
 };
@@ -104,8 +104,8 @@ export const registerLaunchCommands = (
     10,
   );
 
-  button.text = '$(play) Run mod';
-  button.tooltip = 'Launch the game with this workspace as its -mod folder';
+  button.text = vscode.l10n.t('$(play) Run mod');
+  button.tooltip = vscode.l10n.t('Launch the game with this workspace as its -mod folder');
   button.command = 'bigfs.launchGame';
 
   const showButton = () => {
@@ -125,7 +125,7 @@ export const registerLaunchCommands = (
         await launch(target);
       } catch (error) {
         void vscode.window.showErrorMessage(
-          `Could not start the game: ${describeError(error)}`,
+          vscode.l10n.t('Could not start the game: {0}', describeError(error)),
         );
       }
     }),

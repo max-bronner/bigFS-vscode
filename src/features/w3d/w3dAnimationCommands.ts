@@ -51,7 +51,7 @@ const askNumber = async (prompt: string, value: number) => {
     validateInput: (text) =>
       Number.isFinite(Number(text)) && Number(text) >= 0
         ? undefined
-        : 'A number',
+        : vscode.l10n.t('A number'),
   });
 
   return answer === undefined ? undefined : Number(answer);
@@ -63,29 +63,29 @@ const askEdit = async (
   const choice = await vscode.window.showQuickPick(
     [
       {
-        label: 'Retime',
-        detail: `Stretch or squeeze its ${animation.frameCount} frames to another length`,
+        label: vscode.l10n.t('Retime'),
+        detail: vscode.l10n.t('Stretch or squeeze its {0} frames to another length', animation.frameCount),
         op: 'retime',
       },
-      { label: 'Reverse', detail: 'Play it backwards', op: 'reverse' },
+      { label: vscode.l10n.t('Reverse'), detail: vscode.l10n.t('Play it backwards'), op: 'reverse' },
       {
-        label: 'Ease',
-        detail: 'Play its frames along an easing curve: slow in, slow out, …',
+        label: vscode.l10n.t('Ease'),
+        detail: vscode.l10n.t('Play its frames along an easing curve: slow in, slow out, …'),
         op: 'ease',
       },
-      { label: 'Trim', detail: 'Keep a range of its frames', op: 'trim' },
+      { label: vscode.l10n.t('Trim'), detail: vscode.l10n.t('Keep a range of its frames'), op: 'trim' },
       {
-        label: 'Frame rate',
-        detail: `Play it at another rate than ${animation.frameRate} a second`,
+        label: vscode.l10n.t('Frame rate'),
+        detail: vscode.l10n.t('Play it at another rate than {0} a second', animation.frameRate),
         op: 'rate',
       },
     ] as const,
-    { title: `Edit ${animation.name}` },
+    { title: vscode.l10n.t('Edit {0}', animation.name) },
   );
 
   switch (choice?.op) {
     case 'retime': {
-      const frames = await askNumber('Frames', animation.frameCount);
+      const frames = await askNumber(vscode.l10n.t('Frames'), animation.frameCount);
 
       return frames === undefined
         ? undefined
@@ -95,17 +95,17 @@ const askEdit = async (
       return { op: 'reverse' };
     case 'ease': {
       const easing = await vscode.window.showQuickPick(Object.keys(EASINGS), {
-        title: 'Easing',
+        title: vscode.l10n.t('Easing'),
       });
 
       return easing ? { op: 'ease', easing } : undefined;
     }
     case 'trim': {
-      const from = await askNumber('First frame to keep', 0);
+      const from = await askNumber(vscode.l10n.t('First frame to keep'), 0);
       const to =
         from === undefined
           ? undefined
-          : await askNumber('Last frame to keep', animation.frameCount - 1);
+          : await askNumber(vscode.l10n.t('Last frame to keep'), animation.frameCount - 1);
 
       return from === undefined || to === undefined
         ? undefined
@@ -113,10 +113,10 @@ const askEdit = async (
     }
     case 'rate': {
       const answer = await vscode.window.showInputBox({
-        prompt: 'Frames a second',
+        prompt: vscode.l10n.t('Frames a second'),
         value: String(animation.frameRate),
         validateInput: (text) =>
-          text.trim() === '' ? 'A number' : describeFrameRateProblem(Number(text)),
+          text.trim() === '' ? vscode.l10n.t('A number') : describeFrameRateProblem(Number(text)),
       });
 
       return answer === undefined
@@ -137,7 +137,7 @@ export const registerW3dAnimationCommands = (
       const uri = resolveTargetUri(target);
 
       if (!uri || !/\.w3d$/i.test(uri.path)) {
-        void vscode.window.showInformationMessage('Pick a .w3d file');
+        void vscode.window.showInformationMessage(vscode.l10n.t('Pick a .w3d file'));
         return undefined;
       }
       try {
@@ -149,7 +149,7 @@ export const registerW3dAnimationCommands = (
             ? (
                 await vscode.window.showQuickPick(
                   animations.map((each) => ({ label: each.name, each })),
-                  { title: 'Which animation?' },
+                  { title: vscode.l10n.t('Which animation?') },
                 )
               )?.each
             : animations[0];
@@ -157,7 +157,7 @@ export const registerW3dAnimationCommands = (
         if (!animation) {
           if (!animations.length) {
             void vscode.window.showInformationMessage(
-              `${uri.path.slice(uri.path.lastIndexOf('/') + 1)} holds no animation`,
+              vscode.l10n.t('{0} holds no animation', uri.path.slice(uri.path.lastIndexOf('/') + 1)),
             );
           }
           return undefined;
@@ -172,12 +172,12 @@ export const registerW3dAnimationCommands = (
         const newName =
           name ??
           (await vscode.window.showInputBox({
-            prompt: `Name of the new animation; INI files name it ${animation.hierarchyName}.<name>`,
+            prompt: vscode.l10n.t('Name of the new animation; INI files name it {0}.<name>', animation.hierarchyName),
             value: `${animation.name}`.slice(0, MAX_NAME - 2) + '_E',
             validateInput: (value) =>
               /^[A-Za-z0-9_]+$/.test(value) && value.length <= MAX_NAME
                 ? undefined
-                : `Letters, digits and _, at most ${MAX_NAME}`,
+                : vscode.l10n.t('Letters, digits and _, at most {0}', MAX_NAME),
           }));
 
         if (!newName) {
@@ -207,7 +207,7 @@ export const registerW3dAnimationCommands = (
           writeW3dAnimation({ ...result, name: newName.toUpperCase() }),
         );
         void vscode.window.showInformationMessage(
-          `${newName.toUpperCase()} written: ${result.frameCount} frames at ${result.frameRate} a second. Name it ${animation.hierarchyName}.${newName.toUpperCase()} in an INI file.`,
+          vscode.l10n.t('{0} written: {1} frames at {2} a second. Name it {3}.{4} in an INI file.', newName.toUpperCase(), result.frameCount, result.frameRate, animation.hierarchyName, newName.toUpperCase()),
         );
         return file;
       } catch (error) {

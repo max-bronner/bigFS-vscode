@@ -1,6 +1,7 @@
 import { BATCH_LIMIT } from '../../formats/particles/particleSimulation';
 import { drawStats } from './graphics';
 import { $, state, world } from './page';
+import { l10n } from '../../core/l10n';
 
 const panel = $('stats');
 
@@ -55,8 +56,7 @@ const cell = (text: string, className = '') => {
   return element;
 };
 
-const pluralize = (count: number, noun: string) =>
-  `${count} ${noun}${count === 1 ? '' : 's'}`;
+const countSystems = (count: number) => (count === 1 ? l10n.t('1 system') : l10n.t('{0} systems', count));
 
 let lastShown = 0;
 
@@ -68,9 +68,9 @@ export const showStats = (now: number): void => {
 
   const average = totals.frames ? totals.sum / totals.frames : 0;
   const lines = [
-    `now ${world.liveParticles} particles in ${pluralize(world.systems.length, 'system')} · ${drawStats.drawn} drawn · fill ×${drawStats.fill.toFixed(1)}`,
-    `peak ${totals.peak} at frame ${totals.peakFrame} · ${pluralize(totals.peakSystems, 'system')} · fill ×${totals.peakFill.toFixed(1)}`,
-    `average ${average.toFixed(0)} over ${totals.frames} frames`,
+    l10n.t('now {0} particles in {1} · {2} drawn · fill ×{3}', world.liveParticles, countSystems(world.systems.length), drawStats.drawn, drawStats.fill.toFixed(1)),
+    l10n.t('peak {0} at frame {1} · {2} · fill ×{3}', totals.peak, totals.peakFrame, countSystems(totals.peakSystems), totals.peakFill.toFixed(1)),
+    l10n.t('average {0} over {1} frames', average.toFixed(0), totals.frames),
   ];
   const summary = document.createElement('div');
 
@@ -82,7 +82,7 @@ export const showStats = (now: number): void => {
   budgets.className = 'row';
   if (state.scene.budgets.length) {
     budgets.append(
-      'Peak against MaxParticleCount:',
+      l10n.t('Peak against MaxParticleCount:'),
       ...state.scene.budgets.map(({ lod, max }) => {
         const tag = document.createElement('span');
         const over = totals.peak > max;
@@ -90,14 +90,14 @@ export const showStats = (now: number): void => {
         tag.className = over ? 'over' : 'within';
         tag.textContent = `${lod} ${max} ${over ? '✗' : '✓'}`;
         tag.title = over
-          ? `At ${lod} the game keeps ${max} particles; this effect peaks at ${totals.peak}`
-          : `Within ${lod}'s ${max}`;
+          ? l10n.t('At {0} the game keeps {1} particles; this effect peaks at {2}', lod, max, totals.peak)
+          : l10n.t('Within {0}\'s {1}', lod, max);
         return tag;
       }),
     );
   } else {
     budgets.append(
-      'No StaticGameLOD with MaxParticleCount is indexed to compare against',
+      l10n.t('No StaticGameLOD with MaxParticleCount is indexed to compare against'),
     );
     budgets.classList.add('muted');
   }
@@ -114,7 +114,7 @@ export const showStats = (now: number): void => {
       cell(name),
       cell(String(live)),
       cell(
-        String(peak) + (peak > BATCH_LIMIT ? ` (${BATCH_LIMIT} drawn)` : ''),
+        String(peak) + (peak > BATCH_LIMIT ? l10n.t(' ({0} drawn)', BATCH_LIMIT) : ''),
         peak > BATCH_LIMIT ? 'over' : '',
       ),
     );
@@ -122,7 +122,7 @@ export const showStats = (now: number): void => {
   if (totals.perName.size) {
     const head = table.createTHead().insertRow();
 
-    head.append(cell('system'), cell('live'), cell('peak in one'));
+    head.append(cell('system'), cell('live'), cell(l10n.t('peak in one')));
   }
   panel.replaceChildren(summary, budgets, table);
 };

@@ -1,4 +1,5 @@
 import { element } from '../shared/element';
+import { l10n } from '../../core/l10n';
 
 const MIN_WIDTH = 180;
 const MAX_SHARE = 0.7;
@@ -19,7 +20,7 @@ export const createPanelSplitter = (
     panel.style.width = `${Math.min(Math.max(MIN_WIDTH, width), widest)}px`;
   };
 
-  bar.title = 'Drag to resize the list of what uses this texture';
+  bar.title = l10n.t('Drag to resize the list of what uses this texture');
   bar.onpointerdown = (down) => {
     bar.setPointerCapture(down.pointerId);
     bar.onpointermove = (move) => {

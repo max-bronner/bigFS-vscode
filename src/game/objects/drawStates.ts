@@ -1,4 +1,4 @@
-import { pickModelState } from './objectAppearance';
+import { pickModelState, pickWornModelState } from './objectAppearance';
 import { pickShadow } from './objectShadows';
 import type { ObjectShadow } from './objectShadows';
 import { findIdleState, readStateConditions } from './objectScene';
@@ -25,6 +25,15 @@ const toScriptGate = (tag: string): DrawGate => ({
   hiddenByConditions: [],
   isFloor: false,
 });
+
+export const wearsNoModel = (scene: ObjectScene, draw: string, held: readonly string[]): boolean => {
+  const worn = pickWornModelState(
+    scene.states.filter((state) => state.draw === draw),
+    new Set(held.map((each) => each.toUpperCase())),
+  );
+
+  return !!worn && !readStateModel(worn);
+};
 
 export const findBodyDraw = (scene: ObjectScene): string | undefined => {
   const cache = getStateCache(scene);

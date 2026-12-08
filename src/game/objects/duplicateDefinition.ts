@@ -1,4 +1,5 @@
 import { stripComment, tokenize } from '../../formats/ini/sageIniParser';
+import { l10n } from '../../core/l10n';
 
 export interface LabelRename {
   from: string;
@@ -25,7 +26,7 @@ export const duplicateDefinition = (
   const [keyword, name] = tokenize(stripComment(block[0] ?? ''));
 
   if (!keyword || !name) {
-    throw new Error('The block has no name to replace');
+    throw new Error(l10n.t('The block has no name to replace'));
   }
 
   const header =

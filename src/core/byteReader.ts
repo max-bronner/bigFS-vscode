@@ -1,9 +1,10 @@
+import { l10n } from './l10n';
 export class ByteReaderOverrunError extends Error {
   constructor(
     readonly offset: number,
     readonly requested: number,
     readonly length: number,
-    message = `Read of ${requested} bytes at offset ${offset} overruns the ${length} bytes available`,
+    message = l10n.t('Read of {0} bytes at offset {1} overruns the {2} bytes available', requested, offset, length),
   ) {
     super(message);
     this.name = 'ByteReaderOverrunError';
@@ -31,6 +32,8 @@ export interface ByteReaderOptions {
   describeOverrun?: (offset: number, requested: number, length: number) => string;
 }
 
+const LATIN1_CHUNK = 8192;
+
 export const createByteReader = (
   bytes: Uint8Array,
   littleEndian = true,
@@ -54,8 +57,11 @@ export const createByteReader = (
 
   const latin1 = (start: number, length: number): string => {
     let text = '';
-    for (let index = start; index < start + length; index++) {
-      text += String.fromCharCode(bytes[index]);
+    for (let index = start; index < start + length; index += LATIN1_CHUNK) {
+      text += String.fromCharCode.apply(
+        null,
+        bytes.subarray(index, Math.min(index + LATIN1_CHUNK, start + length)) as unknown as number[],
+      );
     }
     return text;
   };

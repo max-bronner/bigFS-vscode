@@ -1,8 +1,11 @@
-import { Uri, DataTransfer, DataTransferItem, FileType, window } from 'vscode';
+import { Uri, DataTransfer, DataTransferItem, FileType, window, l10n } from 'vscode';
 import type { TreeDragAndDropController } from 'vscode';
 import { importFromDisk, transferNodes } from './fileActions';
 import { copyArchivesInto } from './archiveFileActions';
 import { formatCount } from '../../core/messages';
+import { describeError } from '../../core/errors';
+import { WriteRefusedError } from '../../node/writeRefusedError';
+import { showErrorWithActions } from '../../platform/errorActions';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import type { VirtualNode } from '../../services/archives/virtualNode';
 import {
@@ -38,7 +41,7 @@ export class BigDragAndDropController implements TreeDragAndDropController<Explo
   ): Promise<void> {
     if (target && isGameRow(target)) {
       window.showWarningMessage(
-        'The game view only shows what the game loads. Drop into an archive of the workspace instead.',
+        l10n.t('The game view only shows what the game loads, so nothing is dragged in or out of it. To take files from it, use Copy on them here and Paste into an archive in the archive view.'),
       );
 
       return;
@@ -60,7 +63,12 @@ export class BigDragAndDropController implements TreeDragAndDropController<Explo
         await this.dropIntoArchive(directory, dataTransfer);
       }
     } catch (error) {
-      window.showErrorMessage(`Drop failed: ${error}`);
+      void showErrorWithActions(
+        error instanceof WriteRefusedError
+          ? error.message
+          : l10n.t('Drop failed: {0}', describeError(error)),
+        error,
+      );
     }
   }
 
@@ -75,7 +83,7 @@ export class BigDragAndDropController implements TreeDragAndDropController<Explo
     );
 
     if (copied) {
-      window.showInformationMessage(`Copied ${formatCount(copied, 'archive')}.`);
+      window.showInformationMessage(l10n.t('Copied {0}.', formatCount(copied, l10n.t('archive'), l10n.t('archives'))));
     }
   }
 
@@ -95,7 +103,7 @@ export class BigDragAndDropController implements TreeDragAndDropController<Explo
 
       if (transferred) {
         window.showInformationMessage(
-          `${moved ? 'Moved' : 'Copied'} ${formatCount(transferred, 'file')} to ${directory.name}.`,
+          l10n.t('{0} {1} to {2}.', moved ? l10n.t('Moved') : l10n.t('Copied'), formatCount(transferred, l10n.t('file'), l10n.t('files')), directory.name),
         );
       }
 
@@ -116,7 +124,7 @@ export class BigDragAndDropController implements TreeDragAndDropController<Explo
 
     if (imported) {
       window.showInformationMessage(
-        `Added ${formatCount(imported, 'file')} to ${directory.name}.`,
+        l10n.t('Added {0} to {1}.', formatCount(imported, l10n.t('file'), l10n.t('files')), directory.name),
       );
     }
   }

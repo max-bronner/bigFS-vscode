@@ -1,3 +1,5 @@
+import { l10n } from './l10n';
+
 export type Variables = Record<string, number>;
 
 const FUNCTIONS: Record<string, (...args: number[]) => number> = {
@@ -42,8 +44,8 @@ export const compileExpression = (source: string): CompiledExpression => {
     if (token === undefined || (expected !== undefined && token !== expected)) {
       throw new ExpressionError(
         token === undefined
-          ? `Expected ${expected ?? 'more'} at the end`
-          : `Expected ${expected} but found "${token}"`,
+          ? l10n.t('Expected {0} at the end', expected ?? 'more')
+          : l10n.t('Expected {0} but found "{1}"', expected, token),
       );
     }
     at++;
@@ -125,7 +127,7 @@ export const compileExpression = (source: string): CompiledExpression => {
         const fn = FUNCTIONS[name];
 
         if (!fn) {
-          throw new ExpressionError(`Unknown function "${token}"`);
+          throw new ExpressionError(l10n.t('Unknown function "{0}"', token));
         }
         take('(');
 
@@ -148,28 +150,28 @@ export const compileExpression = (source: string): CompiledExpression => {
       }
       return (v) => {
         if (!(token in v)) {
-          throw new ExpressionError(`Unknown name "${token}"`);
+          throw new ExpressionError(l10n.t('Unknown name "{0}"', token));
         }
         return v[token];
       };
     }
-    throw new ExpressionError(`Unexpected "${token}"`);
+    throw new ExpressionError(l10n.t('Unexpected "{0}"', token));
   };
 
   if (!tokens.length) {
-    throw new ExpressionError('The expression is empty');
+    throw new ExpressionError(l10n.t('The expression is empty'));
   }
 
   const node = sum();
 
   if (at < tokens.length) {
-    throw new ExpressionError(`Unexpected "${tokens[at]}"`);
+    throw new ExpressionError(l10n.t('Unexpected "{0}"', tokens[at]));
   }
   return (variables) => {
     const value = node(variables);
 
     if (!Number.isFinite(value)) {
-      throw new ExpressionError('The expression does not give a finite number');
+      throw new ExpressionError(l10n.t('The expression does not give a finite number'));
     }
     return value;
   };

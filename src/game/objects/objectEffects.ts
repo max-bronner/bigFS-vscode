@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 export interface ObjectEffect {
   field: string;
   name: string;
@@ -47,7 +49,7 @@ export const getEffectConditions = (
   return /slowdeath|fxlistdie/.test(type) ? ['DYING'] : undefined;
 };
 
-export const describeCondition = (condition: string): string => {
+export const describeConditionPhrase = (condition: string): string => {
   const text = condition.toLowerCase().replace(/^reallydamaged$/, 'really damaged');
 
   return text
@@ -58,13 +60,13 @@ export const describeCondition = (condition: string): string => {
 
 export const describeOccasion = ({ when, module }: ObjectEffect): string => {
   if (when?.length) {
-    return `When ${when.map(describeCondition).join(' or ')}`;
+    return l10n.t('When {0}', when.map(describeConditionPhrase).join(' or '));
   }
 
-  const words = (module ?? 'The object itself')
+  const words = (module ?? l10n.t('The object itself'))
     .replace(/([a-z\d])([A-Z])/g, '$1 $2')
     .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
     .replace(/ (Update|Behavior|Module)$/, '');
 
-  return `Event: ${words}`;
+  return l10n.t('Event: {0}', words);
 };

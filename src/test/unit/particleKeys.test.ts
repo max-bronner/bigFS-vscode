@@ -30,6 +30,20 @@ const rewrite = (text: string, kind: KeyKind, keys: KeyValue[]) => {
 };
 
 suite('Particle keys', () => {
+  test('a changed key rewrites only its own value, leaving the other lines, precision and comments as written', () => {
+    const written = BLOCK.replace('Alpha1 = 0.00 0.00 0', 'Alpha1 = 0.125 0.125 0 ; soft start').replace(
+      'Alpha2 = 1.00 1.00 5',
+      'Alpha2 = 0.875 1.00 5 ; peak',
+    );
+    const { text } = rewrite(written, 'Alpha', [
+      { min: 0.125, max: 0.125, frame: 0 },
+      { min: 0.875, max: 1, frame: 6 },
+      { min: 0, max: 0, frame: 10 },
+    ]);
+
+    assert.strictEqual(text, written.replace('0.875 1.00 5 ; peak', '0.875 1.00 6 ; peak'));
+  });
+
   test('removing a middle key renumbers the rest in place', () => {
     const { text, def } = rewrite(BLOCK, 'Alpha', [
       { min: 0, max: 0, frame: 0 },

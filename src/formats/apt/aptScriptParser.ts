@@ -6,6 +6,7 @@ import {
   PRECEDENCE,
   Stmt,
 } from './aptScriptSyntax';
+import { l10n } from '../../core/l10n';
 
 export class ScriptError extends Error {
   public constructor(
@@ -82,7 +83,7 @@ const tokenize = (source: string): Token[] => {
       const end = source.indexOf('*/', index + 2);
 
       if (end < 0) {
-        throw new ScriptError('Unclosed comment', line, column);
+        throw new ScriptError(l10n.t('Unclosed comment'), line, column);
       }
 
       for (const skipped of source.slice(index, end)) {
@@ -100,19 +101,32 @@ const tokenize = (source: string): Token[] => {
 
       while (end < source.length && source[end] !== char) {
         if (source[end] === '\n') {
-          throw new ScriptError('Unclosed string', line, column);
+          throw new ScriptError(l10n.t('Unclosed string'), line, column);
         }
         end += source[end] === '\\' ? 2 : 1;
       }
 
       if (end >= source.length) {
-        throw new ScriptError('Unclosed string', line, column);
+        throw new ScriptError(l10n.t('Unclosed string'), line, column);
+      }
+
+      const body = source.slice(index + 1, end);
+      const unknown = body
+        .match(/\\(?:x[0-9a-fA-F]{2}|[^])/g)
+        ?.find((escape) => !/^\\(?:x..|[\\"`nt])$/.test(escape));
+
+      if (unknown) {
+        throw new ScriptError(
+          `Unknown escape ${unknown}; a string takes \\\\, \\", \\\`, \\n, \\t and \\xHH`,
+          line,
+          column,
+        );
       }
 
       tokens.push({
         kind: char === '"' ? 'string' : 'quoted',
         text: source.slice(index, end + 1),
-        value: unescape(source.slice(index + 1, end)),
+        value: unescape(body),
         line,
         column,
       });
@@ -150,7 +164,7 @@ const tokenize = (source: string): Token[] => {
 
     if (!punct) {
       throw new ScriptError(
-        `Unexpected character ${JSON.stringify(char)}`,
+        l10n.t('Unexpected character {0}', JSON.stringify(char)),
         line,
         column,
       );
@@ -162,7 +176,7 @@ const tokenize = (source: string): Token[] => {
 
   tokens.push({
     kind: 'end',
-    text: 'end of script',
+    text: l10n.t('end of script'),
     line,
     column: index - lineStart + 1,
   });
@@ -188,7 +202,7 @@ export const parseScript = (source: string): Stmt[] => {
   const fail = (message: string, token = peek()): never => {
     throw new ScriptError(message, token.line, token.column);
   };
-  const next = () => tokens[position++] ?? fail('Unexpected end');
+  const next = () => tokens[position++] ?? fail(l10n.t('Unexpected end'));
   const is = (text: string, offset = 0) => {
     const token = peek(offset);
 
@@ -199,7 +213,7 @@ export const parseScript = (source: string): Stmt[] => {
   const accept = (text: string) => (is(text) ? (position++, true) : false);
   const expect = (text: string) => {
     if (!accept(text)) {
-      fail(`Expected ${text} but found ${peek().text}`);
+      fail(l10n.t('Expected {0} but found {1}', text, peek().text));
     }
   };
 
@@ -214,7 +228,7 @@ export const parseScript = (source: string): Stmt[] => {
       return token.value as string;
     }
 
-    return fail(`Expected a name but found ${token.text}`, token);
+    return fail(l10n.t('Expected a name but found {0}', token.text), token);
   };
 
   const isRegisterName = (text: string) => /^\$r\d+$/.test(text);
@@ -229,7 +243,7 @@ export const parseScript = (source: string): Stmt[] => {
         const second = next();
 
         if (second.kind !== 'string') {
-          fail('Expected a second string', second);
+          fail(l10n.t('Expected a second string'), second);
         }
 
         return {
@@ -268,7 +282,7 @@ export const parseScript = (source: string): Stmt[] => {
     const token = next();
 
     if (token.kind !== 'number') {
-      fail(`Expected a number but found ${token.text}`, token);
+      fail(l10n.t('Expected a number but found {0}', token.text), token);
     }
 
     return negative ? -(token.value as number) : (token.value as number);
@@ -278,7 +292,7 @@ export const parseScript = (source: string): Stmt[] => {
     const value = signed();
 
     if (!Number.isInteger(value)) {
-      fail('Expected a whole number');
+      fail(l10n.t('Expected a whole number'));
     }
 
     return value;
@@ -359,7 +373,7 @@ export const parseScript = (source: string): Stmt[] => {
       };
     }
 
-    return fail('Only a name or a member can be called');
+    return fail(l10n.t('Only a name or a member can be called'));
   };
 
   const primary = (): Expr => {
@@ -377,7 +391,7 @@ export const parseScript = (source: string): Stmt[] => {
       case 'quoted':
         return { k: 'var', name: token.value as string };
       case 'end':
-        return fail('Unexpected end of script', token);
+        return fail(l10n.t('Unexpected end of script'), token);
       case 'name':
         break;
       case 'punct':
@@ -445,7 +459,7 @@ export const parseScript = (source: string): Stmt[] => {
           return { k: 'intr', op, operand: intrinsicOperand, args: args() };
         }
 
-        return fail(`Unexpected ${token.text}`, token);
+        return fail(l10n.t('Unexpected {0}', token.text), token);
     }
 
     const text = token.text;
@@ -602,6 +616,12 @@ export const parseScript = (source: string): Stmt[] => {
 
     if (token.kind === 'name') {
       switch (token.text) {
+        case 'break':
+        case 'continue':
+          return fail(
+            l10n.t('{0} is not part of this language; leave a loop with goto and a label', token.text),
+            token,
+          );
         case 'constants': {
           next();
 
@@ -664,7 +684,7 @@ export const parseScript = (source: string): Stmt[] => {
           }
 
           if (token.text === 'unless') {
-            fail('unless takes goto');
+            fail(l10n.t('unless takes goto'));
           }
 
           expect('{');
@@ -755,7 +775,7 @@ export const parseScript = (source: string): Stmt[] => {
       const call = expression();
 
       if (call.k !== 'call' && call.k !== 'mcall') {
-        fail(':= takes a call', token);
+        fail(l10n.t(':= takes a call'), token);
       }
 
       end();
@@ -767,7 +787,7 @@ export const parseScript = (source: string): Stmt[] => {
             ? { k: 'str', v: target.name }
             : target.k === 'eval'
               ? target.name
-              : fail(':= assigns to a name', token),
+              : fail(l10n.t(':= assigns to a name'), token),
         call,
       };
     }
@@ -805,7 +825,7 @@ export const parseScript = (source: string): Stmt[] => {
           isVoid: false,
         };
       default:
-        return fail('Cannot assign to this', token);
+        return fail(l10n.t('Cannot assign to this'), token);
     }
   };
 

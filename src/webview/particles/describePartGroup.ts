@@ -1,4 +1,5 @@
 import type { PartGroup } from '../../game/objects/groupComposedParts';
+import { l10n } from '../../core/l10n';
 
 export interface PartGroupLabel {
   title: string;
@@ -27,10 +28,10 @@ export const describePartGroup = (group: PartGroup, previewed: string): PartGrou
   const isOwn = owner.toLowerCase() === previewed.toLowerCase();
   const isModule = !first.object && !!first.draw;
   const module = isModule ? moduleType : [moduleType, moduleTag].filter(Boolean).join(' ');
-  const where = field === 'Draw' ? module : `${field} of ${module}`;
+  const where = field === 'Draw' ? module : l10n.t('{0} of {1}', field, module);
 
   return {
     title: isModule ? describeModuleTag(first.draw!) : group.name,
-    detail: isOwn ? where : `${where} in ${owner}`,
+    detail: isOwn ? where : l10n.t('{0} in {1}', where, owner),
   };
 };

@@ -6,6 +6,7 @@ import { state } from '../state';
 import { blockCard } from './blockCard';
 import { action, createField } from './controls';
 import { scriptField } from './scriptField';
+import { l10n } from '../../../core/l10n';
 
 const vscode = getVsCodeApi<FromPage>();
 
@@ -25,14 +26,14 @@ const host = (block: number): Element | null =>
 
 export const scriptBlock = (site: ScriptSite): HTMLElement => {
   const open = action(
-    '↗ Open in tab',
+    l10n.t('↗ Open in tab'),
     () =>
       vscode.postMessage({
         kind: 'openScript',
         block: site.block,
         label: site.tab,
       }),
-    'Open this script in its own editor tab',
+    l10n.t('Open this script in its own editor tab'),
   );
   const remove = site.remove;
 
@@ -54,7 +55,7 @@ export const scriptBlock = (site: ScriptSite): HTMLElement => {
       placeholder.dataset.scriptBlock = String(site.block);
       placeholder.textContent = '…';
       return [
-        ...(site.when ? [createField(site.whenLabel ?? 'When', site.when())] : []),
+        ...(site.when ? [createField(site.whenLabel ?? l10n.t('When'), site.when())] : []),
         placeholder,
       ];
     },

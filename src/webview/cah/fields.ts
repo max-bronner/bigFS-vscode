@@ -1,5 +1,6 @@
 import { element } from '../shared/element';
 import type { ChoiceView, FromCahPage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 export const create = <Tag extends keyof HTMLElementTagNameMap>(
   tag: Tag,
@@ -42,7 +43,7 @@ export const createChoiceSelect = (
     select.append(
       create('option', {
         value: String(value),
-        textContent: `${value} (not in the INI)`,
+        textContent: l10n.t('{0} (not in the INI)', value),
       }),
     );
   }

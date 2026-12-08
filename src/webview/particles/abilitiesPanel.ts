@@ -3,12 +3,14 @@ import { createSoundButton } from '../shared/createSoundButton';
 import { element } from '../shared/element';
 import { isAbilityPlaying, playAbility, stopAbility } from './abilityPlayback';
 import { $, post } from './page';
+import { formatCount } from '../../core/messages';
+import { l10n } from '../../core/l10n';
 
 const FILTERED_FROM = 8;
 const PLACE_WORDS: Record<AbilityPlace, string> = {
   self: '',
-  target: 'where it aims',
-  flight: 'in flight',
+  target: l10n.t('where it aims'),
+  flight: l10n.t('in flight'),
 };
 
 let groups: AbilityGroup[] = [];
@@ -21,10 +23,10 @@ const getKey = (group: AbilityGroup, ability: ObjectAbility) =>
 const describeEffect = ({ source, place, bone, delay, repeat }: AbilityEffect) =>
   [
     source,
-    bone && `on ${bone}`,
+    bone && l10n.t('on {0}', bone),
     PLACE_WORDS[place],
-    delay && `after ${delay} s`,
-    repeat && `${repeat.count} more time${repeat.count === 1 ? '' : 's'} every ${repeat.every} s`,
+    delay && l10n.t('after {0} s', delay),
+    repeat && l10n.t('{0} every {1} s', formatCount(repeat.count, l10n.t('more time'), l10n.t('more times')), repeat.every),
   ]
     .filter(Boolean)
     .join(', ');
@@ -42,9 +44,9 @@ const createRow = (group: AbilityGroup, ability: ObjectAbility) => {
   play.setAttribute('aria-pressed', String(isPlaying));
   play.title = canPlay
     ? isPlaying
-      ? 'Stop it and go back to what was shown'
-      : 'Play it once on the model, its animation and its effects'
-    : 'It plays nothing the preview can show';
+      ? l10n.t('Stop it and go back to what was shown')
+      : l10n.t('Play it once on the model, its animation and its effects')
+    : l10n.t('It plays nothing the preview can show');
   play.onclick = () => {
     if (isAbilityPlaying(key)) {
       stopAbility();
@@ -65,8 +67,8 @@ const createRow = (group: AbilityGroup, ability: ObjectAbility) => {
     details.ontoggle = () => (details.open ? opened.add(key) : opened.delete(key));
 
     const counts = [
-      ability.effects.length && `${ability.effects.length} effect${ability.effects.length === 1 ? '' : 's'}`,
-      ability.creates.length && `creates ${ability.creates.join(', ')}`,
+      ability.effects.length && `${formatCount(ability.effects.length, l10n.t('effect'), l10n.t('effects'))}`,
+      ability.creates.length && l10n.t('creates {0}', ability.creates.join(', ')),
     ].filter(Boolean);
 
     details.append(
@@ -119,7 +121,7 @@ const renderAbilities = () => {
       fold.append(summary, ...abilities.map((ability) => createRow(group, ability)));
       return fold;
     }),
-    ...(shown.length ? [] : [element('div', 'Nothing matches', 'muted')]),
+    ...(shown.length ? [] : [element('div', l10n.t('Nothing matches'), 'muted')]),
   );
 };
 

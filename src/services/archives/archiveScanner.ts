@@ -1,10 +1,14 @@
-import { workspace, window, EventEmitter, FileType, Uri } from 'vscode';
-import type { Disposable, Event, LogOutputChannel } from 'vscode';
+import { workspace, window, Disposable, EventEmitter, FileType, Uri, l10n } from 'vscode';
+import type { Event, LogOutputChannel } from 'vscode';
 import { ARCHIVE_GLOB } from '../../constants';
 import { NotAnArchiveError } from '../../formats/big/bigFormat';
 import { delay } from '../../core/delay';
 import { Archive } from './archive';
 import { createSources, findSourceFor, getPathInSource } from './archiveSource';
+import { recordInstallFolders } from './recordInstallFolders';
+import { isGameArchiveBelow } from '../../game/install/gameArchives';
+import type { GameId, InstallKind } from '../../game/install/installLayers';
+import { findMachineInstalls } from '../../node/installDiscovery';
 import { findArchives } from '../../node/installScan';
 import { onDidChangeSetting, settings } from '../../platform/settings';
 import type { ArchiveDiscovery, ArchiveRegistry } from './archiveRegistry';
@@ -62,12 +66,15 @@ export const createArchiveScanner = (
         return;
       }
 
-      const archive = Archive.create(
-        archivePath,
-        source.id,
-        getPathInSource(source, uri),
-      );
+      const pathInSource = getPathInSource(source, uri);
+      const archive = Archive.create(archivePath, source.id, pathInSource);
 
+      await recordInstallFolders(
+        source,
+        pathInSource,
+        registry.installFolders,
+        new Map(),
+      );
       registry.archives.set(archive.rootKey, archive);
 
       registry.fireChanged(archive, 'added');
@@ -93,14 +100,34 @@ export const createArchiveScanner = (
     registry.fireChanged(archive, 'removed');
   };
 
+  const takeOnArchivesBelow = async (folder: Uri): Promise<void> => {
+    if (await isFile(folder)) {
+      return;
+    }
+
+    const archivePaths = await findArchives(folder.fsPath);
+
+    await Promise.all(
+      archivePaths
+        .filter((archivePath) => !registry.getArchiveByPath(archivePath))
+        .map((archivePath) => reloadReportedArchive(Uri.file(archivePath))),
+    );
+  };
+
   const watchArchives = (): Disposable => {
     const watcher = workspace.createFileSystemWatcher(ARCHIVE_GLOB);
+    const folders = workspace.createFileSystemWatcher('**/*', false, true, true);
 
     watcher.onDidChange((uri) => reloadReportedArchive(uri));
     watcher.onDidCreate((uri) => reloadReportedArchive(uri));
     watcher.onDidDelete((uri) => forgetArchive(uri));
+    folders.onDidCreate((uri) =>
+      takeOnArchivesBelow(uri).catch((error: unknown) =>
+        log.error(`Failed to look for archives in ${uri.fsPath}`, error),
+      ),
+    );
 
-    return watcher;
+    return Disposable.from(watcher, folders);
   };
 
   const runScan = async (): Promise<void> => {
@@ -111,18 +138,26 @@ export const createArchiveScanner = (
       return;
     }
 
+    registry.arrivingSources = sources;
+
     if (!sources.length) {
       registry.sources = sources;
+      registry.arrivingSources = [];
       registry.archives = new Map<string, Archive>();
+      registry.installFolders = new Map<string, GameId>();
 
       return;
     }
 
+    if (!registry.sources.length) {
+      registry.sources = sources;
+    }
+
     const loaded = registry.archives;
     const found = new Map<string, Archive>();
+    const installFolders = new Map<string, GameId>();
+    const checkedFolders = new Map<string, Promise<InstallKind>>();
     const reloaded: Archive[] = [];
-
-    registry.sources = sources;
 
     const archiveUris = [
       ...(await workspace.findFiles(ARCHIVE_GLOB)),
@@ -149,12 +184,19 @@ export const createArchiveScanner = (
 
         const pathInSource = getPathInSource(source, uri);
         const rootPath = `/${source.id}/${pathInSource}`;
+
+        await recordInstallFolders(
+          source,
+          pathInSource,
+          installFolders,
+          checkedFolders,
+        );
         const known = loaded.get(rootPath.toLowerCase());
 
         const archive =
           known ?? Archive.create(uri.fsPath, source.id, pathInSource);
 
-        if (known && (await known.reload())) {
+        if (known && (await known.reloadIfChanged())) {
           reloaded.push(known);
         }
 
@@ -166,7 +208,10 @@ export const createArchiveScanner = (
       return;
     }
 
+    registry.sources = sources;
+    registry.arrivingSources = [];
     registry.archives = found;
+    registry.installFolders = installFolders;
     reloaded.forEach((archive) => registry.fireChanged(archive, 'changed'));
 
     const failed = results.filter((result) => result.status === 'rejected');
@@ -187,7 +232,7 @@ export const createArchiveScanner = (
 
     if (unreadable.length) {
       window.showWarningMessage(
-        `${unreadable.length} of ${archiveUris.length} BIG archives could not be read.`,
+        l10n.t('{0} of {1} BIG archives could not be read.', unreadable.length, archiveUris.length),
       );
     }
 
@@ -261,6 +306,23 @@ export const createArchiveScanner = (
   };
 
   scanInBackground();
+
+  findMachineInstalls()
+    .then((installs) => {
+      if (registry.isDisposed) {
+        return;
+      }
+
+      registry.installPaths = installs.map(({ folder }) => folder);
+      for (const archive of registry.archives.values()) {
+        if (isGameArchiveBelow(archive.archivePath, registry.installPaths)) {
+          registry.fireChanged(archive, 'changed', true);
+        }
+      }
+    })
+    .catch((error: unknown) =>
+      log.error('Failed to look for game installs', error),
+    );
 
   const archiveWatcher = watchArchives();
 

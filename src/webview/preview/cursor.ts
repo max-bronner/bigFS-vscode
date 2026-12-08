@@ -6,11 +6,12 @@ import type { CursorFrame } from '../../formats/cursor/cursorFrame';
 import { drawCursorFrame, pickCursorScale } from '../shared/drawCursorFrame';
 import { element } from '../shared/element';
 import type { CursorMessage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 export type SaveFrame = (index: number) => void;
 
 const createSaveButton = (title: string, save: () => void) => {
-  const button = element('button', 'Save as PNG');
+  const button = element('button', l10n.t('Save as PNG'));
 
   button.title = title;
   button.onclick = save;
@@ -18,7 +19,7 @@ const createSaveButton = (title: string, save: () => void) => {
 };
 
 const describeFrame = ({ width, height, hotspotX, hotspotY }: CursorFrame) =>
-  `${width} × ${height} · hotspot ${hotspotX}, ${hotspotY}`;
+  l10n.t('{0} × {1} · hotspot {2}, {3}', width, height, hotspotX, hotspotY);
 
 const createFrameCard = (frame: CursorFrame, caption: string, saveButton: HTMLButtonElement) => {
   const card = element('figure');
@@ -57,7 +58,7 @@ const createPlayer = (
     play,
     slider,
     label,
-    createSaveButton('Save the frame shown as PNG', () => saveFrame(steps[step].frame)),
+    createSaveButton(l10n.t('Save the frame shown as PNG'), () => saveFrame(steps[step].frame)),
   );
 
   const show = (index: number) => {
@@ -67,12 +68,12 @@ const createPlayer = (
 
     drawCursorFrame(canvas, frames[frame], scale);
     slider.value = String(step);
-    label.textContent = `step ${step + 1} / ${steps.length} · frame ${frame + 1} · ${jiffiesToMilliseconds(jiffies)} ms`;
+    label.textContent = l10n.t('step {0} / {1} · frame {2} · {3} ms', step + 1, steps.length, frame + 1, jiffiesToMilliseconds(jiffies));
   };
   const stop = () => {
     window.clearTimeout(timer);
     timer = undefined;
-    play.textContent = 'Play';
+    play.textContent = l10n.t('Play');
   };
   const schedule = () => {
     timer = window.setTimeout(
@@ -84,7 +85,7 @@ const createPlayer = (
     );
   };
   const start = () => {
-    play.textContent = 'Pause';
+    play.textContent = l10n.t('Pause');
     schedule();
   };
 
@@ -109,9 +110,9 @@ export const showCursor = (
   const facts = element(
     'p',
     steps
-      ? `${frames.length} frames · ${steps.length} steps · ${(loopJiffies / JIFFIES_PER_SECOND).toFixed(2)} s a loop · ${frames[0].width} × ${frames[0].height}`
+      ? l10n.t('{0} frames · {1} steps · {2} s a loop · {3} × {4}', frames.length, steps.length, (loopJiffies / JIFFIES_PER_SECOND).toFixed(2), frames[0].width, frames[0].height)
       : frames.length > 1
-        ? `${frames.length} images`
+        ? l10n.t('{0} images', frames.length)
         : '',
   );
 
@@ -122,10 +123,10 @@ export const showCursor = (
       createFrameCard(
         frame,
         steps
-          ? `frame ${index + 1} · hotspot ${frame.hotspotX}, ${frame.hotspotY}`
+          ? l10n.t('frame {0} · hotspot {1}, {2}', index + 1, frame.hotspotX, frame.hotspotY)
           : describeFrame(frame),
         createSaveButton(
-          frames.length > 1 ? `Save frame ${index + 1} as PNG` : 'Save this image as PNG',
+          frames.length > 1 ? l10n.t('Save frame {0} as PNG', index + 1) : l10n.t('Save this image as PNG'),
           () => saveFrame(index),
         ),
       ),

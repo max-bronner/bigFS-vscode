@@ -10,6 +10,7 @@ import { alignLists, checkAppended, getAlignmentKey } from './alignLists';
 import { isSameFloat, areSameFloats } from './sameFloats';
 import type { SaveSession } from './saveSession';
 import { TextSaveError } from './textSaveError';
+import { l10n } from '../../../../core/l10n';
 
 export const saveCharacters = (
   session: SaveSession,
@@ -19,7 +20,7 @@ export const saveCharacters = (
 
   if (after.characters.length < current.characters.length) {
     throw new TextSaveError(
-      `Characters cannot be taken out of the list, ids would change; write character ${after.characters.length} placeholder to empty a slot`,
+      l10n.t('Characters cannot be taken out of the list, ids would change; write character {0} placeholder to empty a slot', after.characters.length),
       after.characters.at(-1)?.endLine ?? 0,
     );
   }
@@ -36,7 +37,7 @@ export const saveCharacters = (
         next.type !== 'button'
       ) {
         throw new TextSaveError(
-          `A new character is an edittext, sprite, shape, image or button; a ${next.type} cannot be added`,
+          l10n.t('A new character is an edittext, sprite, shape, image or button; a {0} cannot be added', next.type),
           next.line,
         );
       }
@@ -48,7 +49,7 @@ export const saveCharacters = (
 
       if (character !== next.id) {
         throw new TextSaveError(
-          `The new character took id ${character}, not ${next.id}`,
+          l10n.t('The new character took id {0}, not {1}', character, next.id),
           next.line,
         );
       }
@@ -61,7 +62,7 @@ export const saveCharacters = (
     }
     if (was.type !== next.type) {
       throw new TextSaveError(
-        `Character ${next.id} is a ${was.type}; a character's type cannot change`,
+        l10n.t('Character {0} is a {1}; a character\'s type cannot change', next.id, was.type),
         next.line,
       );
     }
@@ -125,7 +126,7 @@ const saveCharacter = (
         }
       } else if (Boolean(next.screen) !== Boolean(was.screen)) {
         throw new TextSaveError(
-          'Only character 0 carries screen= and unknown36=',
+          l10n.t('Only character 0 carries screen= and unknown36='),
           line,
         );
       }
@@ -227,7 +228,7 @@ const saveCharacter = (
         }));
         if (was.hitTriangles !== next.hitTriangles) {
           throw new TextSaveError(
-            'hit-triangles counts the hit mesh, which the text does not hold; it cannot change',
+            l10n.t('hit-triangles counts the hit mesh, which the text does not hold; it cannot change'),
             line,
           );
         }
@@ -237,7 +238,7 @@ const saveCharacter = (
       return;
     case 'unknown':
       if (was.type === 'unknown' && was.characterType !== next.characterType) {
-        throw new TextSaveError('An unknown character keeps its type', line);
+        throw new TextSaveError(l10n.t('An unknown character keeps its type'), line);
       }
       return;
     default:
@@ -310,7 +311,7 @@ const saveButtonRecords = (
     getAlignmentKey(record as never),
   );
 
-  checkAppended(pairs, after, 'button record');
+  checkAppended(pairs, after, l10n.t('button record'));
   pairs
     .filter(([, j]) => j === undefined)
     .map(([i]) => i!)
@@ -384,7 +385,7 @@ const saveButtonActions = (
     JSON.stringify([action.condition, action.script.text]),
   );
 
-  checkAppended(pairs, after, 'button action');
+  checkAppended(pairs, after, l10n.t('button action'));
   pairs
     .filter(([, j]) => j === undefined)
     .map(([i]) => i!)

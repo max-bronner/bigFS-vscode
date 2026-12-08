@@ -1,6 +1,7 @@
 import type * as vscode from 'vscode';
 import { SPEEDS, ZOOMS } from '../../webview/apt/protocol';
 import { renderWebviewPage } from '../../platform/webview/webviewPage';
+import { l10n } from '../../core/l10n';
 
 const STYLE = `
   body { margin: 0; color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vscode-font-family); display: grid; grid-template-columns: 220px minmax(0, 1fr) minmax(320px, 30%); height: 100vh; }
@@ -111,25 +112,25 @@ export const renderAptPage = (
 ): string =>
   renderWebviewPage({
     style: STYLE,
-    body: `${settingsBlock}<aside><input id="filter" placeholder="Filter characters, exports, text"><div id="kinds" role="toolbar" aria-label="Kinds of character"></div><div id="list"></div></aside>
+    body: `${settingsBlock}<aside><input id="filter" placeholder="${l10n.t('Filter characters, exports, text')}"><div id="kinds" role="toolbar" aria-label="${l10n.t('Kinds of character')}"></div><div id="list"></div></aside>
 <main>
-  <p id="progress" class="muted">Opening the movie…</p>
+  <p id="progress" class="muted">${l10n.t('Opening the movie…')}</p>
   <div class="toolbar" id="stage-bar">
-    <div class="segmented" role="group" aria-label="Mode">
-      <button id="mode-inspect" aria-pressed="true" title="Inspect: pick, move and edit what is drawn (I)">Inspect</button>
-      <button id="mode-interact" aria-pressed="false" title="Interact: run everything as the game does and let the pointer drive buttons (I)">Interact</button>
+    <div class="segmented" role="group" aria-label="${l10n.t('Mode')}">
+      <button id="mode-inspect" aria-pressed="true" title="${l10n.t('Inspect: pick, move and edit what is drawn (I)')}">${l10n.t('Inspect')}</button>
+      <button id="mode-interact" aria-pressed="false" title="${l10n.t('Interact: run everything as the game does and let the pointer drive buttons (I)')}">${l10n.t('Interact')}</button>
     </div>
     <span class="divider"></span>
-    <button id="play" title="Play or pause (Space)">▶</button>
-    <button id="back" title="Previous frame (, or ← with nothing selected)">‹</button>
-    <input id="frame" type="range" min="0" max="0" value="0" aria-label="Frame">
-    <button id="forward" title="Next frame (. or → with nothing selected)">›</button>
-    <select id="speed" title="Playback speed; 1× is the game's 30 frames a second ([ and ] to change)">${SPEEDS.map((speed) => `<option value="${speed}"${speed === 1 ? ' selected' : ''}>${speed}×</option>`).join('')}</select>
-    <select id="play-from" title="Play from a labelled frame, with its scripts run from there"></select>
+    <button id="play" title="${l10n.t('Play or pause (Space)')}">▶</button>
+    <button id="back" title="${l10n.t('Previous frame (, or ← with nothing selected)')}">‹</button>
+    <input id="frame" type="range" min="0" max="0" value="0" aria-label="${l10n.t('Frame')}">
+    <button id="forward" title="${l10n.t('Next frame (. or → with nothing selected)')}">›</button>
+    <select id="speed" title="${l10n.t('Playback speed; 1× is the game\'s 30 frames a second ([ and ] to change)')}">${SPEEDS.map((speed) => `<option value="${speed}"${speed === 1 ? ' selected' : ''}>${speed}×</option>`).join('')}</select>
+    <select id="play-from" title="${l10n.t('Play from a labelled frame, with its scripts run from there')}"></select>
     <span class="divider"></span>
-    <button id="scripts" class="toggle" aria-pressed="false" title="Ignore action scripts (S): play every frame in order, as if no frame script stopped or jumped; off, stop() stops and gotoAndPlay jumps, as in the game">Ignore scripts</button>
-    <button id="overlays" title="What the stage draws over the movie">Overlays</button>
-    <select id="zoom" title="Zoom">${ZOOMS.map((zoom) => `<option value="${zoom}">${zoom === 'fit' ? 'Fit' : `${Number(zoom) * 100}%`}</option>`).join('')}</select>
+    <button id="scripts" class="toggle" aria-pressed="false" title="${l10n.t('Ignore action scripts (S): play every frame in order, as if no frame script stopped or jumped; off, stop() stops and gotoAndPlay jumps, as in the game')}">${l10n.t('Ignore scripts')}</button>
+    <button id="overlays" title="${l10n.t('What the stage draws over the movie')}">${l10n.t('Overlays')}</button>
+    <select id="zoom" title="${l10n.t('Zoom')}">${ZOOMS.map((zoom) => `<option value="${zoom}">${zoom === 'fit' ? l10n.t('Fit') : `${Number(zoom) * 100}%`}</option>`).join('')}</select>
   </div>
   <div id="frame-label" class="muted"></div>
   <canvas id="stage"></canvas>
@@ -139,13 +140,13 @@ export const renderAptPage = (
   <div id="log"></div>
 </main>
 <section id="side">
-  <div class="tabs" role="tablist" aria-label="Details">
-    <button role="tab" id="tab-details" aria-controls="details" aria-selected="true" title="The selected character's record, frames and scripts">Character</button>
-    <button role="tab" id="tab-inspector" aria-controls="inspect" aria-selected="false" tabindex="-1" title="What is picked on the stage, and the texture it is drawn from">Inspector</button>
-    <button role="tab" id="tab-engine" aria-controls="engine" aria-selected="false" tabindex="-1">Engine<span id="engine-count" class="badge"></span></button>
+  <div class="tabs" role="tablist" aria-label="${l10n.t('Details')}">
+    <button role="tab" id="tab-details" aria-controls="details" aria-selected="true" title="${l10n.t('The selected character\'s record, frames and scripts')}">${l10n.t('Character')}</button>
+    <button role="tab" id="tab-inspector" aria-controls="inspect" aria-selected="false" tabindex="-1" title="${l10n.t('What is picked on the stage, and the texture it is drawn from')}">${l10n.t('Inspector')}</button>
+    <button role="tab" id="tab-engine" aria-controls="engine" aria-selected="false" tabindex="-1">${l10n.t('Engine')}<span id="engine-count" class="badge"></span></button>
   </div>
   <div id="details" class="tab-panel" role="tabpanel" aria-labelledby="tab-details"></div>
-  <div id="inspect" class="tab-panel" role="tabpanel" aria-labelledby="tab-inspector" hidden><div id="inspector"></div><p id="inspect-hint" class="muted">Click something on the stage to inspect it.</p><div id="atlas"></div></div>
+  <div id="inspect" class="tab-panel" role="tabpanel" aria-labelledby="tab-inspector" hidden><div id="inspector"></div><p id="inspect-hint" class="muted">${l10n.t('Click something on the stage to inspect it.')}</p><div id="atlas"></div></div>
   <div id="engine" class="tab-panel" role="tabpanel" aria-labelledby="tab-engine" hidden></div>
 </section>
 <div id="notice" hidden></div>`,

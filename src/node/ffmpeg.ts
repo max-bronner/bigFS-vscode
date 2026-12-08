@@ -1,12 +1,14 @@
 import { spawn } from 'child_process';
 import path from 'path';
+import { l10n } from '../core/l10n';
 
 export const runProcess = (
   command: string,
   args: string[],
+  timeout?: number,
 ): Promise<{ code: number | null; stdout: string; stderr: string }> =>
   new Promise((resolve, reject) => {
-    const child = spawn(command, args);
+    const child = spawn(command, args, { timeout });
     let stdout = '';
     let stderr = '';
 
@@ -28,7 +30,7 @@ export const probe = async (
   const fps = /([\d.]+) (?:fps|tbr)/.exec(stream);
 
   if (!size) {
-    throw new Error(`FFmpeg found no video stream in ${path.basename(file)}`);
+    throw new Error(l10n.t('FFmpeg found no video stream in {0}', path.basename(file)));
   }
   return {
     width: Number(size[1]),
@@ -62,6 +64,8 @@ export const createFfmpegFrameSource = (
   const chunks: Buffer[] = [];
   let buffered = 0;
   let ended = false;
+  let hasFailed = false;
+  let isStopped = false;
   let failure = '';
   let waiting: (() => void) | undefined;
 
@@ -74,12 +78,14 @@ export const createFfmpegFrameSource = (
     }
     waiting?.();
   });
-  child.stdout.on('end', () => {
+  child.once('close', (code) => {
+    hasFailed ||= code !== 0;
     ended = true;
     waiting?.();
   });
   child.once('error', (error) => {
-    failure ||= error.message;
+    failure = error.message;
+    hasFailed = true;
     ended = true;
     waiting?.();
   });
@@ -92,8 +98,8 @@ export const createFfmpegFrameSource = (
         waiting = undefined;
       }
       if (buffered < frameSize) {
-        if (failure.trim() && !buffered) {
-          throw new Error(`FFmpeg: ${failure.trim().split('\n').pop()}`);
+        if (hasFailed && !isStopped) {
+          throw new Error(l10n.t('FFmpeg: {0}', failure.trim().split('\n').pop() || l10n.t('stopped before the end of the video')));
         }
         return undefined;
       }
@@ -107,6 +113,9 @@ export const createFfmpegFrameSource = (
       child.stdout.resume();
       return frame;
     },
-    stop: () => child.kill(),
+    stop: () => {
+      isStopped = true;
+      child.kill();
+    },
   };
 };

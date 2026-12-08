@@ -2,6 +2,7 @@ import { element } from '../shared/element';
 import type { Box } from '../shared/pickBox';
 import { listFileUses } from './listFileUses';
 import type { FileUse, TextureRegion } from './protocol';
+import { l10n } from '../../core/l10n';
 
 export interface RegionPanelEvents {
   onSelect(id: string): void;
@@ -56,7 +57,7 @@ const createDetail = (
 
   detail.append(element('strong', region.label));
   if (region.location) {
-    const where = element('p', `In ${region.location.container}`);
+    const where = element('p', l10n.t('In {0}', region.location.container));
 
     where.title = region.location.detail;
     detail.append(where);
@@ -66,7 +67,7 @@ const createDetail = (
     detail.append(
       element(
         'p',
-        'Drawn dashed: turned. The box is the rect as the file stores it.',
+        l10n.t('Drawn dashed: turned. The box is the rect as the file stores it.'),
       ),
     );
   }
@@ -75,7 +76,7 @@ const createDetail = (
   }
   if (region.source) {
     const { source } = region;
-    const open = element('button', 'Open definition');
+    const open = element('button', l10n.t('Open definition'));
 
     open.onclick = () => events.onReveal(source);
     detail.append(open);
@@ -94,7 +95,7 @@ export const createRegionPanel = (
   let last: RegionPanelContent = { regions: [] };
 
   filter.type = 'search';
-  filter.placeholder = 'Filter what uses this texture';
+  filter.placeholder = l10n.t('Filter what uses this texture');
   root.replaceChildren(heading, filter, detail, list);
 
   const render = ({ uses = [], regions, selected, loading }: RegionPanelContent) => {
@@ -114,7 +115,7 @@ export const createRegionPanel = (
     const groups = new Map<string, TextureRegion[]>();
 
     root.hidden = !total;
-    heading.textContent = `Used by (${total})${loading ? ' · searching…' : ''}`;
+    heading.textContent = l10n.t('Used by ({0}){1}', total, loading ? l10n.t(' · searching…') : '');
     filter.hidden = total < FILTER_FROM;
     detail.replaceChildren(...(chosen ? [createDetail(chosen, events)] : []));
     for (const region of shown) {
@@ -123,7 +124,7 @@ export const createRegionPanel = (
     const iniGroup = element('div', undefined, 'group uses');
 
     iniGroup.append(
-      element('h4', `INI files (${shownUses.length})`),
+      element('h4', l10n.t('INI files ({0})', shownUses.length)),
       ...listFileUses(shownUses, events.onReveal),
     );
     list.replaceChildren(

@@ -50,13 +50,13 @@ const createAnimationBuilder = (context: vscode.ExtensionContext) => {
     if (output) {
       await vscode.workspace.fs.writeFile(output, bytes);
       void vscode.window.showInformationMessage(
-        `Wrote ${output.path.slice(output.path.lastIndexOf('/') + 1)}`,
+        vscode.l10n.t('Wrote {0}', output.path.slice(output.path.lastIndexOf('/') + 1)),
       );
     }
   };
   const panel = createSingletonPanel<FromBuilderPage, ToBuilderPage>({
     viewType: 'bigfs.animationBuilder',
-    title: 'Build Animated Cursor',
+    title: vscode.l10n.t('Build Animated Cursor'),
     column: vscode.ViewColumn.Active,
     options: {
       enableScripts: true,

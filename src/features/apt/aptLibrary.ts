@@ -78,7 +78,7 @@ export class AptLibrary implements vscode.Disposable {
       const loose = await findLoose(source.baseUri, fileName);
 
       if (loose) {
-        return { uri: loose, origin: `${source.label} (loose)` };
+        return { uri: loose, origin: vscode.l10n.t('{0} (loose)', source.label) };
       }
 
       const archives = [...this.archiveModel.getArchivesOf(source.id)].sort(

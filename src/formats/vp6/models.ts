@@ -1,5 +1,6 @@
 import { BoolDecoder, HuffmanCode, readBranch } from './coders';
 import * as T from './tables';
+import { l10n } from '../../core/l10n';
 
 export interface MvModel {
   nzProb: number;
@@ -108,7 +109,7 @@ export class Models {
         const vq = T.VP56_MODE_VQ[ctx]?.[bc.readBits(4)];
 
         if (!vq) {
-          throw new Error('VP6 frame data invalid: mode vector');
+          throw new Error(l10n.t('VP6 frame data invalid: mode vector'));
         }
 
         vq.forEach((value, index) => {
@@ -162,13 +163,13 @@ export class Models {
             ) * 4;
 
           if (diff > 255) {
-            throw new Error('VP6 frame data invalid: mode delta');
+            throw new Error(l10n.t('VP6 frame data invalid: mode delta'));
           }
 
           const next = sign ? px[set ^ 1] - diff : px[set ^ 1] + diff;
 
           if (next < 0 || next > 255) {
-            throw new Error('VP6 frame data invalid: mode delta');
+            throw new Error(l10n.t('VP6 frame data invalid: mode delta'));
           }
 
           px[set ^ 1] = next;

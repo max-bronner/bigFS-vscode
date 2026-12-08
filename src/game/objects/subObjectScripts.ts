@@ -9,6 +9,7 @@ import type {
   Statement,
 } from 'luaparse';
 import type { SubObjectRule } from '../../formats/w3d/w3dScene';
+import { l10n } from '../../core/l10n';
 
 export interface ScriptedRule extends SubObjectRule {
   isPermanent: boolean;
@@ -169,7 +170,7 @@ const readCall = (
         ...(call.target ? { target: call.target } : {}),
       });
     } else {
-      scan.found.conditional.push(`${pattern ?? 'a computed name'} (${scan.source})`);
+      scan.found.conditional.push(`${pattern ?? l10n.t('a computed name')} (${scan.source})`);
     }
     return;
   }
@@ -331,7 +332,7 @@ export const readStateScript = (
       0,
     );
   } else {
-    found.conditional.push(`${source}, whose Lua could not be read`);
+    found.conditional.push(l10n.t('{0}, whose Lua could not be read', source));
   }
   return found;
 };
@@ -378,7 +379,7 @@ export const readCreatedSubObjects = (
   const chunk = parseLua(scriptsLua);
 
   if (!chunk) {
-    found.conditional.push('scripts.lua, whose Lua could not be read');
+    found.conditional.push(l10n.t('scripts.lua, whose Lua could not be read'));
     return found;
   }
 
@@ -403,7 +404,7 @@ export const readCreatedSubObjects = (
           {
             calls: OBJECT_CALLS,
             functions,
-            source: `${handler} in scripts.lua`,
+            source: l10n.t('{0} in scripts.lua', handler),
             found,
             previousState: undefined,
             variables: new Map(),

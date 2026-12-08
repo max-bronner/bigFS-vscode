@@ -1,4 +1,4 @@
-import { FileSystemError, FileType } from 'vscode';
+import { FileSystemError, FileType, l10n } from 'vscode';
 import type { LogOutputChannel, Uri } from 'vscode';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -78,7 +78,7 @@ const toEntrySource = (file: ImportedFile): EntrySource =>
 
 const ensureWritablePath = (archive: Archive, entryPath: string): void => {
   if (!isContainedPath(entryPath)) {
-    throw FileSystemError.NoPermissions(`Invalid entry path: ${entryPath}`);
+    throw FileSystemError.NoPermissions(l10n.t('Invalid entry path: {0}', entryPath));
   }
 
   const blockingFile = findBlockingFile(archive.root, entryPath);
@@ -90,14 +90,14 @@ const ensureWritablePath = (archive: Archive, entryPath: string): void => {
 
 const ensureMovable = (from: string, to: string): void => {
   if (!isContainedPath(to)) {
-    throw FileSystemError.NoPermissions(`Invalid entry path: ${to}`);
+    throw FileSystemError.NoPermissions(l10n.t('Invalid entry path: {0}', to));
   }
 
   const fromKey = from.toLowerCase();
   const toKey = to.toLowerCase();
 
   if (toKey !== fromKey && isPathBelow(toKey, fromKey)) {
-    throw FileSystemError.NoPermissions('Cannot move an entry into itself');
+    throw FileSystemError.NoPermissions(l10n.t('Cannot move an entry into itself'));
   }
 };
 
@@ -127,7 +127,7 @@ export const createArchiveOperations = (
       const { archive, entryPath } = lookup.requireResolvedUri(uri);
 
       if (!entryPath) {
-        throw FileSystemError.NoPermissions('Cannot write to the archive root');
+        throw FileSystemError.NoPermissions(l10n.t('Cannot write to the archive root'));
       }
 
       if (lookup.getNode(uri)?.type === FileType.Directory) {
@@ -149,7 +149,7 @@ export const createArchiveOperations = (
 
         if (!entryPath) {
           throw FileSystemError.NoPermissions(
-            'Cannot write to the archive root',
+            l10n.t('Cannot write to the archive root'),
           );
         }
 
@@ -168,7 +168,7 @@ export const createArchiveOperations = (
       const { archive, entryPath } = lookup.requireResolvedUri(uri);
 
       if (!entryPath) {
-        throw FileSystemError.NoPermissions('Cannot create the archive root');
+        throw FileSystemError.NoPermissions(l10n.t('Cannot create the archive root'));
       }
 
       ensureWritablePath(archive, entryPath);
@@ -203,11 +203,11 @@ export const createArchiveOperations = (
       const target = lookup.requireResolvedUri(newUri);
 
       if (source.archive !== target.archive) {
-        throw FileSystemError.NoPermissions('Cannot move between archives');
+        throw FileSystemError.NoPermissions(l10n.t('Cannot move between archives'));
       }
 
       if (!source.entryPath || !target.entryPath) {
-        throw FileSystemError.NoPermissions('Cannot move the archive itself');
+        throw FileSystemError.NoPermissions(l10n.t('Cannot move the archive itself'));
       }
 
       ensureMovable(source.entryPath, target.entryPath);

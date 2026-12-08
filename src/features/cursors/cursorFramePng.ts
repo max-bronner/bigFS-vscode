@@ -1,6 +1,7 @@
 import type { CursorFrame } from '../../formats/cursor/cursorFrame';
 import { parseCursorFile } from '../../formats/cursor/parseCursorFile';
 import { decodePng, encodePng } from '../../node/png';
+import { l10n } from '../../core/l10n';
 
 export interface CursorFramePng {
   name: string;
@@ -29,7 +30,7 @@ export const encodeCursorFramePng = (
   const frame = Number.isInteger(frameIndex) ? frames[frameIndex] : undefined;
 
   if (!frame) {
-    throw new Error(`${cursorName} has no frame ${frameIndex + 1}; it holds ${frames.length}`);
+    throw new Error(l10n.t('{0} has no frame {1}; it holds {2}', cursorName, frameIndex + 1, frames.length));
   }
 
   return { name: getFramePngName(cursorName, frameIndex, frames.length), frame, png: encodePng(frame) };

@@ -23,7 +23,7 @@ const toFrameSymbol = (
   const range = lineRange(document, frame.line, frame.endLine);
 
   return new vscode.DocumentSymbol(
-    `frame ${frame.index}`,
+    vscode.l10n.t('frame {0}', frame.index),
     labels.join(', '),
     vscode.SymbolKind.Event,
     range,
@@ -170,7 +170,7 @@ export const registerAptTextLanguage = (): vscode.Disposable =>
 
         if (!found.declaration) {
           return new vscode.Hover(
-            `Character ${found.site.id} is not declared in this movie`,
+            vscode.l10n.t('Character {0} is not declared in this movie', found.site.id),
             range,
           );
         }

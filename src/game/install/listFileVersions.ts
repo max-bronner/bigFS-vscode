@@ -58,7 +58,7 @@ export const listFileVersions = <T>(
   }
 
   const open = versions.find((version) => version.key === openKey);
-  const retail = versions.find((version) => version.isRetail);
+  const retail = versions.find((version) => version.isRetail && !version.isOtherStack);
 
   return {
     open,

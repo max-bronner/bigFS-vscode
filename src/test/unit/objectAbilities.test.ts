@@ -315,10 +315,47 @@ suite('Object abilities', () => {
       bow.effects.map(({ name, delay }) => [name, delay]),
       [
         ['FX_TestWindUp', undefined],
-        ['FX_TestBowFire', 0.5],
+        ['FX_TestBowFire', 0.6],
       ],
     );
     assert.ok(!blast.effects.some((effect) => effect.name === 'FX_TestWindUp'));
+  });
+
+  test('a weapon plays one shot: its wind-up, then its firing, raising the conditions of its slot', async () => {
+    const lines = [
+      'Object TestSwordsman',
+      '  Draw = W3DScriptedModelDraw ModuleTag_Draw',
+      '    DefaultModelConditionState',
+      '      Model = TS_SKN',
+      '    End',
+      '    AnimationState = ATTACKING FIRING_OR_PREATTACK_A',
+      '      Animation',
+      '        AnimationName = TS.Swing',
+      '      End',
+      '    End',
+      '  End',
+      '  WeaponSet',
+      '    Conditions = None',
+      '    Weapon = PRIMARY TestSword',
+      '  End',
+      'End',
+    ];
+    const groups = await listObjectAbilities(parseSageIni(lines, schema), readScene(lines)!, schema, {
+      ...SOURCES,
+      findDefinitionLines: async (keyword, name) =>
+        `${keyword}/${name}` === 'Weapon/TestSword'
+          ? ['Weapon TestSword', '  PreAttackDelay = 500', '  FiringDuration = 300', 'End']
+          : undefined,
+    });
+    const sword = groups.find((group) => group.title === 'Weapons')!.abilities[0];
+
+    assert.deepStrictEqual(
+      sword.phases.map(({ conditions, start, length }) => [[...conditions].sort(), start, length]),
+      [
+        [['ATTACKING', 'FIRING_OR_PREATTACK_A', 'PREATTACK_A', 'USING_WEAPON_A'], 0, 0.6],
+        [['ATTACKING', 'FIRING_A', 'FIRING_OR_PREATTACK_A', 'FIRING_OR_RELOADING_A', 'USING_WEAPON_A'], 0.6, 0.4],
+      ],
+    );
   });
 
   test('a cast walks its unpack, preparation, persistence and pack, each rounded up to a logic frame', async () => {

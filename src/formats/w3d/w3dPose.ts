@@ -3,6 +3,7 @@ import { sampleChannel } from './w3dAnimation';
 import type { SampledChannel, W3dAnimation } from './w3dAnimation';
 import type { SceneMesh, SceneSkeleton } from './w3dScene';
 import { skinVertices, toBoneMatrix } from './w3dSkin';
+import { l10n } from '../../core/l10n';
 
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
@@ -67,7 +68,7 @@ export const isOwnClip = (
 export const describeForeignClip = (
   animation: Pick<W3dAnimation, 'name' | 'hierarchyName'>,
 ): string =>
-  `${animation.name} is made for ${animation.hierarchyName}; retail would apply it by bone number`;
+  l10n.t('{0} is made for {1}; retail would apply it by bone number', animation.name, animation.hierarchyName);
 
 const toOpacity = (raw: number): number =>
   Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0;

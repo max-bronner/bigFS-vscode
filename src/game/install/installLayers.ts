@@ -5,6 +5,14 @@ const INSTALL_MARKERS: readonly { kind: InstallKind; file: string }[] = [
   { kind: 'bfme2', file: 'lotrbfme2.exe' },
 ];
 
+const BFME_EXECUTABLE = 'lotrbfme.exe';
+
+export const isInstallFolder = (fileNames: Iterable<string>): boolean => {
+  const names = Array.from(fileNames);
+
+  return detectInstallKind(names) !== 'mod' || names.some((name) => name.toLowerCase() === BFME_EXECUTABLE);
+};
+
 export const isInsideSource = (candidate: string, folder: string): boolean => {
   const normalise = (text: string) =>
     text.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();

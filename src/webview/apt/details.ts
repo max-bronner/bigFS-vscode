@@ -35,6 +35,8 @@ import {
   frameItemBlock,
   textRunBlock,
 } from './recordFields';
+import { formatCount } from '../../core/messages';
+import { l10n } from '../../core/l10n';
 
 
 const vscode = getVsCodeApi<FromPage>();
@@ -57,10 +59,10 @@ const scriptsOutsideFrame = (character: Character) => {
         sites.push({
           label:
             item.type === 'action'
-              ? `frame ${index}`
-              : `frame ${index} init #${item.sprite}`,
+              ? l10n.t('frame {0}', index)
+              : l10n.t('frame {0} init #{1}', index, item.sprite),
           block: item.block,
-          tab: `${movie().name} #${timeline} frame ${index}`,
+          tab: l10n.t('{0} #{1} frame {2}', movie().name, timeline, index),
           remove: {
             kind: 'removeItem',
             timeline,
@@ -72,9 +74,9 @@ const scriptsOutsideFrame = (character: Character) => {
       if (item.type === 'placeObject') {
         (item.clipActions ?? []).forEach((clip, clipIndex) =>
           sites.push({
-            label: `frame ${index} @${item.depth} on ${formatBitNames(clip.events, CLIP_EVENTS)}`,
+            label: l10n.t('frame {0} @{1} on {2}', index, item.depth, formatBitNames(clip.events, CLIP_EVENTS)),
             block: clip.block,
-            tab: `${movie().name} #${timeline} frame ${index} @${item.depth}`,
+            tab: l10n.t('{0} #{1} frame {2} @{3}', movie().name, timeline, index, item.depth),
             remove: {
               kind: 'removeClipAction',
               offset: item.offset,
@@ -103,7 +105,7 @@ const bounds = (
   change: (field: string) => (value: unknown) => void,
 ) =>
   createField(
-    'Bounds',
+    l10n.t('Bounds'),
     tupleFields(
       [...character.bounds] as number[],
       ['left', 'top', 'right', 'bottom'],
@@ -119,8 +121,8 @@ const constantBlocks = (): HTMLElement => {
   return blockCard({
     key: 'consts',
     kind: 'constant',
-    title: 'Constants',
-    summary: `${items.length} items`,
+    title: l10n.t('Constants'),
+    summary: l10n.t('{0} items', items.length),
     body: () =>
       items.map((value, index) => {
         const kind = document.createElement('select');
@@ -145,7 +147,7 @@ const constantBlocks = (): HTMLElement => {
           summary: String(value).slice(0, 40),
           body: () => [
             createField(
-              'Value',
+              l10n.t('Value'),
               kind,
               typeof value === 'string'
                 ? textField(value, (next) => constEdit(index, next))
@@ -161,7 +163,7 @@ const importSource = (character: Character): HTMLElement[] => {
   const entry = movie().imports.find((each) => each.character === character.id);
 
   if (!entry) {
-    return [createField('Import', text('no import fills this slot'))];
+    return [createField(l10n.t({ message: 'Import', comment: 'an APT import' }), text(l10n.t('no import fills this slot')))];
   }
 
   const target = findMovieNamed(entry.movie);
@@ -172,15 +174,15 @@ const importSource = (character: Character): HTMLElement[] => {
 
   return [
     createField(
-      'From',
+      l10n.t('From'),
       text(
         target
           ? `${target.name}${target.origin ? ' · ' + target.origin : ''}`
-          : `${entry.movie}: no install holds this movie`,
+          : l10n.t('{0}: no install holds this movie', entry.movie),
       ),
       ...(target
         ? [
-            action('Open', () =>
+            action(l10n.t('Open'), () =>
               vscode.postMessage({
                 kind: 'openMovie',
                 name: entry.movie,
@@ -191,13 +193,13 @@ const importSource = (character: Character): HTMLElement[] => {
         : []),
     ),
     createField(
-      'Export',
+      l10n.t({ message: 'Export', comment: 'an APT export' }),
       text(
         resolved
           ? `${entry.name} → #${exported!.character} ${TYPE_NAMES[resolved.character.type]}` +
-              (resolved.movie !== target ? ` in ${resolved.movie.name}` : '')
+              (resolved.movie !== target ? l10n.t(' in {0}', resolved.movie.name) : '')
           : target && !exported
-            ? `${entry.name}: ${target.name} exports no such name`
+            ? l10n.t('{0}: {1} exports no such name', entry.name, target.name)
             : entry.name,
       ),
     ),
@@ -217,13 +219,13 @@ const movieBody = (character: Extract<Character, { type: 'movie' }>) => {
       onRemove: () => send({ kind: 'removeExport', index }),
       body: () => [
         createField(
-          'Name',
+          l10n.t('Name'),
           textField(entry.name, (name) =>
             send({ kind: 'export', index, name }),
           ),
         ),
         createField(
-          'Character',
+          l10n.t('Character'),
           characterPicker(entry.character, (value) =>
             send({ kind: 'export', index, character: value }),
           ),
@@ -236,23 +238,23 @@ const movieBody = (character: Extract<Character, { type: 'movie' }>) => {
       key: `import:${index}`,
       kind: 'import',
       title: `${entry.movie}:${entry.name}`,
-      summary: `slot #${entry.character}`,
+      summary: l10n.t('slot #{0}', entry.character),
       onRemove: () => send({ kind: 'removeImport', index }),
       body: () => [
         createField(
-          'Movie',
+          l10n.t('Movie'),
           textField(entry.movie, (value) =>
             send({ kind: 'import', index, movie: value }),
           ),
         ),
         createField(
-          'Name',
+          l10n.t('Name'),
           textField(entry.name, (name) =>
             send({ kind: 'import', index, name }),
           ),
         ),
         createField(
-          'Slot',
+          l10n.t('Slot'),
           numberField(entry.character, (value) =>
             send({ kind: 'import', index, character: value }),
           ),
@@ -276,32 +278,32 @@ const movieBody = (character: Extract<Character, { type: 'movie' }>) => {
 
   return [
     createField(
-      'Screen',
+      l10n.t('Screen'),
       tupleFields(size, ['width', 'height'], ([width, height]) =>
         send({ kind: 'screen', width, height }),
       ),
     ),
     createField(
-      'Word +36',
+      l10n.t('Word +36'),
       numberField(character.record.unknown36, (value) =>
         send({ kind: 'movieUnknown36', value }),
       ),
     ),
     createField(
-      'Movie',
-      action('Rename movie…', () =>
+      l10n.t('Movie'),
+      action(l10n.t('Rename movie…'), () =>
         vscode.postMessage({ kind: 'manageMovie', action: 'rename' }),
       ),
-      action('Delete movie…', () =>
+      action(l10n.t('Delete movie…'), () =>
         vscode.postMessage({ kind: 'manageMovie', action: 'delete' }),
       ),
     ),
-    createSection(`Exports (${exports.length})`),
+    createSection(l10n.t('Exports ({0})', exports.length)),
     ...exports,
-    createSection(`Imports (${imports.length})`),
+    createSection(l10n.t('Imports ({0})', imports.length)),
     ...imports,
     constantBlocks(),
-    addMenu('Add block', addChoices('movie'), add),
+    addMenu(l10n.t('Add block'), addChoices('movie'), add),
   ];
 };
 
@@ -325,19 +327,19 @@ const characterBody = (character: Character): Node[] => {
 
       fields.push(
         createField(
-          'Text',
+          l10n.t('Text'),
           textField(character.text ?? '', (value) =>
             change('text')(value === '' ? undefined : value),
           ),
         ),
         createField(
-          'Variable',
+          l10n.t('Variable'),
           textField(character.variable ?? '', (value) =>
             change('variable')(value.trim() === '' ? undefined : value.trim()),
           ),
         ),
         createField(
-          'Colour',
+          l10n.t('Colour'),
           colourField(
             [(argb >>> 16) & 255, (argb >>> 8) & 255, argb & 255, argb >>> 24],
             ([r, g, b, a]) =>
@@ -346,16 +348,16 @@ const characterBody = (character: Character): Node[] => {
           hexField(argb, change('color')),
         ),
         createField(
-          'Font height',
+          l10n.t('Font height'),
           numberField(character.fontHeight, change('fontHeight')),
         ),
-        createField('Font', characterPicker(character.font, change('font'))),
+        createField(l10n.t('Font'), characterPicker(character.font, change('font'))),
         createField(
-          'Alignment',
+          l10n.t('Alignment'),
           numberField(character.alignment, change('alignment')),
         ),
         createField(
-          'Style',
+          l10n.t('Style'),
           flagToggles(
             [
               ['readonly', 1],
@@ -384,13 +386,13 @@ const characterBody = (character: Character): Node[] => {
     case 'font':
       fields.push(
         createField(
-          'Font name',
+          l10n.t('Font name'),
           textField(character.name ?? '', (value) =>
             change('fontName')(value || undefined),
           ),
         ),
         createField(
-          'Glyph ids',
+          l10n.t('Glyph ids'),
           listField(character.glyphs.join(', '), 1, (ids) =>
             change('glyphs')(ids.map(([id]) => id)),
           ),
@@ -400,11 +402,11 @@ const characterBody = (character: Character): Node[] => {
     case 'morph':
       fields.push(
         createField(
-          'Start shape',
+          l10n.t('Start shape'),
           characterPicker(character.startShape, change('startShape')),
         ),
         createField(
-          'End shape',
+          l10n.t('End shape'),
           characterPicker(character.endShape, change('endShape')),
         ),
       );
@@ -417,7 +419,7 @@ const characterBody = (character: Character): Node[] => {
 
       fields.push(
         createField(
-          'Matrix',
+          l10n.t('Matrix'),
           tupleFields(
             [...character.matrix, ...character.translate],
             ['a', 'b', 'c', 'd', 'x', 'y'],
@@ -434,30 +436,30 @@ const characterBody = (character: Character): Node[] => {
             },
           ),
         ),
-        createSection(`Text runs (${character.records.length})`),
+        createSection(l10n.t('Text runs ({0})', character.records.length)),
         ...character.records.map((record, index) =>
           textRunBlock(character, record, index),
         ),
-        addMenu('Add block', addChoices('text'), () =>
+        addMenu(l10n.t('Add block'), addChoices('text'), () =>
           send({ kind: 'addTextRecord', id: character.id, font }),
         ),
       );
       break;
     }
     case 'sprite':
-      fields.push(createField('Frames', text(String(character.frameCount))));
+      fields.push(createField(l10n.t('Frames'), text(String(character.frameCount))));
       break;
     case 'image':
       fields.push(
-        createField('Texture id', numberField(character.texture, change('texture'))),
+        createField(l10n.t('Texture id'), numberField(character.texture, change('texture'))),
       );
       break;
     case 'shape':
       fields.push(
         createField(
-          'Geometry',
+          l10n.t('Geometry'),
           numberField(character.geometry, change('geometry')),
-          action('Open .ru', () =>
+          action(l10n.t('Open .ru'), () =>
             vscode.postMessage({
               kind: 'openGeometry',
               geometry: character.geometry,
@@ -481,9 +483,9 @@ const characterBody = (character: Character): Node[] => {
       );
       const actions = character.actions.map((entry, index) =>
         scriptBlock({
-          label: `on ${formatBitNames(entry.condition, BUTTON_CONDITIONS)}`,
+          label: l10n.t('on {0}', formatBitNames(entry.condition, BUTTON_CONDITIONS)),
           block: entry.block,
-          tab: `${movie().name} #${character.id} on ${formatBitNames(entry.condition, BUTTON_CONDITIONS)}`,
+          tab: l10n.t('{0} #{1} on {2}', movie().name, character.id, formatBitNames(entry.condition, BUTTON_CONDITIONS)),
           remove: { kind: 'removeButtonAction', id: character.id, index },
           when: () =>
             buttonConditionToggles(character.id, index, entry.condition),
@@ -501,12 +503,12 @@ const characterBody = (character: Character): Node[] => {
         ),
       );
       fields.push(
-        createField('Hit mesh', text(`${character.hitTriangles} triangles`)),
-        createSection(`State records (${character.records.length})`),
+        createField(l10n.t('Hit mesh'), text(l10n.t('{0} triangles', character.hitTriangles))),
+        createSection(l10n.t('State records ({0})', character.records.length)),
         records,
-        createSection(`Actions (${actions.length})`),
+        createSection(l10n.t('Actions ({0})', actions.length)),
         ...actions,
-        addMenu('Add block', addChoices('button'), (id) =>
+        addMenu(l10n.t('Add block'), addChoices('button'), (id) =>
           id === 'script'
             ? addScript(
                 { kind: 'button', id: character.id, condition: 0x8 },
@@ -541,7 +543,7 @@ const flowOf = (
 ): HTMLElement | undefined => {
   if (!behaviour?.commands.length) {
     return behaviour?.conditional
-      ? text('branches; see the script')
+      ? text(l10n.t('branches; see the script'))
       : undefined;
   }
 
@@ -550,7 +552,7 @@ const flowOf = (
   element.className = 'bk-flow';
   element.append(
     ...behaviour.commands.map((command) => {
-      const on = command.target.length ? ` on ${command.target.join('.')}` : '';
+      const on = command.target.length ? l10n.t(' on {0}', command.target.join('.')) : '';
 
       if (command.op !== 'goto') {
         return text(`${command.op}()${on}`);
@@ -632,13 +634,13 @@ const frameBlock = (character: Character): HTMLElement => {
   return blockCard({
     key: `frame:${timeline}:${state.frame}`,
     kind: 'frame',
-    title: `Frame ${state.frame}`,
-    summary: `${items.length} item${items.length === 1 ? '' : 's'}`,
+    title: l10n.t('Frame {0}', state.frame),
+    summary: `${formatCount(items.length, l10n.t('item'), l10n.t('items'))}`,
     open: true,
     body: () => [
       list,
-      addMenu('Add block', addChoices('frame'), add),
-      action('Add frame', () => send({ kind: 'addFrame', timeline })),
+      addMenu(l10n.t('Add block'), addChoices('frame'), add),
+      action(l10n.t('Add frame'), () => send({ kind: 'addFrame', timeline })),
     ],
   });
 };
@@ -691,7 +693,7 @@ export const showDetails = (): void => {
       blockCard({
         key: `scripts:${character.id}`,
         kind: 'script',
-        title: 'Scripts in other frames',
+        title: l10n.t('Scripts in other frames'),
         summary: String(other.length),
         body: () => other.map((site) => scriptBlock(site)),
       }),

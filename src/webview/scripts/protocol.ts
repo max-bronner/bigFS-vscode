@@ -12,4 +12,5 @@ export interface ScriptsMessage {
   name: string | undefined;
   scripts: ScriptTreeNode[][];
   problems: string[];
+  reveal?: number[];
 }

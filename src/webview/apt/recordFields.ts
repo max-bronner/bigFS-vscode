@@ -40,6 +40,7 @@ import {
 import { scriptBlock } from './blocks/scriptBlock';
 import { BUTTON_CONDITIONS, CLIP_EVENTS, formatBitNames } from './scriptSites';
 import { movie } from './state';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromPage>();
 
@@ -47,7 +48,7 @@ export const BUTTON_STATES: [string, number][] = [
   ['up', 0x1],
   ['over', 0x2],
   ['down', 0x4],
-  ['hit test', 0x8],
+  [l10n.t('hit test'), 0x8],
 ];
 
 const PLACE_FLAG_NAMES: [string, number][] = [
@@ -57,8 +58,8 @@ const PLACE_FLAG_NAMES: [string, number][] = [
   ['colour', PLACE_FLAGS.hasColorTransform],
   ['ratio', PLACE_FLAGS.hasRatio],
   ['name', PLACE_FLAGS.hasName],
-  ['clip depth', PLACE_FLAGS.hasClipDepth],
-  ['clip actions', PLACE_FLAGS.hasClipActions],
+  [l10n.t('clip depth'), PLACE_FLAGS.hasClipDepth],
+  [l10n.t('clip actions'), PLACE_FLAGS.hasClipActions],
 ];
 
 type PlaceItem = Extract<FrameItem, { type: 'placeObject' }>;
@@ -136,9 +137,9 @@ const placementBody = (item: PlaceItem): Node[] => {
   };
   const clips = (item.clipActions ?? []).map((clip, index) =>
     scriptBlock({
-      label: `on ${formatBitNames(clip.events, CLIP_EVENTS)}`,
+      label: l10n.t('on {0}', formatBitNames(clip.events, CLIP_EVENTS)),
       block: clip.block,
-      tab: `${movie().name} @${item.depth} on ${formatBitNames(clip.events, CLIP_EVENTS)}`,
+      tab: l10n.t('{0} @{1} on {2}', movie().name, item.depth, formatBitNames(clip.events, CLIP_EVENTS)),
       remove: { kind: 'removeClipAction', offset: item.offset, index },
       when: () =>
         flagToggles(CLIP_EVENTS, clip.events, (events) =>
@@ -149,21 +150,21 @@ const placementBody = (item: PlaceItem): Node[] => {
 
   return [
     createField(
-      'Flags',
+      l10n.t('Flags'),
       flagToggles(PLACE_FLAG_NAMES, item.flags, flagChange, (bit) =>
         [PLACE_FLAGS.hasClipActions, PLACE_FLAGS.hasName].includes(bit),
       ),
     ),
     createField(
-      'Depth',
+      l10n.t('Depth'),
       numberField(item.depth, (depth) => placement({ depth })),
     ),
     createField(
-      'Character',
+      l10n.t('Character'),
       characterPicker(item.character, (character) => placement({ character })),
     ),
     createField(
-      'Matrix',
+      l10n.t('Matrix'),
       tupleFields(
         [...(item.matrix ?? [1, 0, 0, 1]), ...(item.translate ?? [0, 0])],
         ['a', 'b', 'c', 'd', 'x', 'y'],
@@ -175,29 +176,29 @@ const placementBody = (item: PlaceItem): Node[] => {
       ),
     ),
     createField(
-      'Multiply',
+      l10n.t('Multiply'),
       placementColour(
         'colorTransform',
         item.colorTransform ?? 0xffffffff,
         placement,
       ),
     ),
-    createField('Add', placementColour('colorAdd', item.colorAdd ?? 0, placement)),
+    createField(l10n.t({ message: 'Add', comment: 'colour transform' }), placementColour('colorAdd', item.colorAdd ?? 0, placement)),
     createField(
-      'Ratio',
+      l10n.t('Ratio'),
       numberField(item.ratio ?? 0, (ratio) => placement({ ratio })),
     ),
     createField(
-      'Name',
+      l10n.t('Name'),
       textField(item.name ?? '', (name) => placement({ name })),
     ),
     createField(
-      'Clip depth',
+      l10n.t('Clip depth'),
       numberField(item.clipDepth ?? 0, (clipDepth) => placement({ clipDepth })),
     ),
     ...clips,
     addMenu(
-      'Clip script',
+      l10n.t('Clip script'),
       CLIP_EVENTS.map(([name, bit]) => ({
         id: String(bit),
         label: name,
@@ -206,7 +207,7 @@ const placementBody = (item: PlaceItem): Node[] => {
       (events) =>
         vscode.postMessage({
           kind: 'addScript',
-          label: `${movie().name} @${item.depth} on ${formatBitNames(Number(events), CLIP_EVENTS)}`,
+          label: l10n.t('{0} @{1} on {2}', movie().name, item.depth, formatBitNames(Number(events), CLIP_EVENTS)),
           to: { kind: 'clip', offset: item.offset, events: Number(events) },
         }),
     ),
@@ -256,24 +257,24 @@ export const frameItemBlock = (
         ...common,
         body: () => [
           createField(
-            'Label',
+            l10n.t('Label'),
             textField(item.label, (label) =>
               send({ kind: 'frameLabel', offset: item.offset, label }),
             ),
           ),
           createField(
-            'Flags',
+            l10n.t('Flags'),
             numberField(item.flags, (flags) =>
               send({ kind: 'frameLabel', offset: item.offset, flags }),
             ),
           ),
           createField(
-            'Frame',
+            l10n.t('Frame'),
             numberField(
               item.frame,
               (frame) =>
                 send({ kind: 'frameLabel', offset: item.offset, frame }),
-              'The frame the label names',
+              l10n.t('The frame the label names'),
             ),
           ),
         ],
@@ -285,7 +286,7 @@ export const frameItemBlock = (
         ...common,
         body: () => [
           createField(
-            'Depth',
+            l10n.t('Depth'),
             numberField(item.depth, (depth) =>
               send({ kind: 'removeObjectDepth', offset: item.offset, depth }),
             ),
@@ -297,7 +298,7 @@ export const frameItemBlock = (
         ...common,
         body: () => [
           createField(
-            'Colour',
+            l10n.t('Colour'),
             colourField(
               [
                 (item.color >>> 16) & 255,
@@ -329,15 +330,15 @@ export const frameItemBlock = (
         open: true,
         body: () => [
           createField(
-            'Sprite',
+            l10n.t('Sprite'),
             characterPicker(item.sprite, (sprite) =>
               send({ kind: 'initAction', offset: item.offset, sprite }),
             ),
           ),
           scriptBlock({
-            label: `init #${item.sprite}`,
+            label: l10n.t('init #{0}', item.sprite),
             block: item.block,
-            tab: `${movie().name} #${site.timeline} frame ${site.frame} init #${item.sprite}`,
+            tab: l10n.t('{0} #{1} frame {2} init #{3}', movie().name, site.timeline, site.frame, item.sprite),
             open: true,
           }),
         ],
@@ -346,9 +347,9 @@ export const frameItemBlock = (
       const flow = site.flow?.(item.block);
 
       return scriptBlock({
-        label: `frame ${site.frame} script`,
+        label: l10n.t('frame {0} script', site.frame),
         block: item.block,
-        tab: `${movie().name} #${site.timeline} frame ${site.frame}`,
+        tab: l10n.t('{0} #{1} frame {2}', movie().name, site.timeline, site.frame),
         remove: {
           kind: 'removeItem',
           timeline: site.timeline,
@@ -357,7 +358,7 @@ export const frameItemBlock = (
         },
         onMove: moveItemBy(site),
         open: true,
-        whenLabel: 'Does',
+        whenLabel: l10n.t('Does'),
         when: flow && (() => flow),
       });
     }
@@ -379,7 +380,7 @@ export const buttonRecordBlock = (
   return blockCard({
     key: `record:${id}:${record.offset}`,
     kind: 'buttonRecord',
-    title: `Record ${index}`,
+    title: l10n.t('Record {0}', index),
     summary: summarizeButtonRecord(record),
     onRemove: () => send({ kind: 'removeButtonRecord', id, index }),
     onDuplicate: () =>
@@ -403,19 +404,19 @@ export const buttonRecordBlock = (
     },
     body: () => [
       createField(
-        'States',
+        l10n.t('States'),
         flagToggles(BUTTON_STATES, record.flags, (flags) => write({ flags })),
       ),
       createField(
-        'Character',
+        l10n.t('Character'),
         characterPicker(record.character, (character) => write({ character })),
       ),
       createField(
-        'Depth',
+        l10n.t('Depth'),
         numberField(record.depth, (depth) => write({ depth })),
       ),
       createField(
-        'Matrix',
+        l10n.t('Matrix'),
         tupleFields(
           [...record.matrix, ...record.translate],
           ['a', 'b', 'c', 'd', 'x', 'y'],
@@ -427,13 +428,13 @@ export const buttonRecordBlock = (
         ),
       ),
       createField(
-        'Colour',
+        l10n.t('Colour'),
         colourField(floatsToBytes(record.color), (bytes) =>
           write({ color: bytesToFloats(bytes) }),
         ),
       ),
       createField(
-        'Unknown',
+        l10n.t('Unknown'),
         tupleFields(record.unknown, ['+52', '+56', '+60', '+64'], (unknown) =>
           write({ unknown }),
         ),
@@ -453,40 +454,40 @@ export const textRunBlock = (
   return blockCard({
     key: `run:${character.id}:${record.offset}`,
     kind: 'textRun',
-    title: `Run ${index}`,
-    summary: `font #${record.font} · ${record.glyphs.length} glyphs`,
+    title: l10n.t('Run {0}', index),
+    summary: l10n.t('font #{0} · {1} glyphs', record.font, record.glyphs.length),
     onRemove: () => send({ kind: 'removeTextRecord', id: character.id, index }),
     onDuplicate: () =>
       send({ kind: 'addTextRecord', id: character.id, font: record.font }),
     body: () => [
       createField(
-        'Font',
+        l10n.t('Font'),
         characterPicker(record.font, (font) => write({ font })),
       ),
       createField(
-        'Colour',
+        l10n.t('Colour'),
         colourField(floatsToBytes(record.color), (bytes) =>
           write({ color: bytesToFloats(bytes) }),
         ),
       ),
       createField(
-        'Pen',
+        l10n.t('Pen'),
         tupleFields(record.penOffset, ['x', 'y'], (penOffset) =>
           write({ penOffset }),
         ),
       ),
       createField(
-        'Height',
+        l10n.t('Height'),
         numberField(record.textHeight, (textHeight) => write({ textHeight })),
       ),
       createField(
-        'Unknown',
+        l10n.t('Unknown'),
         tupleFields(record.unknown, ['+20', '+24', '+28', '+32'], (unknown) =>
           write({ unknown }),
         ),
       ),
       createField(
-        'Glyphs',
+        l10n.t('Glyphs'),
         listField(
           record.glyphs
             .map((glyph) => `${glyph.index}:${glyph.advance}`)

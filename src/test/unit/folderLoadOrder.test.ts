@@ -1,5 +1,7 @@
 import * as assert from 'assert';
 import type { LogOutputChannel, Uri } from 'vscode';
+import { explainFileNotLoaded } from '../../features/iniLanguage/explainFileNotLoaded';
+import { explainUnresolvedReference } from '../../features/iniLanguage/explainUnresolvedReference';
 import { compareLoadPositions } from '../../game/install/gameView';
 import { buildStacks } from '../../game/install/installLayers';
 import type { InstallKind, GameId } from '../../game/install/installLayers';
@@ -20,6 +22,7 @@ const makeUri = (scheme: string, path: string): Uri =>
 
 const noEvent = () => ({ dispose: () => undefined });
 const looseFiles = new Map<string, string[]>();
+const configuration = new Map<string, unknown>();
 
 const vscodeStub = {
   FileType: { File: 1, Directory: 2 },
@@ -43,6 +46,10 @@ const vscodeStub = {
       onDidDelete: noEvent,
       dispose: () => undefined,
     }),
+    getConfiguration: () => ({
+      get: (key: string, defaultValue: unknown) => (configuration.has(key) ? configuration.get(key) : defaultValue),
+    }),
+    onDidChangeConfiguration: noEvent,
     onDidChangeTextDocument: noEvent,
     onDidCloseTextDocument: noEvent,
     textDocuments: [],
@@ -196,6 +203,21 @@ suite('Load order per folder', () => {
     ]);
   });
 
+  test("a language's patch archives go ahead of it, the newest first", () => {
+    const sorted = [
+      { layer: 0, archive: 'lang/EnglishAudio.big' },
+      { layer: 0, archive: 'lang/English.big' },
+      { layer: 0, archive: 'lang/englishpatch102.big' },
+      { layer: 0, archive: 'lang/EnglishPatch105.big' },
+      { layer: 0, archive: 'lang/German.big' },
+    ].sort(compareLoadPositions);
+
+    assert.deepStrictEqual(
+      sorted.map(({ archive }) => archive),
+      ['lang/EnglishPatch105.big', 'lang/englishpatch102.big', 'lang/English.big', 'lang/EnglishAudio.big', 'lang/German.big'],
+    );
+  });
+
   test('a file resolves against the stack of the folder holding it', () => {
     const model = makeModel(sources, [makeArchive(bfme2, 'INI.big', [])]);
     const { loadOrder } = model;
@@ -203,6 +225,17 @@ suite('Load order per folder', () => {
     assert.deepStrictEqual(ids(loadOrder.getStack(entryUri(bfme2, 'INI.big', 'data/ini/a.ini'))), ['bfme2']);
     assert.deepStrictEqual(ids(loadOrder.getStack(looseUri(rotwk, 'data/ini/a.ini'))), ['rotwk', 'bfme2']);
     assert.deepStrictEqual(ids(loadOrder.getStack(makeUri('untitled', 'Untitled-1'))), ['edain', 'rotwk', 'bfme2']);
+  });
+
+  test('a file is looked up by its path below the deepest folder or in its archive', () => {
+    const inner = { ...makeSource('inner', 'mod'), baseUri: makeUri('file', `${rotwkMod.baseUri.path}/inner`) };
+    const { loadOrder } = makeModel([inner, ...sources], [makeArchive(rotwk, 'INI.big', [])]);
+
+    assert.strictEqual(loadOrder.getGamePath(makeUri('file', `${inner.baseUri.path}/Data/INI/A.ini`)), 'data/ini/a.ini');
+    assert.strictEqual(loadOrder.getGamePath(looseUri(rotwkMod, 'Data/INI/B.ini')), 'data/ini/b.ini');
+    assert.strictEqual(loadOrder.getGamePath(entryUri(rotwk, 'INI.big', 'Data/INI/C.ini')), 'data/ini/c.ini');
+    assert.strictEqual(loadOrder.getGamePath(makeUri('untitled', 'Untitled-1')), undefined);
+    assert.strictEqual(loadOrder.getGamePath(entryUri(rotwk, 'Missing.big', 'data/ini/c.ini')), undefined);
   });
 
   test('a BFME II movie imports BFME II movies even when ROTWK holds the same names', async () => {
@@ -257,16 +290,19 @@ suite('INI index by load order', () => {
     makeArchive(rotwk, 'INI.big', []),
     makeArchive(rotwk, '___patch.big', []),
     makeArchive(rotwkMod, 'mod.big', []),
+    makeArchive(rotwk, 'lang/English.big', []),
+    makeArchive(rotwk, 'lang/German.big', []),
+    makeArchive(rotwk, 'lang/englishpatch201.big', []),
   ];
 
-  const makeIndex = (files: [Uri, string, string][]) => {
+  const makeIndex = (files: [Uri, string, string, string?][]) => {
     const index = new indexes.SageIniIndex(makeModel(sources, archives), async () => schema, log);
     const reader = index as unknown as {
-      indexText(uri: Uri, entryPath: string, text: string, schema: unknown): void;
+      indexText(uri: Uri, entryPath: string, text: string, schema: unknown, language?: string): void;
     };
 
-    for (const [uri, entryPath, text] of files) {
-      reader.indexText(uri, entryPath, text, schema);
+    for (const [uri, entryPath, text, language] of files) {
+      reader.indexText(uri, entryPath, text, schema, language);
     }
     return index;
   };
@@ -294,11 +330,31 @@ suite('INI index by load order', () => {
       assert.strictEqual(winner(looseUri(rotwkMod, 'data/ini/x.ini')), modLoose);
       assert.deepStrictEqual(
         index.findDefinitions('Object', 'Fighter', looseUri(rotwk, 'data/ini/x.ini')).map(({ uri }) => uri),
-        [rotwkPatch, rotwkIni, bfme2Ini],
+        [rotwkPatch],
       );
       assert.deepStrictEqual(index.findDefinitions('Object', 'RotwkOnly', bfme2Ini), []);
       assert.strictEqual(index.findDefinitions('Object', 'Fighter').length, 4);
       assert.strictEqual(index.findDefinitions('Object', 'Fighter')[0].uri, modLoose);
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test('the uses of a name are those of the asking folder, never another game\'s', () => {
+    const user = (name: string) => `Object ${name}\n  CommandSet = FighterCommandSet\nEnd\n`;
+    const bfme2Ini = entryUri(bfme2, 'INI.big', 'data/ini/object/fighter.ini');
+    const rotwkIni = entryUri(rotwk, 'INI.big', 'data/ini/object/new.ini');
+    const index = makeIndex([
+      [rotwkIni, 'data/ini/object/new.ini', user('RotwkOnly')],
+      [bfme2Ini, 'data/ini/object/fighter.ini', user('Fighter')],
+    ]);
+
+    try {
+      const users = (from?: Uri) => index.findReferences('CommandSet', 'FighterCommandSet', from).map(({ uri }) => uri);
+
+      assert.deepStrictEqual(users(looseUri(bfme2, 'data/ini/x.ini')), [bfme2Ini]);
+      assert.deepStrictEqual(users(looseUri(rotwk, 'data/ini/x.ini')), [rotwkIni, bfme2Ini]);
+      assert.strictEqual(users().length, 2);
     } finally {
       index.dispose();
     }
@@ -323,6 +379,70 @@ suite('INI index by load order', () => {
     }
   });
 
+  test('a string table competes only with tables of the chosen language', () => {
+    const english = entryUri(rotwk, 'lang/English.big', 'data/lotr.str');
+    const german = entryUri(rotwk, 'lang/German.big', 'data/lotr.str');
+    const index = makeIndex([
+      [english, 'data/lotr.str', strings('OBJECT:Fighter', 'Fighter'), 'english'],
+      [german, 'data/lotr.str', strings('OBJECT:Fighter', 'Kaempfer'), 'german'],
+      [looseUri(bfme2, 'data/lotr.str'), 'data/lotr.str', strings('OBJECT:Fighter', 'Any language')],
+    ]);
+
+    try {
+      const from = looseUri(rotwk, 'data/ini/x.ini');
+
+      index.setLanguage('german');
+      assert.strictEqual(index.findString('OBJECT:Fighter', from)?.text, 'Kaempfer');
+      index.setLanguage('english');
+      assert.strictEqual(index.findString('OBJECT:Fighter', from)?.text, 'Fighter');
+      index.setLanguage('french');
+      assert.strictEqual(index.findString('OBJECT:Fighter', from)?.text, 'Any language');
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test('an INI file of a language archive competes only with files of the chosen language', () => {
+    const english = entryUri(rotwk, 'lang/English.big', 'data/ini/commandmap.ini');
+    const german = entryUri(rotwk, 'lang/German.big', 'data/ini/commandmap.ini');
+    const index = makeIndex([
+      [english, 'data/ini/commandmap.ini', object('Fighter'), 'english'],
+      [german, 'data/ini/commandmap.ini', object('Fighter'), 'german'],
+    ]);
+
+    try {
+      const from = looseUri(rotwk, 'data/ini/x.ini');
+      const places = () => index.findDefinitions('Object', 'Fighter', from).map(({ uri }) => uri);
+
+      index.setLanguage('german');
+      assert.ok(places().includes(german));
+      index.setLanguage('english');
+      assert.ok(places().includes(english));
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test("a language's patch archive replaces its string table", () => {
+    const english = entryUri(rotwk, 'lang/English.big', 'data/lotr.str');
+    const patch = entryUri(rotwk, 'lang/englishpatch201.big', 'data/lotr.str');
+    const index = makeIndex([
+      [english, 'data/lotr.str', strings('OBJECT:Fighter', 'Old fighter'), 'english'],
+      [patch, 'data/lotr.str', strings('OBJECT:Fighter', 'Fighter') + strings('OBJECT:Archer', 'Archer'), 'english'],
+    ]);
+
+    try {
+      const from = looseUri(rotwk, 'data/ini/x.ini');
+
+      index.setLanguage('english');
+      assert.strictEqual(index.findString('OBJECT:Fighter', from)?.text, 'Fighter');
+      assert.strictEqual(index.findString('OBJECT:Archer', from)?.text, 'Archer');
+      assert.strictEqual(index.findString('OBJECT:Fighter')?.text, 'Fighter');
+    } finally {
+      index.dispose();
+    }
+  });
+
   test('a macro resolves to the winner of the asking folder', () => {
     const index = makeIndex([
       [entryUri(bfme2, 'INI.big', 'data/ini/gamedata.inc'), 'data/ini/gamedata.inc', '#define HEALTH 100\n'],
@@ -332,6 +452,227 @@ suite('INI index by load order', () => {
     try {
       assert.strictEqual(index.findMacro('HEALTH', looseUri(bfme2, 'a.ini'))?.value, '100');
       assert.strictEqual(index.findMacro('HEALTH', looseUri(rotwk, 'a.ini'))?.value, '200');
+    } finally {
+      index.dispose();
+    }
+  });
+
+  const weapon = (name: string) => `Weapon ${name}\nEnd\n`;
+  const legend = [
+    'LoadSubsystem TheWeaponStore',
+    '  InitFile = Data\\INI\\Weapon.ini',
+    'End',
+    'LoadSubsystem TheThingFactory',
+    '  InitPath = Data\\INI\\Object',
+    'End',
+  ].join('\n');
+  const legendFile = (): [Uri, string, string] => [
+    entryUri(rotwk, 'INI.big', 'data/ini/default/subsystemlegendexpansion1.ini'),
+    'data/ini/default/subsystemlegendexpansion1.ini',
+    legend,
+  ];
+
+  test('a file a higher layer replaces answers for none of its definitions', () => {
+    const modWeapons = looseUri(rotwkMod, 'data/ini/weapon.ini');
+    const rotwkWeapons = entryUri(rotwk, 'INI.big', 'data/ini/weapon.ini');
+    const index = makeIndex([
+      [rotwkWeapons, 'data/ini/weapon.ini', weapon('Sword') + weapon('Bow')],
+      [modWeapons, 'data/ini/weapon.ini', weapon('Sword')],
+    ]);
+
+    try {
+      const from = looseUri(rotwkMod, 'data/ini/object/x.ini');
+
+      assert.deepStrictEqual(index.findDefinitions('Weapon', 'Bow', from), []);
+      assert.deepStrictEqual(index.findDefinitions('Weapon', 'Sword', from).map(({ uri }) => uri), [modWeapons]);
+      assert.strictEqual(index.findDefinitions('Weapon', 'Bow', rotwkWeapons)[0]?.uri, rotwkWeapons);
+      assert.strictEqual(index.findDefinitions('Weapon', 'Sword').length, 2);
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test('a known unloaded file is never loaded and its definitions rank last; any other .ini loads', () => {
+    const unused = looseUri(rotwkMod, 'data/ini/default/weapon.ini');
+    const weapons = looseUri(rotwkMod, 'data/ini/weapon.ini');
+    const object = looseUri(rotwkMod, 'data/ini/object/new.ini');
+    const extra = looseUri(rotwkMod, 'data/ini/weapon2.ini');
+    const index = makeIndex([
+      legendFile(),
+      [unused, 'data/ini/default/weapon.ini', weapon('Sword') + weapon('Axe')],
+      [weapons, 'data/ini/weapon.ini', weapon('Sword')],
+      [object, 'data/ini/object/new.ini', 'Object New\nEnd\n'],
+      [extra, 'data/ini/weapon2.ini', ''],
+    ]);
+
+    try {
+      assert.strictEqual(index.isNeverLoaded(unused), true);
+      assert.strictEqual(index.isNeverLoaded(weapons), false, 'an InitFile of the legend');
+      assert.strictEqual(index.isNeverLoaded(object), false, 'below an InitPath of the legend');
+      assert.strictEqual(index.isNeverLoaded(extra), false, 'an .ini the legend misses still loads');
+      assert.deepStrictEqual(index.findDefinitions('Weapon', 'Sword', weapons).map(({ uri }) => uri), [weapons, unused]);
+      assert.strictEqual(index.findDefinitions('Weapon', 'Axe', weapons)[0]?.uri, unused);
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test('only a BFME II or ROTWK stack calls a file unloaded', () => {
+    const unusedIn = (source: ArchiveSource) => looseUri(source, 'data/ini/default/weapon.ini');
+    const mod = makeSource('mod', 'mod');
+    const model = makeModel([mod, ...sources], archives);
+    const index = new indexes.SageIniIndex(model, async () => schema, log);
+    const reader = index as unknown as {
+      indexText(uri: Uri, entryPath: string, text: string, schema: unknown): void;
+    };
+
+    for (const source of [mod, rotwkMod, rotwk]) {
+      reader.indexText(looseUri(source, 'data/ini/default/subsystemlegendexpansion1.ini'), 'data/ini/default/subsystemlegendexpansion1.ini', legend, schema);
+      reader.indexText(unusedIn(source), 'data/ini/default/weapon.ini', weapon('Axe'), schema);
+    }
+
+    try {
+      assert.strictEqual(index.isNeverLoaded(unusedIn(mod)), true, 'a mod stating no game is taken for its default game');
+      configuration.set('bigfs.ini.game', 'bfme1');
+      assert.strictEqual(index.isNeverLoaded(unusedIn(mod)), false, 'a mod stating no game, read as BFME');
+      assert.strictEqual(index.isNeverLoaded(unusedIn(rotwkMod)), true, 'a mod stating its game');
+      assert.strictEqual(index.isNeverLoaded(unusedIn(rotwk)), true, 'an install');
+    } finally {
+      configuration.clear();
+      index.dispose();
+    }
+  });
+
+  test('a stack with no legend calls nothing unloaded', () => {
+    const extra = looseUri(rotwkMod, 'data/ini/weapon2.ini');
+    const index = makeIndex([[extra, 'data/ini/weapon2.ini', weapon('Axe')]]);
+
+    try {
+      assert.strictEqual(index.isNeverLoaded(extra), false);
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test('a legend with no entries is no legend', () => {
+    const stray = looseUri(rotwkMod, 'data/ini/stray.inc');
+    const index = makeIndex([
+      [looseUri(rotwkMod, 'data/ini/default/subsystemlegendexpansion1.ini'), 'data/ini/default/subsystemlegendexpansion1.ini', '; emptied\nLoadSubsystem\n'],
+      [stray, 'data/ini/stray.inc', weapon('Axe')],
+    ]);
+
+    try {
+      assert.strictEqual(index.isNeverLoaded(stray), false);
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test('a file a loaded file includes is loaded through it, every level down', () => {
+    const weapons = looseUri(rotwkMod, 'data/ini/weapon.ini');
+    const included = looseUri(rotwkMod, 'data/ini/includes/bows.inc');
+    const nested = looseUri(rotwkMod, 'data/ini/includes/longbows.inc');
+    const orphan = looseUri(rotwkMod, 'data/ini/includes/axes.inc');
+    const index = makeIndex([
+      legendFile(),
+      [weapons, 'data/ini/weapon.ini', '#include "Includes\\Bows.inc"\n'],
+      [included, 'data/ini/includes/bows.inc', '#include "..\\Includes\\LongBows.inc"\n'],
+      [nested, 'data/ini/includes/longbows.inc', weapon('LongBow')],
+      [orphan, 'data/ini/includes/axes.inc', weapon('Axe')],
+    ]);
+
+    try {
+      assert.strictEqual(index.isNeverLoaded(included), false);
+      assert.strictEqual(index.isNeverLoaded(nested), false);
+      assert.strictEqual(index.isNeverLoaded(orphan), true);
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test('an unresolved reference says whether a replaced copy, an unloaded file or nothing defines it', () => {
+    const modWeapons = looseUri(rotwkMod, 'data/ini/weapon.ini');
+    const index = makeIndex([
+      legendFile(),
+      [entryUri(rotwk, 'INI.big', 'data/ini/weapon.ini'), 'data/ini/weapon.ini', weapon('Sword') + weapon('Bow')],
+      [modWeapons, 'data/ini/weapon.ini', weapon('Sword')],
+      [looseUri(rotwkMod, 'data/ini/default/weapon.ini'), 'data/ini/default/weapon.ini', weapon('Axe')],
+    ]);
+
+    try {
+      const explain = (name: string) =>
+        explainUnresolvedReference(index, name, ['Weapon'], looseUri(rotwkMod, 'data/ini/object/x.ini'));
+
+      assert.strictEqual(explain('Bow'), "'Bow' is defined only in a copy of weapon.ini that the one in edain (loose) replaces");
+      assert.strictEqual(explain('Axe'), "'Axe' is defined only in weapon.ini, a file the game never loads");
+      assert.strictEqual(explain('Mace'), "No Weapon named 'Mace' is defined in the workspace");
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test('reading a file again decides again which files load', () => {
+    const weapons = looseUri(rotwkMod, 'data/ini/weapon.ini');
+    const stray = looseUri(rotwkMod, 'data/ini/stray.inc');
+    const index = makeIndex([
+      legendFile(),
+      [weapons, 'data/ini/weapon.ini', weapon('Sword')],
+      [stray, 'data/ini/stray.inc', weapon('Axe')],
+    ]);
+    const reader = index as unknown as {
+      indexText(uri: Uri, entryPath: string, text: string, schema: unknown): void;
+    };
+
+    try {
+      assert.strictEqual(index.isNeverLoaded(stray), true);
+      reader.indexText(weapons, 'data/ini/weapon.ini', `#include "stray.inc"\n${weapon('Sword')}`, schema);
+      assert.strictEqual(index.isNeverLoaded(stray), false);
+      reader.indexText(weapons, 'data/ini/weapon.ini', weapon('Sword'), schema);
+      assert.strictEqual(index.isNeverLoaded(stray), true);
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test("dropping a mod's copy of a file lets the copy beneath answer again", () => {
+    const modWeapons = looseUri(rotwkMod, 'data/ini/weapon.ini');
+    const rotwkWeapons = entryUri(rotwk, 'INI.big', 'data/ini/weapon.ini');
+    const index = makeIndex([
+      [rotwkWeapons, 'data/ini/weapon.ini', weapon('Sword') + weapon('Bow')],
+      [modWeapons, 'data/ini/weapon.ini', weapon('Sword')],
+    ]);
+    const reader = index as unknown as { purge(rootKey: string): void };
+
+    try {
+      const from = looseUri(rotwkMod, 'data/ini/object/x.ini');
+
+      assert.deepStrictEqual(index.findDefinitions('Weapon', 'Bow', from), []);
+      reader.purge(modWeapons.path.toLowerCase());
+      assert.strictEqual(index.findDefinitions('Weapon', 'Bow', from)[0]?.uri, rotwkWeapons);
+      assert.strictEqual(index.findReplacement(rotwkWeapons, from), undefined);
+    } finally {
+      index.dispose();
+    }
+  });
+
+  test('a file the game does not load says why on its first line', () => {
+    const replaced = entryUri(rotwk, 'INI.big', 'data/ini/weapon.ini');
+    const unused = entryUri(rotwk, 'INI.big', 'data/ini/default/weapon.ini');
+    const patch = entryUri(rotwk, '___patch.big', 'data/ini/weapon.ini');
+    const index = makeIndex([
+      legendFile(),
+      [replaced, 'data/ini/weapon.ini', weapon('Sword')],
+      [patch, 'data/ini/weapon.ini', weapon('Sword')],
+      [unused, 'data/ini/default/weapon.ini', weapon('Axe')],
+    ]);
+
+    try {
+      assert.strictEqual(
+        explainFileNotLoaded(index, replaced),
+        'The game loads the copy of weapon.ini in rotwk › ___patch.big instead of this one',
+      );
+      assert.match(explainFileNotLoaded(index, unused) ?? '', /^The game never loads weapon\.ini:/);
+      assert.strictEqual(explainFileNotLoaded(index, patch), undefined);
     } finally {
       index.dispose();
     }

@@ -3,6 +3,7 @@ import { createSoundButton } from './createSoundButton';
 import { element } from './element';
 import { countScripts, describePlayerList, describeScript } from './scriptTreeText';
 import type { ScriptTreeNode, SideEntry, SoundCall } from './scriptTreeText';
+import { l10n } from '../../core/l10n';
 
 export interface ScriptTreeOptions {
   editable: boolean;
@@ -49,36 +50,42 @@ const renderCallsAfter = (
     ? [document.createTextNode(`${title} `), ...joinCalls(list, '; ', options)]
     : [];
 
+export const SCRIPT_PATH_ATTRIBUTE = 'data-script-path';
+
 const renderNodes = (
   nodes: readonly ScriptTreeNode[],
   parent: HTMLElement,
   options: ScriptTreeOptions,
+  path: readonly number[],
 ): void => {
-  for (const node of nodes) {
+  for (const [place, node] of nodes.entries()) {
+    const nodePath = [...path, place].join('/');
     const box = element('input');
 
     box.type = 'checkbox';
     box.checked = node.active;
-    box.title = 'Active';
+    box.title = l10n.t('Active');
     box.disabled = !options.editable;
     box.onchange = () => options.onSetActive(node.activeAt, box.checked);
     if (node.kind === 'group') {
       const group = element('details', undefined, 'script');
       const summary = element('summary');
 
+      group.setAttribute(SCRIPT_PATH_ATTRIBUTE, nodePath);
       summary.append(
         box,
         document.createTextNode(
-          ` ${node.name}${node.subroutine ? ' (subroutine)' : ''}`,
+          ` ${node.name}${node.subroutine ? l10n.t(' (subroutine)') : ''}`,
         ),
       );
       group.append(summary);
-      renderNodes(node.children as ScriptTreeNode[], group, options);
+      renderNodes(node.children as ScriptTreeNode[], group, options, [...path, place]);
       parent.append(group);
     } else {
       const item = element('div', undefined, 'script');
       const label = element('label');
 
+      item.setAttribute(SCRIPT_PATH_ATTRIBUTE, nodePath);
       label.append(box, document.createTextNode(describeScript(node)));
       if (node.comment) {
         label.title = node.comment;
@@ -87,10 +94,10 @@ const renderNodes = (
       const parts = [
         node.conditions.length
           ? [
-              document.createTextNode('IF '),
+              document.createTextNode(l10n.t('IF ')),
               ...node.conditions.flatMap((and, at) => [
-                ...(at ? [document.createTextNode(' OR ')] : []),
-                ...joinCalls(and, ' AND ', options),
+                ...(at ? [document.createTextNode(l10n.t(' OR '))] : []),
+                ...joinCalls(and, l10n.t(' AND '), options),
               ]),
             ]
           : [],
@@ -120,7 +127,7 @@ export const createScriptTree = (
   scripts.append(
     element(
       'summary',
-      `Scripts (${lists.reduce((sum, list) => sum + countScripts(list), 0)})`,
+      l10n.t('Scripts ({0})', lists.reduce((sum, list) => sum + countScripts(list), 0)),
     ),
   );
   lists.forEach((list, slot) => {
@@ -135,8 +142,27 @@ export const createScriptTree = (
         describePlayerList(list, sides?.[slot], slot, sides !== undefined),
       ),
     );
-    renderNodes(list, player, options);
+    renderNodes(list, player, options, [slot]);
     scripts.append(player);
   });
   return scripts;
+};
+
+export const revealScriptPath = (tree: HTMLElement, path: readonly number[]): boolean => {
+  const target = tree.querySelector<HTMLElement>(`[${SCRIPT_PATH_ATTRIBUTE}="${path.join('/')}"]`);
+
+  if (!target) {
+    return false;
+  }
+  for (let around = target.parentElement; around; around = around.parentElement) {
+    if (around instanceof HTMLDetailsElement) {
+      around.open = true;
+    }
+  }
+  tree.querySelectorAll('.revealed').forEach((other) => other.classList.remove('revealed'));
+  target.classList.add('revealed');
+  target.tabIndex = -1;
+  target.scrollIntoView({ block: 'center' });
+  target.focus({ preventScroll: true });
+  return true;
 };

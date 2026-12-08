@@ -3,10 +3,10 @@ import type { EntryLocator } from './entryLocator';
 import { isRotated, parseMappedImage } from '../formats/mappedImage/mappedImage';
 import type { MappedImage } from '../formats/mappedImage/mappedImage';
 import { encodePng } from '../node/png';
-import { decodeDds, decodeTga } from '../formats/texture/textureTools';
+import { decodeTexture } from '../formats/texture/textureTools';
 import type { RgbaImage } from '../formats/texture/textureTools';
 import type { SageDefinition } from './ini/sageIniTables';
-import { findOpenDocument, readWorkspaceText } from './ini/workspaceText';
+import { findOpenDocument, readWorkspaceLines } from './ini/workspaceText';
 
 const MAX_CACHED = 200;
 
@@ -15,7 +15,7 @@ const MAX_SIDE = 256;
 export const readMappedImage = async (
   definition: SageDefinition,
 ): Promise<MappedImage> => {
-  const text = (await readWorkspaceText(definition.uri)).split(/\r?\n/);
+  const text = await readWorkspaceLines(definition.uri);
 
   return parseMappedImage(
     definition.name,
@@ -32,8 +32,7 @@ export const loadMappedTexture = async (
     const bytes = await locator.read(name, near);
 
     if (bytes) {
-      return (/\.dds$/i.test(name) ? decodeDds(bytes) : decodeTga(bytes))
-        .levels[0];
+      return decodeTexture(name, bytes).levels[0];
     }
   }
 
@@ -93,7 +92,7 @@ export const createMappedImagePreview = (locator: EntryLocator) => {
     );
 
     if (!texture) {
-      return `*Texture \`${image.texture}\` was not found.*`;
+      return vscode.l10n.t('*Texture `{0}` was not found.*', image.texture);
     }
 
     const sx = texture.width / (image.textureWidth ?? texture.width);
@@ -120,7 +119,7 @@ export const createMappedImagePreview = (locator: EntryLocator) => {
       ? [packedHeight, packedWidth]
       : [packedWidth, packedHeight];
 
-    return `![${definition.name}](data:image/png;base64,${Buffer.from(png).toString('base64')})\n\n${image.texture} · ${Math.round(width)}×${Math.round(height)}`;
+    return vscode.l10n.t('![{0}](data:image/png;base64,{1})\n\n{2} · {3}×{4}', definition.name, Buffer.from(png).toString('base64'), image.texture, Math.round(width), Math.round(height));
   };
 
   return (definition: SageDefinition): Promise<string | undefined> => {

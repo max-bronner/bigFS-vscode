@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 export type Rgba = [number, number, number, number];
 
 export type RuStyle =
@@ -51,11 +53,11 @@ export const parseRu = (text: string): RuRun[] => {
           transform: [n[5], n[6], n[7], n[8], n[9], n[10]],
         };
       } else {
-        return fail(`unknown style '${body}'`);
+        return fail(l10n.t('unknown style \'{0}\'', body));
       }
 
       if (n.some((value) => !Number.isFinite(value))) {
-        return fail('a style value is not a number');
+        return fail(l10n.t('a style value is not a number'));
       }
 
       current = { style, triangles: [], lines: [] };
@@ -64,7 +66,7 @@ export const parseRu = (text: string): RuRun[] => {
     }
 
     if (!current) {
-      return fail('a primitive before any style');
+      return fail(l10n.t('a primitive before any style'));
     }
 
     if (
@@ -80,7 +82,7 @@ export const parseRu = (text: string): RuRun[] => {
     ) {
       current.lines.push(...numbers);
     } else {
-      fail(`cannot read '${line}'`);
+      fail(l10n.t('cannot read \'{0}\'', line));
     }
   });
 

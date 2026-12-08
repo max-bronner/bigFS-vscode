@@ -1,11 +1,10 @@
-import { FileType, Uri, window, workspace } from 'vscode';
+import { FileType, Uri, window, workspace, l10n } from 'vscode';
 import { ASSET_CATALOGUE_NAME } from '../../formats/asset/assetCatalogue';
 import { detectInstallKind, isInsideSource } from '../../game/install/installLayers';
 import type { ArchiveSource } from '../../services/archives/archiveSource';
-import { isReadOnlySource } from '../../services/archives/sourceAccess';
 
 export const canHoldCatalogue = (source: ArchiveSource): boolean =>
-  source.kind === 'mod' && !source.base && !isReadOnlySource(source);
+  source.kind === 'mod' && !source.base;
 
 const isInsideInstall = async (
   folder: Uri,
@@ -49,13 +48,13 @@ export const chooseCatalogueTarget = async (
   }
 
   const answer = await window.showWarningMessage(
-    `${catalogue.fsPath} belongs to the game install ${source.label}, which bigFS never changes.`,
+    l10n.t('{0} belongs to the game install {1}, which bigFS never changes.', catalogue.fsPath, source.label),
     {
       modal: true,
       detail:
-        'Override in Folder writes the synced catalogue as asset.dat in a mod folder you choose; the install keeps its own.',
+        l10n.t('Copy to Mod writes the synced catalogue as asset.dat in a mod folder you choose; the install keeps its own.'),
     },
-    'Override in Folder…',
+    l10n.t('Copy to Mod…'),
   );
 
   if (!answer) {
@@ -67,8 +66,8 @@ export const chooseCatalogueTarget = async (
       canSelectFiles: false,
       canSelectFolders: true,
       defaultUri: sources.find(canHoldCatalogue)?.baseUri,
-      openLabel: 'Write Here',
-      title: 'Mod folder that gets the synced asset.dat',
+      openLabel: l10n.t('Write Here'),
+      title: l10n.t('Mod folder that gets the synced asset.dat'),
     })) ?? [];
 
   if (!folder) {
@@ -77,7 +76,7 @@ export const chooseCatalogueTarget = async (
 
   if (await isInsideInstall(folder, sources)) {
     void window.showErrorMessage(
-      `${folder.fsPath} is a game install, which bigFS never writes to. Choose a mod folder.`,
+      l10n.t('{0} is a game install, which bigFS never writes to. Choose a mod folder.', folder.fsPath),
     );
     return undefined;
   }

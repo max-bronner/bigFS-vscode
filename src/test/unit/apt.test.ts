@@ -1,12 +1,15 @@
 import * as assert from 'assert';
 import {
+  AptReader,
   parseAptMovie,
   parseConst,
+  parseFrames,
   parseSpriteFrames,
 } from '../../formats/apt/aptMovie';
 import { decodeBlock, printListing } from '../../formats/apt/aptBytecode';
 import { parseDat, parseRu } from '../../formats/apt/aptGeometry';
 import { buildMovie } from './aptMovieFixtures';
+import { Image } from './aptSynth';
 
 suite('APT movies', () => {
   test('the .const gives the movie offset and its items', () => {
@@ -136,6 +139,40 @@ suite('APT movies', () => {
     assert.throws(
       () => parseConst(magic),
       /Read of 4 bytes at 20 is outside the 20 byte file/,
+    );
+  });
+
+  test('thousands of labels sharing one long string read as one string, and overlapping ones are refused', () => {
+    const buildLabels = (step: number): { apt: Uint8Array; frames: number } => {
+      const apt = new Image();
+      const text = apt.writeString('a'.repeat(60_000));
+
+      apt.align();
+
+      const labels = Array.from({ length: 3000 }, (_, index) =>
+        apt.writeU32(2, text + step * index, 0, 0),
+      );
+      const items = apt.writeU32(...labels);
+
+      const frames = apt.writeU32(labels.length, items);
+
+      return { apt: apt.build(), frames };
+    };
+    const aliased = buildLabels(0);
+    const [frame] = parseFrames(new AptReader(aliased.apt), 1, aliased.frames);
+
+    assert.strictEqual(frame.items.length, 3000);
+    assert.ok(
+      frame.items.every(
+        (item) => item.type === 'frameLabel' && item.label.length === 60_000,
+      ),
+    );
+
+    const overlapping = buildLabels(1);
+
+    assert.throws(
+      () => parseFrames(new AptReader(overlapping.apt), 1, overlapping.frames),
+      /more text than it can hold/,
     );
   });
 });

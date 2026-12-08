@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 export const BACKDROP_KEY = 'SetBackground';
 
 export const BACKDROP_CALL = 'FSCommand:SetBackground';
@@ -16,22 +18,22 @@ export const ENGINE_IMAGES: readonly EngineImage[] = [
   {
     key: /^MainMenu\.Image$/i,
     image: 'LogoWithShadow',
-    basis: 'inferred from retail, as mint binds it',
+    basis: l10n.t('inferred from retail, as mint binds it'),
   },
   {
     key: /^RenderFactionIcon$/i,
     image: 'AptIconMen',
-    basis: "inferred: AptIcon plus the player's side",
+    basis: l10n.t('inferred: AptIcon plus the player\'s side'),
   },
   {
     key: /(^|\.)Portrait$/i,
     image: BLACK,
-    basis: 'inferred: black until something is selected',
+    basis: l10n.t('inferred: black until something is selected'),
   },
   {
     key: new RegExp(`^${BACKDROP_KEY}$`, 'i'),
     image: 'ShellMapLowLOD',
-    basis: 'inferred: the shell background with the shell map off',
+    basis: l10n.t('inferred: the shell background with the shell map off'),
   },
 ];
 

@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 export interface ParticleTemplate {
   label: string;
   detail: string;
@@ -6,8 +8,8 @@ export interface ParticleTemplate {
 
 export const PARTICLE_TEMPLATES: readonly ParticleTemplate[] = [
   {
-    label: 'Fire',
-    detail: 'Rising flames: additive, yellow to red to dark, fading in and out',
+    label: l10n.t('Fire'),
+    detail: l10n.t('Rising flames: additive, yellow to red to dark, fading in and out'),
     body: `  System
     Priority = VERY_LOW_OR_ABOVE
     ParticleName = \${2:fire.tga}
@@ -52,8 +54,8 @@ export const PARTICLE_TEMPLATES: readonly ParticleTemplate[] = [
   End`,
   },
   {
-    label: 'Smoke',
-    detail: 'A slow grey plume that grows, drifts with the wind and fades',
+    label: l10n.t('Smoke'),
+    detail: l10n.t('A slow grey plume that grows, drifts with the wind and fades'),
     body: `  System
     Priority = LOW_OR_ABOVE
     ParticleName = \${2:smoke.tga}
@@ -106,8 +108,8 @@ export const PARTICLE_TEMPLATES: readonly ParticleTemplate[] = [
   End`,
   },
   {
-    label: 'Sparks',
-    detail: 'One burst of small additive sparks thrown out and pulled down',
+    label: l10n.t('Sparks'),
+    detail: l10n.t('One burst of small additive sparks thrown out and pulled down'),
     body: `  System
     Priority = HIGH_OR_ABOVE
     ParticleName = \${2:spark.tga}
@@ -145,9 +147,9 @@ export const PARTICLE_TEMPLATES: readonly ParticleTemplate[] = [
   End`,
   },
   {
-    label: 'Dust cloud',
+    label: l10n.t('Dust cloud'),
     detail:
-      'A low cloud rolling out along the ground, as from a charge or a fall',
+      l10n.t('A low cloud rolling out along the ground, as from a charge or a fall'),
     body: `  System
     Priority = MEDIUM_OR_ABOVE
     ParticleName = \${2:dust.tga}
@@ -188,8 +190,8 @@ export const PARTICLE_TEMPLATES: readonly ParticleTemplate[] = [
   End`,
   },
   {
-    label: 'Magic glow',
-    detail: 'A soft pulsing aura: additive motes rising from a hollow sphere',
+    label: l10n.t('Magic glow'),
+    detail: l10n.t('A soft pulsing aura: additive motes rising from a hollow sphere'),
     body: `  System
     Priority = VERY_LOW_OR_ABOVE
     ParticleName = \${2:glow.tga}
@@ -229,8 +231,8 @@ export const PARTICLE_TEMPLATES: readonly ParticleTemplate[] = [
   End`,
   },
   {
-    label: 'Flash',
-    detail: 'One bright, short, large flash, as at the heart of an explosion',
+    label: l10n.t('Flash'),
+    detail: l10n.t('One bright, short, large flash, as at the heart of an explosion'),
     body: `  System
     Priority = ALWAYS_RENDER
     ParticleName = \${2:flash.tga}

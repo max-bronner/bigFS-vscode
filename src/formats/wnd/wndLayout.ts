@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 export interface WndField {
   key: string;
   value: string;
@@ -121,7 +123,7 @@ export const parseWnd = (text: string): WndLayout => {
     problems.push({
       start: statement.start,
       end: statement.end,
-      message: `${statement.word} is out of place here`,
+      message: l10n.t('{0} is out of place here', statement.word),
     });
 
   const readWindow = (
@@ -140,7 +142,7 @@ export const parseWnd = (text: string): WndLayout => {
       problems.push({
         start: open.start,
         end: open.end,
-        message: `Windows nest more than ${MAX_DEPTH} deep`,
+        message: l10n.t('Windows nest more than {0} deep', MAX_DEPTH),
       });
     }
 
@@ -182,7 +184,7 @@ export const parseWnd = (text: string): WndLayout => {
     problems.push({
       start: open.start,
       end: open.end,
-      message: 'This WINDOW is never closed by END',
+      message: l10n.t('This WINDOW is never closed by END'),
     });
 
     return window;

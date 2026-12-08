@@ -6,6 +6,7 @@ import type { SettingsSection } from '../createPreviewSettings';
 import type { ViewerModel } from './describeModel';
 import { SKIES } from './viewerSettings';
 import type { ViewerSettings } from './viewerSettings';
+import { l10n } from '../../../core/l10n';
 
 const CUSTOM_SKY = 'custom';
 const NO_HOUSE_COLOUR = 'none';
@@ -52,9 +53,7 @@ const describeLevel = (
   { meshes, maxScreenSize }: { meshes: unknown[]; maxScreenSize?: number },
   at: number,
 ) =>
-  `LOD ${at}: ${meshes.length} meshes, ${
-    maxScreenSize === undefined ? 'finest' : `max screen size ${maxScreenSize}`
-  }`;
+  l10n.t('LOD {0}: {1} meshes, {2}', at, meshes.length, maxScreenSize === undefined ? 'finest' : l10n.t('max screen size {0}', maxScreenSize));
 
 export const isShowingBones = (
   picked: boolean | undefined,
@@ -82,25 +81,25 @@ export const createViewControls = (
     sky: kept.sky.toLowerCase(),
   };
   const bones = pressedButton(
-    'Bones',
-    'Bones (B): show the skeleton, attachment points in blue; hover a joint for its name',
+    l10n.t('Bones'),
+    l10n.t('Bones (B): show the skeleton, attachment points in blue; hover a joint for its name'),
     false,
   );
   const names = pressedButton(
-    'Bone names',
-    'Name every bone beside its joint, not only the one under the pointer',
+    l10n.t('Bone names'),
+    l10n.t('Name every bone beside its joint, not only the one under the pointer'),
     choices.showBoneNames,
   );
-  const model = pressedButton('Model', 'Draw the meshes', choices.showMeshes);
+  const model = pressedButton(l10n.t('Model'), l10n.t('Draw the meshes'), choices.showMeshes);
   const textures = pressedButton(
-    'Textures',
-    'Draw the textures; off, every part is one plain colour',
+    l10n.t('Textures'),
+    l10n.t('Draw the textures; off, every part is one plain colour'),
     choices.showTextures,
   );
   const house = element('select');
   const customHouse = element('input');
-  const boxes = pressedButton('Boxes', 'Draw the collision boxes as wireframes', choices.showBoxes);
-  const grid = pressedButton('Grid', 'Draw the ground grid', choices.showGrid);
+  const boxes = pressedButton(l10n.t('Boxes'), l10n.t('Draw the collision boxes as wireframes'), choices.showBoxes);
+  const grid = pressedButton(l10n.t('Grid'), l10n.t('Draw the ground grid'), choices.showGrid);
   const levels = element('select');
   const sky = element('select');
   const customSky = element('input');
@@ -108,18 +107,18 @@ export const createViewControls = (
   let pickedBones = kept.bones ?? undefined;
   let pickedLevel = kept.lod ?? undefined;
 
-  levels.title = 'HLOD level of detail';
-  sky.title = 'Background colour of the view';
+  levels.title = l10n.t('HLOD level of detail');
+  sky.title = l10n.t('Background colour of the view');
   sky.append(
-    ...SKIES.map(([label, value]) => new Option(`Background: ${label}`, value)),
-    new Option('Background: custom…', CUSTOM_SKY),
+    ...SKIES.map(([label, value]) => new Option(l10n.t('Background: {0}', label), value)),
+    new Option(l10n.t('Background: custom…'), CUSTOM_SKY),
   );
   customSky.type = 'color';
-  customSky.title = 'Background colour';
+  customSky.title = l10n.t('Background colour');
   customSky.hidden = true;
-  house.title = 'House colour: the player colour house-coloured parts take';
+  house.title = l10n.t('House colour: the player colour house-coloured parts take');
   customHouse.type = 'color';
-  customHouse.title = 'House colour';
+  customHouse.title = l10n.t('House colour');
   customHouse.hidden = true;
   house.hidden = true;
 
@@ -150,7 +149,7 @@ export const createViewControls = (
   const toggleBones = toggle(
     bones,
     'showBones',
-    (on) => `bones ${on ? 'shown' : 'hidden'}`,
+    (on) => l10n.t('bones {0}', on ? 'shown' : 'hidden'),
   );
 
   const pickBones = () => {
@@ -164,7 +163,7 @@ export const createViewControls = (
   const toggleNames = toggle(
     names,
     'showBoneNames',
-    (on) => `bone names ${on ? 'shown' : 'on hover'}`,
+    (on) => l10n.t('bone names {0}', on ? 'shown' : l10n.t('on hover')),
     'boneNames',
   );
 
@@ -174,23 +173,23 @@ export const createViewControls = (
       pickBones();
     }
   };
-  toggle(model, 'showMeshes', (on) => `model ${on ? 'shown' : 'hidden'}`, 'meshes');
-  toggle(textures, 'showTextures', (on) => `textures ${on ? 'shown' : 'off'}`, 'textures');
+  toggle(model, 'showMeshes', (on) => l10n.t('model {0}', on ? 'shown' : 'hidden'), 'meshes');
+  toggle(textures, 'showTextures', (on) => l10n.t('textures {0}', on ? 'shown' : 'off'), 'textures');
 
   let playerColours: PlayerColour[] = [];
   const setHouseColour = (colour: Rgb | null, label: string) => {
     choices.houseColour = colour;
-    onChange(`house colour ${label}`);
+    onChange(l10n.t('house colour {0}', label));
   };
 
   const setPlayerColours = (next: PlayerColour[]) => {
     const picked = kept.house;
 
-    playerColours = next.length ? next : [{ name: 'Blue', colour: DEFAULT_HOUSE_COLOUR }];
+    playerColours = next.length ? next : [{ name: l10n.t('Blue'), colour: DEFAULT_HOUSE_COLOUR }];
     house.replaceChildren(
-      new Option('No house colour', NO_HOUSE_COLOUR),
-      ...playerColours.map(({ name }, at) => new Option(`House: ${name}`, String(at))),
-      new Option('House: custom…', CUSTOM_HOUSE_COLOUR),
+      new Option(l10n.t('No house colour'), NO_HOUSE_COLOUR),
+      ...playerColours.map(({ name }, at) => new Option(l10n.t('House: {0}', name), String(at))),
+      new Option(l10n.t('House: custom…'), CUSTOM_HOUSE_COLOUR),
     );
     house.value = [...house.options].some((option) => option.value === picked) ? picked : '0';
     if (house.value === NO_HOUSE_COLOUR) {
@@ -225,8 +224,8 @@ export const createViewControls = (
   customHouse.oninput = () => setHouseColour(fromHex(customHouse.value), customHouse.value);
   customHouse.onchange = () => settings.set('customHouse', customHouse.value);
   setPlayerColours([]);
-  toggle(boxes, 'showBoxes', (on) => `boxes ${on ? 'shown' : 'hidden'} (${boxCount})`, 'boxes');
-  toggle(grid, 'showGrid', (on) => `grid ${on ? 'shown' : 'hidden'}`, 'grid');
+  toggle(boxes, 'showBoxes', (on) => l10n.t('boxes {0} ({1})', on ? 'shown' : 'hidden', boxCount), 'boxes');
+  toggle(grid, 'showGrid', (on) => l10n.t('grid {0}', on ? 'shown' : 'hidden'), 'grid');
   levels.onchange = () => {
     choices.lod = Number(levels.value);
     pickedLevel = choices.lod;

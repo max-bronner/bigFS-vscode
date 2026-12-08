@@ -2,6 +2,7 @@ import { EASINGS, compileExpression } from '../../core/expression';
 import type { DetectedTween } from './aptTweenDetection';
 import type { Pose } from './aptPose';
 import type { TimelineOperation } from './aptTimelineEdits';
+import { l10n } from '../../core/l10n';
 
 const PROPERTIES: (keyof Pose)[] = [
   'x',
@@ -18,7 +19,7 @@ export class MotionScriptError extends Error {
     public readonly line: number,
     message: string,
   ) {
-    super(`Line ${line + 1}: ${message}`);
+    super(l10n.t('Line {0}: {1}', line + 1, message));
   }
 }
 
@@ -30,7 +31,7 @@ const parseProperty = (name: string, line: number): keyof Pose => {
   if (!found) {
     throw new MotionScriptError(
       line,
-      `${name} is not a property: ${PROPERTIES.join(', ')}`,
+      l10n.t('{0} is not a property: {1}', name, PROPERTIES.join(', ')),
     );
   }
   return found;
@@ -40,7 +41,7 @@ const parseNumber = (text: string, line: number): number => {
   const value = Number(text);
 
   if (!Number.isFinite(value)) {
-    throw new MotionScriptError(line, `${text} is not a number`);
+    throw new MotionScriptError(line, l10n.t('{0} is not a number', text));
   }
   return value;
 };
@@ -63,7 +64,7 @@ export const parseMotionScript = (source: string): TimelineOperation[] => {
     if (!head) {
       throw new MotionScriptError(
         line,
-        'write [depth N,] frames A-B: what happens',
+        l10n.t('write [depth N,] frames A-B: what happens'),
       );
     }
 
@@ -72,12 +73,12 @@ export const parseMotionScript = (source: string): TimelineOperation[] => {
     const to = head[3] === undefined ? from : Number(head[3]);
 
     if (to < from) {
-      throw new MotionScriptError(line, `frames ${from}-${to} run backwards`);
+      throw new MotionScriptError(line, l10n.t('frames {0}-{1} run backwards', from, to));
     }
 
     const needDepth = (what: string) => {
       if (depth === undefined) {
-        throw new MotionScriptError(line, `${what} needs a depth`);
+        throw new MotionScriptError(line, l10n.t('{0} needs a depth', what));
       }
       return depth;
     };
@@ -102,12 +103,12 @@ export const parseMotionScript = (source: string): TimelineOperation[] => {
         if (!EASINGS[easing]) {
           throw new MotionScriptError(
             line,
-            `${easing} is not an easing: ${Object.keys(EASINGS).join(', ')}`,
+            l10n.t('{0} is not an easing: {1}', easing, Object.keys(EASINGS).join(', ')),
           );
         }
         operations.push({
           op: 'animate',
-          depth: needDepth('a tween'),
+          depth: needDepth(l10n.t('a tween')),
           from,
           to,
           formulas: { [key]: `${start} + (${end} - ${start}) * t` },
@@ -123,7 +124,7 @@ export const parseMotionScript = (source: string): TimelineOperation[] => {
         }
         operations.push({
           op: 'animate',
-          depth: needDepth('a formula'),
+          depth: needDepth(l10n.t('a formula')),
           from,
           to,
           formulas: { [key]: formula[2] },
@@ -165,7 +166,7 @@ export const parseMotionScript = (source: string): TimelineOperation[] => {
       } else {
         throw new MotionScriptError(
           line,
-          `"${action}" is not something a script does`,
+          l10n.t('"{0}" is not something a script does', action),
         );
       }
     }

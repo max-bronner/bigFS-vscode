@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 export interface Chunk {
   type: number;
   payload: Uint8Array;
@@ -18,7 +20,7 @@ export const readChunks = (bytes: Uint8Array): Chunk[] => {
 
     if (start + size > bytes.length) {
       throw new Error(
-        `W3D chunk 0x${type.toString(16)} at ${cursor} runs past the data holding it`,
+        l10n.t('W3D chunk 0x{0} at {1} runs past the data holding it', type.toString(16), cursor),
       );
     }
 

@@ -29,7 +29,7 @@ const createAssetLinkProvider = (
         ),
       );
 
-      link.tooltip = `Open ${reference.candidates[0]}`;
+      link.tooltip = vscode.l10n.t('Open {0}', reference.candidates[0]);
       return link;
     });
   },
@@ -67,7 +67,7 @@ export const registerAssetLinks = (
         }
       }
       void vscode.window.showWarningMessage(
-        `${candidates[0]} is in no archive or folder`,
+        vscode.l10n.t('{0} is in no archive or folder', candidates[0]),
       );
     },
   ),

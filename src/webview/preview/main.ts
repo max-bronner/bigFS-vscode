@@ -10,11 +10,14 @@ import type { MovieControl } from './movie';
 import type { FileUse, FromPreviewPage, ToPreviewPage } from './protocol';
 import { createTexturePage } from './texture';
 import { TEXTURE_SECTION, TEXTURE_SETTINGS } from './previewPageSettings';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromPreviewPage>();
 const main = document.getElementById('main')!;
-const settings = createPreviewSettings(readKeptSettings(), (kept) =>
-  vscode.postMessage({ kind: 'keepSettings', settings: kept }),
+const settings = createPreviewSettings(
+  readKeptSettings(),
+  (changed) => vscode.postMessage({ kind: 'keepSettings', settings: changed }),
+  vscode,
 );
 const textureSettings = settings.section(TEXTURE_SECTION, TEXTURE_SETTINGS);
 const regions = createRegionEditor(
@@ -24,6 +27,7 @@ const regions = createRegionEditor(
 );
 const showTexture = createTexturePage(main, regions, textureSettings, {
   onPopOut: () => vscode.postMessage({ kind: 'popOut' }),
+  onEditImage: () => vscode.postMessage({ kind: 'editImage' }),
 });
 let modelPage: ModelPage | undefined;
 let showUses: ((uses: readonly FileUse[]) => void) | undefined;
@@ -51,7 +55,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPreviewPage>) => {
         frameError = document.createElement('p');
         frameError.className = 'error';
       }
-      frameError.textContent = `Cannot decode this frame: ${data.message}`;
+      frameError.textContent = l10n.t('Cannot decode this frame: {0}', data.message);
       main.append(frameError);
       break;
     }
@@ -92,7 +96,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPreviewPage>) => {
       const error = document.createElement('p');
 
       error.className = 'error';
-      error.textContent = `Cannot preview this file: ${data.message}`;
+      error.textContent = l10n.t('Cannot preview this file: {0}', data.message);
       main.replaceChildren(error);
       break;
     }

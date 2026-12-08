@@ -62,11 +62,20 @@ export const buildGameTree = <T>(files: Iterable<GameFile<T>>): GameNode<T> => {
   return root;
 };
 
-export const compareArchivePaths = (a: string, b: string): number => {
-  const keyA = getArchiveOrderKey(a);
-  const keyB = getArchiveOrderKey(b);
+const LANGUAGE_PATCH_PATTERN = /^((?:.*\\)?lang\\[^\\]+?)patch(\d+)\.big$/;
 
-  return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+const getArchiveRank = (pathInInstall: string): { key: string; patch: number } => {
+  const key = getArchiveOrderKey(pathInInstall);
+  const patch = LANGUAGE_PATCH_PATTERN.exec(key);
+
+  return patch ? { key: `${patch[1]}.big`, patch: Number(patch[2]) } : { key, patch: -1 };
+};
+
+export const compareArchivePaths = (a: string, b: string): number => {
+  const rankA = getArchiveRank(a);
+  const rankB = getArchiveRank(b);
+
+  return rankA.key < rankB.key ? -1 : rankA.key > rankB.key ? 1 : rankB.patch - rankA.patch;
 };
 
 export interface LoadPosition {
@@ -108,6 +117,14 @@ export const indexByName = <T>(root: GameNode<T>): Map<string, GameNode<T>> => {
 
   return byName;
 };
+
+export const findGameNode = <T>(root: GameNode<T>, gamePath: string): GameNode<T> | undefined =>
+  gamePath
+    .replace(/\\/g, '/')
+    .toLowerCase()
+    .split('/')
+    .filter(Boolean)
+    .reduce<GameNode<T> | undefined>((node, segment) => node?.children?.get(segment), root);
 
 export const getGameFiles = <T>(node: GameNode<T>): GameNode<T>[] =>
   node.children

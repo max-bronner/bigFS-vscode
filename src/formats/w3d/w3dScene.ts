@@ -24,6 +24,7 @@ import type {
   SceneTexture,
   SceneTextureAddressing,
 } from "./w3dSceneDraws";
+import { l10n } from '../../core/l10n';
 
 export interface SceneMesh {
   name: string;
@@ -281,9 +282,9 @@ export const isSubObjectNamed = (
     : names.includes(wanted);
 };
 
-const HIDDEN_ATTRIBUTE = "the W3D HIDDEN flag";
+const HIDDEN_ATTRIBUTE = l10n.t('the W3D HIDDEN flag');
 
-const PICK_PROXY = "being a picking proxy";
+const PICK_PROXY = l10n.t('being a picking proxy');
 
 const isBoneBelow = (
   bone: number,
@@ -434,14 +435,14 @@ export const buildW3dScene = async (
   if (!file.meshes.length && !hierarchy) {
     throw new Error(
       animation
-        ? `This is the animation ${animation.name}; its skeleton ${animation.hierarchyName} was not found`
-        : "This W3D file has no meshes",
+        ? l10n.t('This is the animation {0}; its skeleton {1} was not found', animation.name, animation.hierarchyName)
+        : l10n.t('This W3D file has no meshes'),
     );
   }
 
   const matrices = computeBoneMatrices(hierarchy);
   const worn = layers.length
-    ? await swapTextures(file.meshes, layers, loadFile, isSubObjectNamed, hasFile)
+    ? await swapTextures(file.meshes, layers, loadFile, isSubObjectNamed, hasFile, !!decodePng)
     : { meshes: file.meshes, missing: [] };
   const { textures, addressing, missing, playerColours, draws, uvs } = await loadSceneDraws(
     worn.meshes,

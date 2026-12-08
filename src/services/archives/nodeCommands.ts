@@ -10,10 +10,7 @@ export type NodeCommandRun = (targets: VirtualNode[]) => Promise<void>;
 
 export type RegisterNodeCommand = (id: string, run: NodeCommandRun) => void;
 
-const GAME_FOLDER_COMMANDS = new Set([
-  'bigfs.extract',
-  'bigfs.overrideInFolder',
-]);
+const GAME_FOLDER_COMMANDS = new Set(['bigfs.copy', 'bigfs.extract']);
 
 export const createNodeCommandRegistrar = (
   context: ExtensionContext,

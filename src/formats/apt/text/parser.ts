@@ -32,6 +32,7 @@ import {
   u32,
 } from './tokenizer';
 import type { Token } from './tokenizer';
+import { l10n } from '../../../core/l10n';
 
 const readPlacement = (
   bare: Token[],
@@ -53,7 +54,7 @@ const readPlacement = (
 
     if (word.isString) {
       throw new ParseError(
-        'A string here needs a key, as name="..."',
+        l10n.t('A string here needs a key, as name="..."'),
         word.column,
         word.endColumn,
       );
@@ -73,14 +74,14 @@ const readPlacement = (
 
     if (!known) {
       throw new ParseError(
-        `Unexpected "${word.text}"`,
+        l10n.t('Unexpected "{0}"', word.text),
         word.column,
         word.endColumn,
       );
     }
     if (seen.has(word.text)) {
       throw new ParseError(
-        `${word.text} is given twice`,
+        l10n.t('{0} is given twice', word.text),
         word.column,
         word.endColumn,
       );
@@ -90,7 +91,7 @@ const readPlacement = (
       values.some((each) => each.isString || each.key !== undefined)
     ) {
       throw new ParseError(
-        `${word.text} needs ${arity === 1 ? 'a value' : `${arity} values`} after it`,
+        l10n.t('{0} needs {1} after it', word.text, arity === 1 ? l10n.t('a value') : l10n.t('{0} values', arity)),
         word.column,
         word.endColumn,
       );
@@ -119,7 +120,7 @@ const readPlacement = (
 
   if (matrix && (scale || rotation !== undefined)) {
     throw new ParseError(
-      'matrix replaces scale and rot; give one or the other',
+      l10n.t('matrix replaces scale and rot; give one or the other'),
     );
   }
   if (!translate && !scale && rotation === undefined && !matrix) {
@@ -155,7 +156,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
       line: Math.max(0, firstLine),
       column: 0,
       endColumn: lines[Math.max(0, firstLine)]?.length ?? 0,
-      message: `The text must start with "${TEXT_HEADER}"`,
+      message: l10n.t('The text must start with "{0}"', TEXT_HEADER),
     });
     return { movie, problems, ids };
   }
@@ -182,7 +183,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
   };
 
   const readId = (token: Token, isDeclaration = false): number => {
-    const value = u32(token, 'A character id');
+    const value = u32(token, l10n.t('A character id'));
     const offset = token.key !== undefined ? token.key.length + 1 : 0;
 
     ids.push({
@@ -202,7 +203,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         line: child.line,
         column: child.indent,
         endColumn: lines[child.line].length,
-        message: `${what} holds nothing indented under it`,
+        message: l10n.t('{0} holds nothing indented under it', what),
       });
     }
   };
@@ -219,7 +220,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         line: other.line,
         column: other.indent,
         endColumn: lines[other.line].length,
-        message: `${what} holds only its script fence`,
+        message: l10n.t('{0} holds only its script fence', what),
       });
     }
     if (fences.length !== 1) {
@@ -227,7 +228,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         line: (fences[1] ?? node).line,
         column: node.indent,
         endColumn: lines[node.line].length,
-        message: `${what} needs exactly one \`\`\` fence holding its script`,
+        message: l10n.t('{0} needs exactly one ``` fence holding its script', what),
       });
       return undefined;
     }
@@ -239,7 +240,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         line: fences[0].line,
         column: fences[0].indent,
         endColumn: lines[fences[0].line].length,
-        message: 'A fence is ```as, ```asm or ```listing',
+        message: l10n.t('A fence is ```as, ```asm or ```listing'),
       });
       return undefined;
     }
@@ -262,20 +263,20 @@ export const parseMovieText = (text: string): ParsedMovieText => {
 
         fields.finish();
         if (fields.bare.length) {
-          throw new ParseError('A frame action takes no fields');
+          throw new ParseError(l10n.t('A frame action takes no fields'));
         }
 
-        const script = readScript(node, 'An action');
+        const script = readScript(node, l10n.t('An action'));
 
         return script && { ...origin, type: 'action', script };
       }
       case 'label': {
-        reportChildren(node, 'A label');
+        reportChildren(node, l10n.t('A label'));
 
         const [name, ...more] = rest;
 
         if (!name?.isString || name.key !== undefined) {
-          throw new ParseError('label takes its name in quotes');
+          throw new ParseError(l10n.t('label takes its name in quotes'));
         }
 
         const fields = new Fields(more, 'label');
@@ -285,7 +286,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         fields.finish();
         if (fields.bare.length) {
           throw new ParseError(
-            `Unexpected "${fields.bare[0].text}"`,
+            l10n.t('Unexpected "{0}"', fields.bare[0].text),
             fields.bare[0].column,
             fields.bare[0].endColumn,
           );
@@ -314,7 +315,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         const readColor = ([multiply, add]: Token[]) => {
           if (!multiply.text.startsWith('*') || !add.text.startsWith('+')) {
             throw new ParseError(
-              'color takes *r,g,b,a then +r,g,b,a',
+              l10n.t('color takes *r,g,b,a then +r,g,b,a'),
               multiply.column,
               add.endColumn,
             );
@@ -325,13 +326,13 @@ export const parseMovieText = (text: string): ParsedMovieText => {
 
             if (parts.length !== 4) {
               throw new ParseError(
-                'A colour term is four bytes, r,g,b,a',
+                l10n.t('A colour term is four bytes, r,g,b,a'),
                 token.column,
                 token.endColumn,
               );
             }
             return parts.map((part) =>
-              readInteger({ ...token, text: part }, 0, 255, 'A colour byte'),
+              readInteger({ ...token, text: part }, 0, 255, l10n.t('A colour byte')),
             );
           };
           const [r, g, b, a] = bytes(multiply);
@@ -356,11 +357,11 @@ export const parseMovieText = (text: string): ParsedMovieText => {
 
               if (word?.text !== 'action') {
                 throw new ParseError(
-                  'A placement holds only its clip actions, action events=...',
+                  l10n.t('A placement holds only its clip actions, action events=...'),
                 );
               }
 
-              const actionFields = new Fields(more, 'A clip action');
+              const actionFields = new Fields(more, l10n.t('A clip action'));
               const events = u32(
                 actionFields.getRequired('events', child.tokens),
                 'events',
@@ -368,10 +369,10 @@ export const parseMovieText = (text: string): ParsedMovieText => {
 
               actionFields.finish();
 
-              const script = readScript(child, 'A clip action');
+              const script = readScript(child, l10n.t('A clip action'));
 
               if (!script) {
-                throw new ParseError('A clip action needs its script');
+                throw new ParseError(l10n.t('A clip action needs its script'));
               }
               return {
                 line: child.line,
@@ -404,7 +405,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         return item;
       }
       case 'remove': {
-        reportChildren(node, 'A remove');
+        reportChildren(node, l10n.t('A remove'));
 
         const fields = new Fields(rest, 'remove');
         const depth = i32(fields.getRequired('depth', node.tokens), 'depth');
@@ -413,12 +414,12 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         return { ...origin, type: 'remove', depth };
       }
       case 'bg': {
-        reportChildren(node, 'A background colour');
+        reportChildren(node, l10n.t('A background colour'));
 
         const color = rest[0];
 
         if (!color || rest.length > 1 || !/^#[0-9a-f]{8}$/i.test(color.text)) {
-          throw new ParseError('bg takes a colour, #rrggbbaa');
+          throw new ParseError(l10n.t('bg takes a colour, #rrggbbaa'));
         }
 
         const bytes = [1, 3, 5, 7].map((at) =>
@@ -442,12 +443,12 @@ export const parseMovieText = (text: string): ParsedMovieText => {
 
         fields.finish();
 
-        const script = readScript(node, 'An init action');
+        const script = readScript(node, l10n.t('An init action'));
 
         return script && { ...origin, type: 'initAction', sprite, script };
       }
       case 'unknown': {
-        reportChildren(node, 'An unknown item');
+        reportChildren(node, l10n.t('An unknown item'));
 
         const fields = new Fields(rest, 'unknown');
         const type = u32(fields.getRequired('type', node.tokens), 'type');
@@ -457,7 +458,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
       }
       default:
         throw new ParseError(
-          `A frame holds action, label, place, remove, bg, initaction or unknown, not "${head?.text ?? ''}"`,
+          l10n.t('A frame holds action, label, place, remove, bg, initaction or unknown, not "{0}"', head?.text ?? ''),
         );
     }
   };
@@ -475,11 +476,11 @@ export const parseMovieText = (text: string): ParsedMovieText => {
           throw new ParseError('A timeline holds frame blocks: frame <n>');
         }
 
-        const index = u32(number, 'A frame number');
+        const index = u32(number, l10n.t('A frame number'));
 
         if (index !== frames.length) {
           throw new ParseError(
-            `Frames are numbered in order from 0; this one should be ${frames.length}`,
+            l10n.t('Frames are numbered in order from 0; this one should be {0}', frames.length),
             number.column,
             number.endColumn,
           );
@@ -545,7 +546,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
       fields.finish();
       if (fields.bare.length) {
         throw new ParseError(
-          `Unexpected "${fields.bare[0].text}"`,
+          l10n.t('Unexpected "{0}"', fields.bare[0].text),
           fields.bare[0].column,
           fields.bare[0].endColumn,
         );
@@ -576,8 +577,8 @@ export const parseMovieText = (text: string): ParsedMovieText => {
             );
           }
           size = {
-            width: u32({ ...screen, text: match[1] }, 'The width'),
-            height: u32({ ...screen, text: match[2] }, 'The height'),
+            width: u32({ ...screen, text: match[1] }, l10n.t('The width')),
+            height: u32({ ...screen, text: match[2] }, l10n.t('The height')),
             unknown36: unknown36 ? u32(unknown36, 'unknown36') : 33,
           };
         }
@@ -601,7 +602,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
 
         if (!/^#[0-9a-f]{8}$/i.test(colorToken.text)) {
           throw new ParseError(
-            'color takes #rrggbbaa',
+            l10n.t('color takes #rrggbbaa'),
             colorToken.column,
             colorToken.endColumn,
           );
@@ -637,7 +638,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
           glyphs: glyphs?.text
             ? glyphs.text
                 .split(',')
-                .map((part) => u32({ ...glyphs, text: part }, 'A glyph'))
+                .map((part) => u32({ ...glyphs, text: part }, l10n.t('A glyph')))
             : [],
         });
       }
@@ -656,7 +657,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
             const childFields = new Fields(more, word?.text ?? '');
 
             if (word?.text === 'record') {
-              reportChildren(child, 'A button record');
+              reportChildren(child, l10n.t('A button record'));
 
               const states = childFields.getRequired('states', child.tokens);
               const flags =
@@ -669,7 +670,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
                         sum |
                         (bit >= 0
                           ? 1 << bit
-                          : u32({ ...states, text: part }, 'A state'))
+                          : u32({ ...states, text: part }, l10n.t('A state')))
                       );
                     }, 0) >>> 0;
               const depth = i32(
@@ -714,7 +715,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
 
               childFields.finish();
 
-              const script = readScript(child, 'A button action');
+              const script = readScript(child, l10n.t('A button action'));
 
               if (script) {
                 actions.push({
@@ -725,7 +726,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
                 });
               }
             } else {
-              throw new ParseError('A button holds record and action lines');
+              throw new ParseError(l10n.t('A button holds record and action lines'));
             }
           });
         }
@@ -768,9 +769,9 @@ export const parseMovieText = (text: string): ParsedMovieText => {
             const [word, ...more] = child.tokens;
 
             if (word?.text !== 'run') {
-              throw new ParseError('A text holds run lines');
+              throw new ParseError(l10n.t('A text holds run lines'));
             }
-            reportChildren(child, 'A run');
+            reportChildren(child, l10n.t('A run'));
 
             const runFields = new Fields(more, 'run');
             const font = readId(runFields.getRequired('font', child.tokens));
@@ -801,7 +802,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
               false,
             );
             if (!color || !pen) {
-              throw new ParseError('A run needs color r,g,b,a and pen x,y');
+              throw new ParseError(l10n.t('A run needs color r,g,b,a and pen x,y'));
             }
             runs.push({
               line: child.line,
@@ -825,9 +826,9 @@ export const parseMovieText = (text: string): ParsedMovieText => {
                     return {
                       index: u32(
                         { ...glyphs, text: match[1] },
-                        'A glyph index',
+                        l10n.t('A glyph index'),
                       ),
-                      advance: i32({ ...glyphs, text: match[2] }, 'An advance'),
+                      advance: i32({ ...glyphs, text: match[2] }, l10n.t('An advance')),
                     };
                   })
                 : [],
@@ -846,7 +847,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         });
       default:
         throw new ParseError(
-          `"${typeToken.text}" is not a character type`,
+          l10n.t('"{0}" is not a character type', typeToken.text),
           typeToken.column,
           typeToken.endColumn,
         );
@@ -862,7 +863,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
       case 'const':
         attempt(node, () => {
           if (node.tokens.length > 1) {
-            throw new ParseError('const holds its items indented under it');
+            throw new ParseError(l10n.t('const holds its items indented under it'));
           }
         });
         for (const child of node.children) {
@@ -875,22 +876,22 @@ export const parseMovieText = (text: string): ParsedMovieText => {
               );
             }
 
-            const at = u32(index, 'A constant index');
+            const at = u32(index, l10n.t('A constant index'));
 
             if (at !== movie.constants.length) {
               throw new ParseError(
-                `Constants are numbered in order from 0; this one should be ${movie.constants.length}`,
+                l10n.t('Constants are numbered in order from 0; this one should be {0}', movie.constants.length),
                 index.column,
                 index.endColumn,
               );
             }
-            reportChildren(child, 'A constant');
+            reportChildren(child, l10n.t('A constant'));
             return {
               line: child.line,
               index: at,
               value: value.isString
                 ? value.text
-                : u32(value, 'A number constant'),
+                : u32(value, l10n.t('A number constant')),
             };
           });
 
@@ -903,7 +904,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         attempt(node, () => {
           const [, character, from, name, ...more] = node.tokens;
 
-          reportChildren(node, 'An import');
+          reportChildren(node, l10n.t('An import'));
           if (!character || !from?.isString || !name?.isString || more.length) {
             throw new ParseError('An import is import <id> "movie" "name"');
           }
@@ -919,7 +920,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         attempt(node, () => {
           const [, character, name, ...more] = node.tokens;
 
-          reportChildren(node, 'An export');
+          reportChildren(node, l10n.t('An export'));
           if (!character || !name?.isString || more.length) {
             throw new ParseError('An export is export <id> "name"');
           }
@@ -939,7 +940,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
             line: node.line,
             column: node.tokens[1].column,
             endColumn: node.tokens[1].endColumn,
-            message: `Characters are listed by id from 0; this one should be ${expected}`,
+            message: l10n.t('Characters are listed by id from 0; this one should be {0}', expected),
           });
         } else if (character) {
           movie.characters.push(character);
@@ -951,7 +952,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
           line: node.line,
           column: node.indent,
           endColumn: lines[node.line].length,
-          message: `Expected const, import, export or character, not "${keyword(node) ?? ''}"`,
+          message: l10n.t('Expected const, import, export or character, not "{0}"', keyword(node) ?? ''),
         });
     }
   }

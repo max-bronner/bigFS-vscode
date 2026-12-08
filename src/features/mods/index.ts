@@ -1,7 +1,7 @@
 import type { ExtensionContext } from 'vscode';
 import type { Services } from '../../services/createServices';
-import { createNodeCommandRegistrar } from '../../services/archives/nodeCommands';
 import { registerCompareVersions } from './compareVersionsCommand';
+import { registerCopyToMod } from './copyToMod';
 import { registerModCommands } from './modCommands';
 import { registerModDiffCommands } from './modDiffCommands';
 
@@ -10,11 +10,9 @@ export const registerMods = (
   { archives, gameView, explorerSelection, iniDocuments }: Services,
 ): void => {
   context.subscriptions.push(
-    ...registerModCommands(
-      createNodeCommandRegistrar(context, explorerSelection),
-      archives,
-    ),
+    registerCopyToMod(archives, explorerSelection, context.workspaceState),
+    ...registerModCommands(archives),
   );
   context.subscriptions.push(...registerCompareVersions(archives, gameView));
-  registerModDiffCommands(context, gameView, iniDocuments);
+  registerModDiffCommands(context, gameView, iniDocuments, archives);
 };

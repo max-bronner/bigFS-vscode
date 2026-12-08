@@ -16,10 +16,11 @@ import { listFileUses } from './listFileUses';
 import type { PreviewSettings } from '../shared/createPreviewSettings';
 import { MODEL_PAGE_SECTION, MODEL_PAGE_SETTINGS } from './previewPageSettings';
 import type { FileUse, FromPreviewPage, ModelMessage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const OWN = '#own';
 const PARTS_HINT =
-  "A .w3d alone knows only its own HIDDEN flags. The game hides more from the object's INI and scripts: use ▶ Preview object under Used in to see those.";
+  l10n.t('A .w3d alone knows only its own HIDDEN flags. The game hides more from the object\'s INI and scripts: use ▶ Preview object under Used in to see those.');
 const OBJECT_DEFINITION = /^(Object|ChildObject|ObjectReskin)\s/i;
 
 type SectionKey = 'uses' | 'related' | 'textures';
@@ -48,23 +49,25 @@ export const createModelPage = (
   post: (
     message: Extract<
       FromPreviewPage,
-      { kind: 'animation' | 'reveal' | 'previewObject' | 'showModel' }
+      { kind: 'animation' | 'reveal' | 'previewObject' | 'showModel' | 'editModel' }
     >,
   ) => void,
 ): ModelPage => {
-  const usedIn = element('div', 'Looking for the INI lines that name this file…', 'uses');
+  const usedIn = element('div', l10n.t('Looking for the INI lines that name this file…'), 'uses');
   const pageSettings = settings.section(MODEL_PAGE_SECTION, MODEL_PAGE_SETTINGS);
   let thisFile: ClipChoice[] = [];
   let message: ModelMessage | undefined;
   let openedFile = '';
   let pendingClip: { model?: string; file: string } | undefined;
+  let wantedClip: string | undefined;
 
   const requestModel = (file: string | undefined) => {
-    viewer.showStatus(`Loading ${file ?? openedFile}…`);
+    viewer.showStatus(l10n.t('Loading {0}…', file ?? openedFile));
     post({ kind: 'showModel', file });
   };
   const requestClip = (file: string) => {
-    viewer.showStatus(`Loading ${file}…`);
+    viewer.showStatus(l10n.t('Loading {0}…', file));
+    wantedClip = file;
     post({ kind: 'animation', file });
   };
   const pickRelated = (entry: RelatedModel | undefined) => {
@@ -94,12 +97,12 @@ export const createModelPage = (
   const related = createRelatedPicker(pickRelated);
   const texturePicker = createTexturePicker({
     onPick: (textures) => {
-      viewer.showStatus('Loading textures…');
+      viewer.showStatus(l10n.t('Loading textures…'));
       post({ kind: 'showModel', file: message?.relatedFile, textures });
     },
     onListed: (count) => {
       texturesSection.hidden = !count;
-      setSectionTitle(texturesSection, `Texture sets (${count + 1})`);
+      setSectionTitle(texturesSection, l10n.t('Texture sets ({0})', count + 1));
     },
   });
   let detailSwitch: { file?: string } | undefined;
@@ -125,12 +128,14 @@ export const createModelPage = (
 
   const pickClip = (id: string) => {
     if (id === OWN && message?.animation) {
+      wantedClip = undefined;
       viewer.playClip({
         id,
         animation: message.animation,
         skeleton: message.animationSkeleton,
       });
     } else {
+      wantedClip = id;
       post({ kind: 'animation', file: id });
     }
   };
@@ -164,14 +169,20 @@ export const createModelPage = (
     };
     return section;
   };
-  const usesSection = addSection('uses', 'Used in', [usedIn]);
-  const relatedSection = addSection('related', 'Related files', [related.list]);
-  const texturesSection = addSection('textures', 'Texture sets', [texturePicker.list]);
+  const usesSection = addSection('uses', l10n.t('Used in'), [usedIn]);
+  const relatedSection = addSection('related', l10n.t('Related files'), [related.list]);
+  const texturesSection = addSection('textures', l10n.t('Texture sets'), [texturePicker.list]);
 
   relatedSection.hidden = true;
   texturesSection.hidden = true;
   viewer.side.prepend(usesSection, relatedSection, texturesSection);
   viewer.viewBar.prepend(detailPicker.select);
+
+  const editModel = element('button', l10n.t('Edit Model…'));
+
+  editModel.title = l10n.t('Edit this model, its skeleton, clips and textures in Blender or another 3D program; each save there comes back as an unsaved edit here, written into a mod you pick with Ctrl+S');
+  editModel.onclick = () => post({ kind: 'editModel' });
+  viewer.bar.append(editModel);
 
   return {
     show: (next) => {
@@ -181,7 +192,7 @@ export const createModelPage = (
         }
         viewer.setModel(next, true);
         viewer.showStatus(
-          next.missing.length ? `Not found: ${next.missing.join(', ')}` : '',
+          next.missing.length ? l10n.t('Not found: {0}', next.missing.join(', ')) : '',
         );
         return;
       }
@@ -200,7 +211,7 @@ export const createModelPage = (
       listTextures();
       thisFile =
         next.animation && next.skeleton
-          ? [{ id: OWN, label: `${next.animation.name} (this file)` }]
+          ? [{ id: OWN, label: l10n.t('{0} (this file)', next.animation.name) }]
           : [];
       if (keepsClip) {
         viewer.showStatus('');
@@ -217,6 +228,7 @@ export const createModelPage = (
         requestModel(detailSwitch.file);
       }
       if (!isFirst) {
+        wantedClip = undefined;
         viewer.clearClip();
       }
       if (thisFile.length || !isFirst) {
@@ -234,7 +246,7 @@ export const createModelPage = (
     setAnimations: (own, foreign) =>
       viewer.setClips(listFileClips(thisFile, own, foreign)),
     play: ({ file, animation, skeleton }) => {
-      if (message?.skeleton) {
+      if (message?.skeleton && file === wantedClip) {
         viewer.playClip({ id: file, animation, skeleton });
       }
     },
@@ -252,10 +264,10 @@ export const createModelPage = (
       related.setList(opened, files);
       related.show(message?.relatedFile);
       relatedSection.hidden = !files.length;
-      setSectionTitle(relatedSection, `Related files (${files.length})`);
+      setSectionTitle(relatedSection, l10n.t('Related files ({0})', files.length));
     },
     setUses: (uses) => {
-      setSectionTitle(usesSection, uses.length ? `Used in (${uses.length})` : 'Used in');
+      setSectionTitle(usesSection, uses.length ? l10n.t('Used in ({0})', uses.length) : l10n.t('Used in'));
       usedIn.replaceChildren(
         ...listFileUses(
           uses,
@@ -265,9 +277,9 @@ export const createModelPage = (
               return [];
             }
 
-            const preview = element('button', '▶ Preview object');
+            const preview = element('button', l10n.t('▶ Preview object'));
 
-            preview.title = 'Open the object preview on this line: the model as the game draws the object';
+            preview.title = l10n.t('Open the object preview on this line: the model as the game draws the object');
             preview.onclick = () => post({ kind: 'previewObject', uri: use.uri, line: use.line });
             return [' ', preview];
           },

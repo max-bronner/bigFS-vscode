@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { formatCount } from '../../core/messages';
 import { parseAptMovie, parseConst } from '../../formats/apt/aptMovie';
 import { applyAptEdit } from '../../formats/apt/writer/applyAptEdit';
 import { AptImage } from '../../formats/apt/writer/aptImage';
@@ -127,7 +128,7 @@ const closeTabs = async (aptUri: vscode.Uri): Promise<boolean> => {
 
   if (tabs.some((tab) => tab.isDirty)) {
     void vscode.window.showWarningMessage(
-      `${getMovieName(aptUri)} has unsaved changes: save or revert it first`,
+      vscode.l10n.t('{0} has unsaved changes: save or revert it first', getMovieName(aptUri)),
     );
     return false;
   }
@@ -159,19 +160,19 @@ export const renameMovie = async (
   const to =
     newName ??
     (await vscode.window.showInputBox({
-      title: `Rename the movie ${name}`,
+      title: vscode.l10n.t('Rename the movie {0}', name),
       value: name,
       validateInput: (value) =>
         /^[A-Za-z0-9_]+$/.test(value)
           ? undefined
-          : 'Letters, digits and underscores, as the game names movies',
+          : vscode.l10n.t('Letters, digits and underscores, as the game names movies'),
     }));
 
   if (!to || to === name || !/^[A-Za-z0-9_]+$/.test(to)) {
     return undefined;
   }
   if (await findBeside(aptUri, `${to}.apt`, vscode.FileType.File)) {
-    throw new Error(`${to}.apt is already beside ${name}.apt`);
+    throw new Error(vscode.l10n.t('{0}.apt is already beside {1}.apt', to, name));
   }
   if (!(await closeTabs(aptUri))) {
     return undefined;
@@ -238,12 +239,12 @@ export const renameMovie = async (
   }
 
   void vscode.window.showInformationMessage(
-    `Renamed ${name} to ${to}: ${files.length} file${files.length === 1 ? '' : 's'}` +
+    vscode.l10n.t('Renamed {0} to {1}: {2}', name, to, formatCount(files.length, vscode.l10n.t('file'), vscode.l10n.t('files'))) +
       (importers.length
-        ? `, and the imports of ${importers.map((each) => getMovieName(each.uri)).join(', ')}`
+        ? vscode.l10n.t(', and the imports of {0}', importers.map((each) => getMovieName(each.uri)).join(', '))
         : '') +
       (skipped.length
-        ? `. Not updated, as they are read-only: ${skipped.map((each) => getMovieName(each.uri)).join(', ')}`
+        ? vscode.l10n.t('. Not updated, as they are read-only: {0}', skipped.map((each) => getMovieName(each.uri)).join(', '))
         : ''),
   );
   return vscode.Uri.joinPath(folder, `${to}.apt`);
@@ -266,17 +267,19 @@ export const deleteMovie = async (
 
   if (!confirmed) {
     const answer = await vscode.window.showWarningMessage(
-      `Delete the movie ${name} and its ${files.length} file${files.length === 1 ? '' : 's'}?`,
+      vscode.l10n.t('Delete the movie {0} and its {1}?', name, formatCount(files.length, vscode.l10n.t('file'), vscode.l10n.t('files'))),
       {
         modal: true,
         detail: importers.length
-          ? `${importers.map((each) => getMovieName(each.uri)).join(', ')} import${importers.length === 1 ? 's' : ''} it and will no longer resolve.`
-          : 'No other movie in the workspace imports it.',
+          ? (importers.length === 1
+              ? vscode.l10n.t('{0} imports it and will no longer resolve.', getMovieName(importers[0].uri))
+              : vscode.l10n.t('{0} import it and will no longer resolve.', importers.map((each) => getMovieName(each.uri)).join(', ')))
+          : vscode.l10n.t('No other movie in the workspace imports it.'),
       },
-      'Delete',
+      vscode.l10n.t('Delete'),
     );
 
-    if (answer !== 'Delete') {
+    if (answer !== vscode.l10n.t('Delete')) {
       return false;
     }
   }

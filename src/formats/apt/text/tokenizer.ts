@@ -1,3 +1,4 @@
+import { l10n } from '../../../core/l10n';
 export interface Token {
   text: string;
   key?: string;
@@ -26,7 +27,7 @@ const readString = (line: string, start: number): [string, number] => {
     if (char !== '\\') {
       if (char.charCodeAt(0) > 0xff) {
         throw new ParseError(
-          `"${char}" is not Latin-1; a movie string holds Latin-1 only`,
+          l10n.t('"{0}" is not Latin-1; a movie string holds Latin-1 only', char),
           at,
           at + 1,
         );
@@ -46,15 +47,15 @@ const readString = (line: string, start: number): [string, number] => {
         { n: '\n', t: '\t', r: '\r' }[escape as 'n' | 't' | 'r'] ?? escape;
       at += 2;
     } else {
-      throw new ParseError('Unknown escape in a string', at, at + 2);
+      throw new ParseError(l10n.t('Unknown escape in a string'), at, at + 2);
     }
   }
 
   if (line[at] !== '"') {
-    throw new ParseError('A string is not closed', start, line.length);
+    throw new ParseError(l10n.t('A string is not closed'), start, line.length);
   }
   if (text.includes('\0')) {
-    throw new ParseError('A movie string cannot hold NUL', start, at + 1);
+    throw new ParseError(l10n.t('A movie string cannot hold NUL'), start, at + 1);
   }
   return [text, at + 1];
 };
@@ -120,7 +121,7 @@ export const tokenize = (line: string): Token[] => {
     }
 
     if (line[at] === '"') {
-      throw new ParseError('A string must stand apart or follow =', at, at + 1);
+      throw new ParseError(l10n.t('A string must stand apart or follow ='), at, at + 1);
     }
     tokens.push({
       text: line.slice(start, at),
@@ -147,7 +148,7 @@ export const readInteger = (
 
   if (!Number.isSafeInteger(value) || value < min || value > max) {
     throw new ParseError(
-      `${what} must be a whole number from ${min} to ${max}, not "${text}"`,
+      l10n.t('{0} must be a whole number from {1} to {2}, not "{3}"', what, min, max, text),
       token.column,
       token.endColumn,
     );
@@ -174,7 +175,7 @@ export const readFloat = (text: string, token: Token, what: string): number => {
 
   if (value === undefined) {
     throw new ParseError(
-      `${what} must be a number, not "${text}"`,
+      l10n.t('{0} must be a number, not "{1}"', what, text),
       token.column,
       token.endColumn,
     );
@@ -187,7 +188,7 @@ export const readFloats = (token: Token, count: number, what: string): number[] 
 
   if (parts.length !== count) {
     throw new ParseError(
-      `${what} takes ${count} numbers separated by commas`,
+      l10n.t('{0} takes {1} numbers separated by commas', what, count),
       token.column,
       token.endColumn,
     );
@@ -209,7 +210,7 @@ export class Fields {
         this.bare.push(token);
       } else if (this.keyed.has(token.key)) {
         throw new ParseError(
-          `${token.key}= is given twice`,
+          l10n.t('{0}= is given twice', token.key),
           token.column,
           token.endColumn,
         );
@@ -231,7 +232,7 @@ export class Fields {
       const last = line[line.length - 1];
 
       throw new ParseError(
-        `${this.what} needs ${key}=`,
+        l10n.t('{0} needs {1}=', this.what, key),
         line[0]?.column ?? 0,
         last?.endColumn ?? 0,
       );
@@ -244,7 +245,7 @@ export class Fields {
 
     if (token && !token.isString) {
       throw new ParseError(
-        `${key}= takes a quoted string`,
+        l10n.t('{0}= takes a quoted string', key),
         token.column,
         token.endColumn,
       );
@@ -256,7 +257,7 @@ export class Fields {
     for (const [key, token] of this.keyed) {
       if (!this.used.has(key)) {
         throw new ParseError(
-          `${this.what} has no field ${key}`,
+          l10n.t('{0} has no field {1}', this.what, key),
           token.column,
           token.endColumn,
         );

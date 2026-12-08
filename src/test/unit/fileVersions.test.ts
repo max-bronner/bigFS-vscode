@@ -57,6 +57,19 @@ suite('Other versions of a file', () => {
     );
   });
 
+  test('another game\'s retail copy is never the retail original', () => {
+    const { others, retail } = listFileVersions(
+      [
+        { top: BFME2, copies: [copy('loose', BFME2)] },
+        { top: ROTWK, copies: [copy('rotwk', ROTWK, 'INI.big')] },
+      ],
+      'loose',
+    );
+
+    assert.deepStrictEqual(others.map(({ key, isRetail }) => [key, isRetail]), [['rotwk', true]]);
+    assert.strictEqual(retail, undefined);
+  });
+
   test('a label names the archive or folder, the game or mod and the place, and a title both', () => {
     const { others, retail } = listFileVersions(
       [

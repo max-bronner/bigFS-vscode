@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { describeError } from "../../core/errors";
 
 export interface SnapshotDocument<T> extends vscode.CustomDocument {
   snapshot: T;
@@ -66,19 +67,32 @@ export const recordSnapshotEdit = <T, D extends SnapshotDocument<T>>(
 ): void => {
   const before = document.snapshot;
 
+  recordSnapshotStep(events, document, label, after, { undo: () => before, redo: () => after });
+};
+
+export interface SnapshotStep<T> {
+  undo(after: T): T;
+  redo(before: T): T;
+}
+
+export const recordSnapshotStep = <T, D extends SnapshotDocument<T>>(
+  events: SnapshotEditEvents<D>,
+  document: D,
+  label: string,
+  after: T,
+  step: SnapshotStep<T>,
+): void => {
+  const move = (build: (current: T) => T) => () => {
+    try {
+      document.snapshot = build(document.snapshot);
+    } catch (error) {
+      void vscode.window.showErrorMessage(`${label}: ${describeError(error)}`);
+    }
+    redrawSnapshotViews(document);
+  };
+
   document.snapshot = after;
-  events.fire({
-    document,
-    label,
-    undo: () => {
-      document.snapshot = before;
-      redrawSnapshotViews(document);
-    },
-    redo: () => {
-      document.snapshot = after;
-      redrawSnapshotViews(document);
-    },
-  });
+  events.fire({ document, label, undo: move(step.undo), redo: move(step.redo) });
 };
 
 export const saveSnapshot = async <T>(

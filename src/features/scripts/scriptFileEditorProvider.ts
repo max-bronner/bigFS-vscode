@@ -35,6 +35,7 @@ export const renderScriptFileHtml = (
   .script { margin-left: 12px; } .script .calls { margin: 0 0 4px 22px; opacity: 0.8; font-family: var(--vscode-editor-font-family, monospace); font-size: 0.9em; }
   button.play { padding: 0 4px; margin: 0 2px; font-size: 0.85em; cursor: pointer; }
   .script label { display: flex; gap: 4px; align-items: center; }
+  .script.revealed { outline: 1px solid var(--vscode-focusBorder, #3794ff); outline-offset: 1px; background: var(--vscode-list-inactiveSelectionBackground); }
 `,
     body: '<div id="root"></div>',
   });

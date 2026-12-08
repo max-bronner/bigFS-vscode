@@ -1,10 +1,12 @@
 import { getMember, getTargetPath } from './displayObjects';
-import { execute } from './execution';
+import { execute, MAX_STEPS } from './execution';
 import { Halt } from './halt';
 import { createArray, getClipObject, getClipOf } from './objects';
+import { concatStrings } from './operands';
 import { AsObject, formatNumber, toBoolean, toInt32 } from './value';
 import type { BytecodeFunction, Value } from './value';
 import type { Frame, VmState } from './vmState';
+import { l10n } from '../../../core/l10n';
 
 const MAX_CALL_DEPTH = 64;
 
@@ -60,18 +62,23 @@ export const joinArray = (
   separator: string,
 ): string => {
   const length = Math.min(100_000, Math.max(0, toInt32(array.get('length'))));
-  const parts: string[] = [];
+  let text = '';
 
   for (let index = 0; index < length; index++) {
+    if (--vm.budget < 0) {
+      throw new Halt(l10n.t('over {0} instructions in one action', MAX_STEPS));
+    }
+
     const value = array.get(String(index));
 
-    parts.push(
+    text = concatStrings(
+      index ? concatStrings(text, separator) : text,
       value === undefined || value === null || value === array
         ? ''
         : toAvmString(vm, value),
     );
   }
-  return parts.join(separator);
+  return text;
 };
 
 const callBytecode = (
@@ -85,7 +92,7 @@ const callBytecode = (
   const depth = (caller?.depth ?? 0) + 1;
 
   if (depth > MAX_CALL_DEPTH) {
-    throw new Halt('calls nest too deep');
+    throw new Halt(l10n.t('calls nest too deep'));
   }
 
   const def = fn.def;

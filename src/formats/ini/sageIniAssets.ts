@@ -1,4 +1,5 @@
 import type { SageBlock, SageDocument } from './sageIniParser';
+import { l10n } from '../../core/l10n';
 
 export type AssetKind = 'model' | 'animation' | 'texture' | 'sound';
 
@@ -146,30 +147,30 @@ export const findAssetReferences = (parsed: SageDocument): AssetReference[] => {
 };
 
 const KIND_LABELS: Record<AssetKind, string> = {
-  model: 'Model',
-  animation: 'Animation',
-  texture: 'Texture',
-  sound: 'Sound',
+  model: l10n.t('Model'),
+  animation: l10n.t('Animation'),
+  texture: l10n.t('Texture'),
+  sound: l10n.t('Sound'),
 };
 
 export const formatMissingAssetMessage = (
   reference: AssetReference,
   suggestions: string[],
 ): string =>
-  `${KIND_LABELS[reference.kind]} '${reference.name}' has no ${reference.candidates
+  l10n.t('{0} \'{1}\' has no {2}{3} in any archive or folder', KIND_LABELS[reference.kind], reference.name, reference.candidates
     .slice(0, 2)
     .join(
-      ' or ',
-    )}${reference.candidates.length > 2 ? ' (or another texture format)' : ''} in any archive or folder` +
+      l10n.t(' or '),
+    ), reference.candidates.length > 2 ? l10n.t(' (or another texture format)') : '') +
   (suggestions.length
-    ? `; did you mean ${suggestions.map((name) => `'${name}'`).join(', ')}?`
+    ? l10n.t('; did you mean {0}?', suggestions.map((name) => `'${name}'`).join(', '))
     : '');
 
 export const parseSuggestedAssetNames = (message: string): string[] => {
-  const tail = /did you mean (.*)\?$/.exec(message)?.[1] ?? '';
+  const tail = l10n.match('; did you mean {0}?', message)?.[0] ?? '';
 
   return [...tail.matchAll(/'([^']*)'/g)].map((match) => match[1]);
 };
 
 export const isMissingAssetMessage = (message: string): boolean =>
-  /^(Model|Animation|Texture|Sound) '.*' has no /.test(message);
+  l10n.match('{0} \'{1}\' has no {2}{3} in any archive or folder', message) !== undefined;

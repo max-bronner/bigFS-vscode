@@ -107,5 +107,6 @@ export type FromPage =
   | { kind: 'reveal'; line: number }
   | { kind: 'revealDefinition' }
   | { kind: 'showEffectiveDefinition' }
+  | { kind: 'openOnMap' }
   | { kind: 'keepSettings'; settings: Record<string, unknown> }
   | PlaySoundRequest;

@@ -100,7 +100,6 @@ export const listNextChoices = (
     }
   };
 
-  next.push(picks);
   for (const { name, isHeld } of controls.upgrades) {
     if (!isHeld) {
       const on = !hasName(picks.upgrades, name);

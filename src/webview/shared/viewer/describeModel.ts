@@ -1,4 +1,6 @@
 import type { ModelScene } from '../../../formats/w3d/w3dScene';
+import { formatCount } from '../../../core/messages';
+import { l10n } from '../../../core/l10n';
 
 export interface ViewerModel extends ModelScene {
   shownOn?: string;
@@ -12,13 +14,13 @@ export const describeModel = ({
   missing,
 }: ViewerModel): string =>
   [
-    ...(shownOn ? [`shown on ${shownOn}, the model drawn on its skeleton`] : []),
-    `${meshes.length} meshes`,
-    `${meshes.reduce((total, mesh) => total + mesh.indices.length / 3, 0)} triangles`,
+    ...(shownOn ? [l10n.t('shown on {0}, the model drawn on its skeleton', shownOn)] : []),
+    l10n.t('{0} meshes', meshes.length),
+    l10n.t('{0} triangles', meshes.reduce((total, mesh) => total + mesh.indices.length / 3, 0)),
     ...(hierarchy && skeleton
-      ? [`skeleton ${hierarchy} (${skeleton.parents.length} bones)`]
+      ? [l10n.t('skeleton {0} ({1} bones)', hierarchy, skeleton.parents.length)]
       : []),
-    ...(missing.length ? [`textures not found: ${missing.join(', ')}`] : []),
+    ...(missing.length ? [l10n.t('textures not found: {0}', missing.join(', '))] : []),
   ].join(' · ');
 
 export const describeDetailLevels = ({ hlod }: ViewerModel): string => {
@@ -32,13 +34,13 @@ export const describeDetailLevels = ({ hlod }: ViewerModel): string => {
   const { lods, skippedLodCount, aggregates, proxies } = hlod;
 
   return [
-    `${lods.length} level${lods.length === 1 ? '' : 's'} of detail`,
+    l10n.t('{0} of detail', formatCount(lods.length, l10n.t('level'), l10n.t('levels'))),
     ...(skippedLodCount
       ? [
-          `${skippedLodCount} more LOD array${skippedLodCount === 1 ? '' : 's'} in the file past the header's count, which the game does not read`,
+          l10n.t('{0} in the file past the header\'s count, which the game does not read', formatCount(skippedLodCount, l10n.t('more LOD array'), l10n.t('more LOD arrays'))),
         ]
       : []),
-    ...(aggregates.length ? [`aggregates: ${aggregates.join(', ')}`] : []),
-    ...(proxies.length ? [`proxies: ${proxies.join(', ')}`] : []),
+    ...(aggregates.length ? [l10n.t('aggregates: {0}', aggregates.join(', '))] : []),
+    ...(proxies.length ? [l10n.t('proxies: {0}', proxies.join(', '))] : []),
   ].join(' · ');
 };

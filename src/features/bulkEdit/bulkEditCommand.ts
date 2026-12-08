@@ -20,6 +20,7 @@ import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import { readWorkspaceText } from '../../services/ini/workspaceText';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import { registerCommand } from '../../platform/commands';
+import { formatCount } from '../../core/messages';
 
 const LAST_QUERY = 'bigfs.bulkEdit.lastQuery';
 
@@ -31,29 +32,29 @@ const STEPS: {
 }[] = [
   {
     key: 'blocks',
-    title: 'Which blocks?',
-    prompt: 'A top-level keyword, and a name pattern with * and ? if you like',
-    placeHolder: 'Object *Archer*',
+    title: vscode.l10n.t('Which blocks?'),
+    prompt: vscode.l10n.t('A top-level keyword, and a name pattern with * and ? if you like'),
+    placeHolder: vscode.l10n.t('Object *Archer*'),
   },
   {
     key: 'where',
-    title: 'Only where… (optional)',
+    title: vscode.l10n.t('Only where… (optional)'),
     prompt:
-      "Conditions on the block's fields, separated by ;  —  = equals, ~ has the value, != !~, and < <= > >= on numbers",
-    placeHolder: 'Side = Rohan; KindOf ~ INFANTRY',
+      vscode.l10n.t('Conditions on the block\'s fields, separated by ;  —  = equals, ~ has the value, != !~, and < <= > >= on numbers'),
+    placeHolder: vscode.l10n.t('Side = Rohan; KindOf ~ INFANTRY'),
   },
   {
     key: 'field',
-    title: 'Which field?',
+    title: vscode.l10n.t('Which field?'),
     prompt:
-      'A field, Module/Field to name the module (keyword, type or tag), Field[2] for its second value only',
+      vscode.l10n.t('A field, Module/Field to name the module (keyword, type or tag), Field[2] for its second value only'),
     placeHolder: 'ActiveBody/MaxHealth',
   },
   {
     key: 'formula',
-    title: 'New value',
+    title: vscode.l10n.t('New value'),
     prompt:
-      "A formula of x, the value now, and the block's own numeric fields by name; a whole number stays whole",
+      vscode.l10n.t('A formula of x, the value now, and the block\'s own numeric fields by name; a whole number stays whole'),
     placeHolder: 'round(x * 1.1)',
   },
 ];
@@ -71,7 +72,7 @@ const askQuery = async (
 
   for (const [index, step] of STEPS.entries()) {
     const answer = await vscode.window.showInputBox({
-      title: `Bulk edit INI values (${index + 1}/${STEPS.length}): ${step.title}`,
+      title: vscode.l10n.t('Bulk edit INI values ({0}/{1}): {2}', index + 1, STEPS.length, step.title),
       prompt: step.prompt,
       placeHolder: step.placeHolder,
       value: query[step.key],
@@ -169,7 +170,7 @@ export const registerBulkEdit = (
       await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: 'Finding values to change',
+          title: vscode.l10n.t('Finding values to change'),
         },
         async () => {
           const entries = await listArchiveEntries(archiveModel, /\.ini$/i);
@@ -224,35 +225,39 @@ export const registerBulkEdit = (
           {
             needsConfirmation: confirm,
             label: change.block,
-            description: `${change.before} → ${change.after}${change.via ? ` (${change.via})` : ''}`,
+            description: vscode.l10n.t('{0} → {1}{2}', change.before, change.after, change.via ? ` (${change.via})` : ''),
           },
         );
       }
 
       const summary =
-        `${changed} value${changed === 1 ? '' : 's'} in ${blocks} matching block${blocks === 1 ? '' : 's'}` +
-        (touched ? ` across ${touched} file${touched === 1 ? '' : 's'}` : '') +
+        vscode.l10n.t('{0} in {1}', formatCount(changed, vscode.l10n.t('value'), vscode.l10n.t('values')), formatCount(blocks, vscode.l10n.t('matching block'), vscode.l10n.t('matching blocks'))) +
+        (touched ? vscode.l10n.t(' across {0}', formatCount(touched, vscode.l10n.t('file'), vscode.l10n.t('files'))) : '') +
         (result.redirected
-          ? `; ${result.redirected} edited where defined (macro, included file or parent object)`
+          ? vscode.l10n.t('; {0} edited where defined (macro, included file or parent object)', result.redirected)
           : '') +
-        (skipped ? `; ${skipped} left alone, not being numbers` : '') +
+        (skipped ? vscode.l10n.t('; {0} left alone, not being numbers', skipped) : '') +
         (result.unresolved.length
-          ? `; ${result.unresolved.length} cannot be edited: ${result.unresolved.slice(0, 3).join('; ')}`
+          ? vscode.l10n.t('; {0} cannot be edited: {1}', result.unresolved.length, result.unresolved.slice(0, 3).join('; '))
           : '') +
         (unwritable.length
-          ? `; ${unwritable.length} in base game archives, which are read-only`
+          ? vscode.l10n.t('; {0} in base game archives, which are read-only', unwritable.length)
           : '');
 
       if (unwritable.length) {
         void offerOverride(
           archiveModel,
           readOnlyFiles.map((uri) => vscode.Uri.parse(uri)),
-          `${unwritable.length} value${unwritable.length === 1 ? '' : 's'} are defined in ${readOnlyFiles.length} base game file${readOnlyFiles.length === 1 ? '' : 's'}, which are never changed. Override them in a folder of your mod, then run the edit again.`,
+          vscode.l10n.t(
+            '{0} are defined in {1}, which are never changed. Override them in a folder of your mod, then run the edit again.',
+            formatCount(unwritable.length, vscode.l10n.t('value'), vscode.l10n.t('values')),
+            formatCount(readOnlyFiles.length, vscode.l10n.t('base game file'), vscode.l10n.t('base game files')),
+          ),
         );
       }
       if (!changed) {
         void vscode.window.showInformationMessage(
-          `Nothing to change: ${summary}`,
+          vscode.l10n.t('Nothing to change: {0}', summary),
         );
         return 0;
       }
@@ -267,20 +272,20 @@ export const registerBulkEdit = (
 
       if (confirm) {
         void vscode.window.showInformationMessage(
-          `${summary}. Review them in the refactor preview, then apply.`,
+          vscode.l10n.t('{0}. Review them in the refactor preview, then apply.', summary),
         );
       }
       if (
         confirm &&
         inArchives.length &&
         (await vscode.window.showWarningMessage(
-          `Save ${inArchives.length} value${inArchives.length === 1 ? '' : 's'} into ${archives.size} archive${archives.size === 1 ? '' : 's'}?`,
+          vscode.l10n.t('Save {0} into {1}?', formatCount(inArchives.length, vscode.l10n.t('value'), vscode.l10n.t('values')), formatCount(archives.size, vscode.l10n.t('archive'), vscode.l10n.t('archives'))),
           {
             modal: true,
-            detail: `${[...archives].join(', ')}. Each archive is rewritten once; you can undo it afterwards.`,
+            detail: vscode.l10n.t('{0}. Each archive is rewritten once; you can undo it afterwards.', [...archives].join(', ')),
           },
-          'Save',
-        )) !== 'Save'
+          vscode.l10n.t('Save'),
+        )) !== vscode.l10n.t('Save')
       ) {
         return 0;
       }
@@ -305,11 +310,11 @@ export const registerBulkEdit = (
 
         void vscode.window
           .showInformationMessage(
-            `Saved ${inArchives.length} value${inArchives.length === 1 ? '' : 's'} into ${archives.size} archive${archives.size === 1 ? '' : 's'}.`,
-            'Undo',
+            vscode.l10n.t('Saved {0} into {1}.', formatCount(inArchives.length, vscode.l10n.t('value'), vscode.l10n.t('values')), formatCount(archives.size, vscode.l10n.t('archive'), vscode.l10n.t('archives'))),
+            vscode.l10n.t('Undo'),
           )
           .then(async (answer) => {
-            if (answer === 'Undo') {
+            if (answer === vscode.l10n.t('Undo')) {
               await restoreEntries(archiveModel, saved);
             }
           });

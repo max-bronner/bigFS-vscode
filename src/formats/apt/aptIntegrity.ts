@@ -5,6 +5,7 @@ import { parseAptMovie, parseConst, parseSpriteFrames } from './aptMovie';
 import type { AptMovie, Character, ConstFile, Frame } from './aptMovie';
 import { describeError } from '../../core/errors';
 import { decodeWindows1252 } from '../../core/windows1252';
+import { l10n } from '../../core/l10n';
 
 export type Severity = 'error' | 'warning' | 'info';
 
@@ -48,7 +49,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
   let movie: AptMovie;
 
   if (!constBytes) {
-    report('error', `${constName} is missing: the movie cannot be loaded`, {
+    report('error', l10n.t('{0} is missing: the movie cannot be loaded', constName), {
       file: constName,
     });
     return problems;
@@ -59,7 +60,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
   } catch (error) {
     report(
       'error',
-      `The movie does not parse: ${describeError(error)}`,
+      l10n.t('The movie does not parse: {0}', describeError(error)),
     );
     return problems;
   }
@@ -73,7 +74,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
 
   if (!datBytes) {
     if (characters.some((character) => character.type === 'image')) {
-      report('error', `${datName} is missing: no image can find its texture`, {
+      report('error', l10n.t('{0} is missing: no image can find its texture', datName), {
         file: datName,
       });
     }
@@ -95,7 +96,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
     } catch (error) {
       report(
         'error',
-        `The script ${where} does not decode: ${describeError(error)}`,
+        l10n.t('The script {0} does not decode: {1}', where, describeError(error)),
         { character },
       );
     }
@@ -103,7 +104,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
   const checkFrames = (frames: Frame[], owner: Character) => {
     frames.forEach((frame, index) => {
       for (const item of frame.items) {
-        const where = `in frame ${index} of ${describe(owner)}`;
+        const where = l10n.t('in frame {0} of {1}', index, describe(owner));
 
         if (item.type === 'action' || item.type === 'initAction') {
           checkBlock(item.block, where, owner.id);
@@ -111,12 +112,12 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
           if (item.character !== undefined && !characters[item.character]) {
             report(
               'error',
-              `${where} places #${item.character}, which does not exist`,
+              l10n.t('{0} places #{1}, which does not exist', where, item.character),
               { character: owner.id },
             );
           }
           item.clipActions?.forEach((clip) =>
-            checkBlock(clip.block, `${where} on @${item.depth}`, owner.id),
+            checkBlock(clip.block, l10n.t('{0} on @{1}', where, item.depth), owner.id),
           );
         }
       }
@@ -137,7 +138,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
         } catch (error) {
           report(
             'error',
-            `The timeline of ${describe(character)} does not parse: ${describeError(error)}`,
+            l10n.t('The timeline of {0} does not parse: {1}', describe(character), describeError(error)),
             { character: character.id },
           );
         }
@@ -150,7 +151,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
         if (!bytes) {
           report(
             'error',
-            `${describe(character)}: its geometry ${file} is missing`,
+            l10n.t('{0}: its geometry {1} is missing', describe(character), file),
             { character: character.id, file },
           );
           break;
@@ -163,7 +164,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
             ) {
               report(
                 'error',
-                `${describe(character)}: ${file} samples #${run.style.character}, which is not an image`,
+                l10n.t('{0}: {1} samples #{2}, which is not an image', describe(character), file, run.style.character),
                 { character: character.id, file },
               );
             }
@@ -184,7 +185,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
         if (character.texture !== character.id) {
           report(
             'info',
-            `${describe(character)} names texture ${character.texture}; the shipped movies always name their own id`,
+            l10n.t('{0} names texture {1}; the shipped movies always name their own id', describe(character), character.texture),
             { character: character.id },
           );
         }
@@ -192,7 +193,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
           if (datBytes) {
             report(
               'error',
-              `${describe(character)}: ${datName} has no line for texture ${character.texture}`,
+              l10n.t('{0}: {1} has no line for texture {2}', describe(character), datName, character.texture),
               { character: character.id, file: datName },
             );
           }
@@ -207,11 +208,11 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
         if (!bytes) {
           report(
             'error',
-            `${describe(character)}: its texture ${file} is missing`,
+            l10n.t('{0}: its texture {1} is missing', describe(character), file),
             { character: character.id, file },
           );
         } else if (!size) {
-          report('error', `${describe(character)}: ${file} is not a TGA`, {
+          report('error', l10n.t('{0}: {1} is not a TGA', describe(character), file), {
             character: character.id,
             file,
           });
@@ -228,7 +229,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
           ) {
             report(
               'warning',
-              `${describe(character)}: the box ${location.rect.join(' ')} is not inside the ${size.width}×${size.height} ${file}`,
+              l10n.t('{0}: the box {1} is not inside the {2}×{3} {4}', describe(character), location.rect.join(' '), size.width, size.height, file),
               { character: character.id, file },
             );
           }
@@ -240,20 +241,20 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
           if (!characters[record.character]) {
             report(
               'error',
-              `${describe(character)} shows #${record.character}, which does not exist`,
+              l10n.t('{0} shows #{1}, which does not exist', describe(character), record.character),
               { character: character.id },
             );
           }
         }
         character.actions.forEach((action) =>
-          checkBlock(action.block, `of ${describe(character)}`, character.id),
+          checkBlock(action.block, l10n.t('of {0}', describe(character)), character.id),
         );
         break;
       case 'editText':
         if (!isKind(character.font, 'font', 'placeholder')) {
           report(
             'info',
-            `${describe(character)} uses font #${character.font}, which is not a font`,
+            l10n.t('{0} uses font #{1}, which is not a font', describe(character), character.font),
             { character: character.id },
           );
         }
@@ -265,7 +266,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
     if (!characters[entry.character]) {
       report(
         'error',
-        `The export "${entry.name}" names #${entry.character}, which does not exist`,
+        l10n.t('The export "{0}" names #{1}, which does not exist', entry.name, entry.character),
       );
     }
   }
@@ -273,7 +274,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
     if (!isKind(entry.character, 'placeholder')) {
       report(
         'error',
-        `The import ${entry.movie}:${entry.name} fills #${entry.character}, which is not an import slot`,
+        l10n.t('The import {0}:{1} fills #{2}, which is not an import slot', entry.movie, entry.name, entry.character),
         { character: entry.character },
       );
     }
@@ -282,7 +283,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
     if (!usedDat.has(id)) {
       report(
         'warning',
-        `${datName} has a line for texture ${id}, which no image uses`,
+        l10n.t('{0} has a line for texture {1}, which no image uses', datName, id),
         { file: datName },
       );
     }
@@ -290,7 +291,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
 
   for (const file of (await access.list(`${name}_geometry`)) ?? []) {
     if (/\.ru$/i.test(file) && !usedGeometry.has(file.toLowerCase())) {
-      report('warning', `${name}_geometry/${file} belongs to no shape`, {
+      report('warning', l10n.t('{0}_geometry/{1} belongs to no shape', name, file), {
         file: `${name}_geometry/${file}`,
       });
     }
@@ -305,7 +306,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
       file.toLowerCase().startsWith(prefix) &&
       !usedTextures.has(path.toLowerCase())
     ) {
-      report('warning', `${path} is used by no image`, { file: path });
+      report('warning', l10n.t('{0} is used by no image', path), { file: path });
     }
   }
 

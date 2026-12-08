@@ -8,6 +8,7 @@ import { OPERATORS, STACK_EFFECT } from './aptDecompiler';
 import { ConstItem } from './aptMovie';
 import { Expr, FuncDef, Keyword, Operand, Stmt } from './aptScriptSyntax';
 import { AptImage } from './writer/aptImage';
+import { l10n } from '../../core/l10n';
 
 type Emitted =
   | { label: string }
@@ -67,6 +68,7 @@ class ConstTable {
 class Lowering {
   public readonly out: Emitted[] = [];
   private fresh = 0;
+  private statementStart = 0;
 
   public constructor(
     private readonly constants: ConstTable,
@@ -121,6 +123,12 @@ class Lowering {
       if (value >= 0 && value <= 0xffffffff) {
         return this.emit('EA_PushLong', value);
       }
+    }
+
+    if (Number.isInteger(value) && Math.fround(value) !== value) {
+      throw new CompileError(
+        l10n.t('{0} cannot be stored: a whole number below -32768 or above 4294967295 becomes a 32-bit float, which does not hold this one exactly', value),
+      );
     }
 
     this.emit('EA_PushFloat', Math.fround(value));
@@ -178,12 +186,18 @@ class Lowering {
 
         return this.emit('GetMember');
       case 'pop':
+        if (this.out.length !== this.statementStart) {
+          throw new CompileError(
+            l10n.t('pop() must come before anything else its statement evaluates'),
+          );
+        }
+
         return;
       case 'bin': {
         const op = OPCODE_OF_OPERATOR.get(expr.op);
 
         if (!op) {
-          throw new CompileError(`Unknown operator ${expr.op}`);
+          throw new CompileError(l10n.t('Unknown operator {0}', expr.op));
         }
 
         this.lowerExpr(expr.a);
@@ -270,7 +284,7 @@ class Lowering {
     const opcode = OPCODE_BY_NAME.get(op);
 
     if (opcode === undefined) {
-      throw new CompileError(`Unknown instruction ${op}`);
+      throw new CompileError(l10n.t('Unknown instruction {0}', op));
     }
 
     const shape = getOperandShape(opcode);
@@ -287,12 +301,12 @@ class Lowering {
     };
 
     if (shape === 'function' || shape === 'function2') {
-      throw new CompileError(`Write ${op} as a function`);
+      throw new CompileError(l10n.t('Write {0} as a function', op));
     }
 
     if ((operand?.k ?? undefined) !== wants[shape as string]) {
       throw new CompileError(
-        `${op} takes ${wants[shape as string] ? `a ${wants[shape as string]} operand` : 'no operand'}`,
+        l10n.t('{0} takes {1}', op, wants[shape as string] ? l10n.t('a {0} operand', wants[shape as string]) : l10n.t('no operand')),
       );
     }
 
@@ -353,7 +367,7 @@ class Lowering {
         this.emit(`EA_CallNamedMethod${suffix}`, index);
       }
     } else {
-      throw new CompileError('Only a call can be assigned with :=');
+      throw new CompileError(l10n.t('Only a call can be assigned with :='));
     }
   }
 
@@ -362,6 +376,8 @@ class Lowering {
   }
 
   private lowerStatement(stmt: Stmt): void {
+    this.statementStart = this.out.length;
+
     switch (stmt.k) {
       case 'expr':
         if (!stmt.isVoid && (stmt.e.k === 'call' || stmt.e.k === 'mcall')) {
@@ -477,6 +493,7 @@ class Lowering {
         const end = this.label();
 
         this.out.push({ label: top });
+        this.statementStart = this.out.length;
         this.lowerExpr(stmt.cond);
         this.emit('LogicalNot');
         this.out.push({ op: 'BranchIfTrue', target: end });
@@ -579,7 +596,7 @@ class Encoder {
     for (const item of code) {
       if (!('op' in item)) {
         if (labels.has(item.label)) {
-          throw new CompileError(`Label ${item.label} is defined twice`);
+          throw new CompileError(l10n.t('Label {0} is defined twice', item.label));
         }
         labels.set(item.label, this.position);
         continue;
@@ -668,7 +685,7 @@ class Encoder {
 
       if (target === undefined) {
         throw new CompileError(
-          `goto ${fixup.label}: there is no such label here`,
+          l10n.t('goto {0}: there is no such label here', fixup.label),
         );
       }
 
@@ -686,7 +703,7 @@ class Encoder {
     const at = this.image.appendBytes(Uint8Array.from(this.bytes), 4);
 
     if (at !== this.base) {
-      throw new CompileError('The code did not land where it was laid out');
+      throw new CompileError(l10n.t('The code did not land where it was laid out'));
     }
 
     return at;

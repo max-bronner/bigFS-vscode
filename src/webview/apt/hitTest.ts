@@ -72,8 +72,8 @@ export const findPointerTargetAt = (
 
     if (
       isInBounds(leaf, point) &&
-      (leaf.masks ?? []).every((mask) =>
-        mask.some((each) => isInBounds(each, point)),
+      (leaf.masks ?? []).every(
+        (mask) => !mask.length || mask.some((each) => isInBounds(each, point)),
       )
     ) {
       return target;

@@ -4,6 +4,7 @@ import { drawText } from './drawText';
 import { drawList, drawPart, drawSlider } from './paint';
 import type { Painter } from './paint';
 import type { FromWndPage, ToWndPage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const CHECK_INSET = 3;
 
@@ -145,9 +146,9 @@ const draw = () => {
   }
 
   status.textContent =
-    `${placed.length} windows at ${resolution[0]} × ${resolution[1]}` +
+    l10n.t('{0} windows at {1} × {2}', placed.length, resolution[0], resolution[1]) +
     (hover
-      ? ` · ${hover.name} (${hover.type})${hover.image ? ` · ${hover.image}` : ''}${hover.laidOut ? ' · placed by the engine' : ''}`
+      ? l10n.t(' · {0} ({1}){2}{3}', hover.name, hover.type, hover.image ? ` · ${hover.image}` : '', hover.laidOut ? l10n.t(' · placed by the engine') : '')
       : '');
 };
 

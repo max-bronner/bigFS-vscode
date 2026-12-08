@@ -60,6 +60,21 @@ suite('Command error wrapping', () => {
     assert.deepStrictEqual(shown, ['plain string']);
   });
 
+  test('hands the error itself to the sink, for any action it offers', async () => {
+    const failure = new Error('refused');
+    const handed: unknown[] = [];
+    const run = guardCommand(
+      'bigfs.x',
+      async () => Promise.reject(failure),
+      () => ({ showError: (_message, error) => handed.push(error) }),
+      describeError,
+    );
+
+    await run();
+    assert.deepStrictEqual(handed, [failure]);
+    assert.strictEqual(handed[0], failure);
+  });
+
   test('reports without a log when the sink has none', () => {
     const shown: string[] = [];
     const run = guardCommand(

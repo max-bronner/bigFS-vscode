@@ -18,6 +18,7 @@ import type { RenderObject } from './renderObjectCache';
 import type { SurfacePass } from './surfacePass';
 import { paintPlaceholder } from './surfacePlaceholder';
 import { findCameraBone, frameModel, lookThroughBone } from './view3dCamera';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromPage>();
 
@@ -59,7 +60,7 @@ export const renderObjectArrived = (
   if (data.scene) {
     objects.arrive(data.name, data.scene);
   } else {
-    objects.fail(data.name, data.error ?? 'not found');
+    objects.fail(data.name, data.error ?? l10n.t('not found'));
   }
   arrived();
 };
@@ -190,7 +191,7 @@ export const paintView3d = (
     paintPlaceholder(
       ctx,
       box,
-      'pending' in state ? `[model ${name}…]` : `[no model ${name}: ${state.unavailable}]`,
+      'pending' in state ? l10n.t('[model {0}…]', name) : l10n.t('[no model {0}: {1}]', name, state.unavailable),
     );
     return;
   }
@@ -198,7 +199,7 @@ export const paintView3d = (
   const shared = getSurface();
 
   if (!shared) {
-    paintPlaceholder(ctx, box, `[model ${name}: no WebGL here]`);
+    paintPlaceholder(ctx, box, l10n.t('[model {0}: no WebGL here]', name));
     return;
   }
 

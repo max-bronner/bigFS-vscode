@@ -6,6 +6,7 @@ import {
 import type { SageIniSchema } from './sageIniSchema';
 import { forEachBlock } from './sageIniParser';
 import type { SageDocument } from './sageIniParser';
+import { l10n } from '../../core/l10n';
 
 export interface SageProblem {
   line: number;
@@ -16,7 +17,7 @@ export interface SageProblem {
 }
 
 const GAME_NAMES = {
-  rotwk: 'Rise of the Witch-king',
+  rotwk: l10n.t('Rise of the Witch-king'),
   bfme2: 'BFME II',
   bfme1: 'BFME',
 };
@@ -48,7 +49,7 @@ export const findSageIniProblems = (
         line,
         start: values[0].start,
         end: values[0].end,
-        message: `'${block.moduleType}' is not a module ${game} registers`,
+        message: l10n.t('\'{0}\' is not a module {1} registers', block.moduleType, game),
         severity: 'warning',
       });
     }
@@ -59,14 +60,14 @@ export const findSageIniProblems = (
 
     const where =
       context === ROOT_CONTEXT || context === FRAGMENT_CONTEXT
-        ? 'at file scope'
-        : `in ${schema.describeContext(context)}`;
+        ? l10n.t('at file scope')
+        : l10n.t('in {0}', schema.describeContext(context));
 
     problems.push({
       line,
       start: keyword.start,
       end: keyword.end,
-      message: `'${keyword.text}' is not a block or field ${game} reads ${where}`,
+      message: l10n.t('\'{0}\' is not a block or field {1} reads {2}', keyword.text, game, where),
       severity: 'warning',
     });
   }
@@ -78,7 +79,7 @@ export const findSageIniProblems = (
           line,
           start: keyword.start,
           end: keyword.end,
-          message: `'${block.keyword}' at file scope is a format ${game} does not read, so this block has no effect in game`,
+          message: l10n.t('\'{0}\' at file scope is a format {1} does not read, so this block has no effect in game', block.keyword, game),
           severity: 'hint',
         });
       }
@@ -118,7 +119,7 @@ export const findSageIniProblems = (
       line: block.startLine,
       start: header?.start ?? 0,
       end: header?.end,
-      message: `'${block.keyword}' is never closed with End`,
+      message: l10n.t('\'{0}\' is never closed with End', block.keyword),
       severity: 'error',
     });
   });
@@ -127,7 +128,7 @@ export const findSageIniProblems = (
     problems.push({
       line,
       start: 0,
-      message: 'End with no block open to close',
+      message: l10n.t('End with no block open to close'),
       severity: 'error',
     });
   }

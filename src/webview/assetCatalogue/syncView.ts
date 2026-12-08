@@ -8,13 +8,14 @@ import type {
   SyncResultMessage,
   SyncRow,
 } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const ROWS_SHOWN = 500;
 
 const GROUPS: { group: SyncGroup; title: string; action: string }[] = [
-  { group: 'missing', title: 'Missing from asset.dat', action: 'A record is added for each file, read from the file.' },
-  { group: 'stale', title: 'Out of date', action: 'Each record is written again from its file as it is now.' },
-  { group: 'gone', title: 'File gone', action: 'Each record is removed; no file of the game answers it.' },
+  { group: 'missing', title: l10n.t('Missing from asset.dat'), action: l10n.t('A record is added for each file, read from the file.') },
+  { group: 'stale', title: l10n.t('Out of date'), action: l10n.t('Each record is written again from its file as it is now.') },
+  { group: 'gone', title: l10n.t('File gone'), action: l10n.t('Each record is removed; no file of the game answers it.') },
 ];
 
 const setTriState = (box: HTMLInputElement, selected: number, total: number) => {
@@ -28,7 +29,7 @@ const renderOriginal = (
 ): { root?: HTMLElement; isKeeping: () => boolean } => {
   if (original.kind === 'kept') {
     return {
-      root: element('span', `asset.dat.org kept on ${new Date(original.time).toLocaleString()}; Apply leaves it as it is`, 'muted'),
+      root: element('span', l10n.t('asset.dat.org kept on {0}; Apply leaves it as it is', new Date(original.time).toLocaleString()), 'muted'),
       isKeeping: () => false,
     };
   }
@@ -43,8 +44,8 @@ const renderOriginal = (
   box.type = 'checkbox';
   box.id = 'keep-original';
   box.checked = true;
-  label.title = 'Copy asset.dat as it is now to asset.dat.org beside it before Apply writes, to restore later';
-  label.append(box, ' Keep the original as asset.dat.org');
+  label.title = l10n.t('Copy asset.dat as it is now to asset.dat.org beside it before Apply writes, to restore later');
+  label.append(box, l10n.t(' Keep the original as asset.dat.org'));
 
   return { root: label, isKeeping: () => box.checked };
 };
@@ -67,10 +68,11 @@ export const renderSyncView = (
   const total = GROUPS.reduce((sum, { group }) => sum + message.groups[group].length, 0);
   const everything = element('input');
   const everythingLabel = element('label');
-  const apply = element('button', 'Apply');
+  const apply = element('button', l10n.t('Apply'));
   const status = element('p', '', 'status');
   const refreshers: (() => void)[] = [];
   const original = renderOriginal(message.original);
+  let isApplied = false;
 
   const countSelected = () =>
     GROUPS.reduce((sum, { group }) => sum + selected[group].size, 0);
@@ -78,8 +80,8 @@ export const renderSyncView = (
     const count = countSelected();
 
     setTriState(everything, count, total);
-    apply.disabled = count === 0;
-    apply.textContent = count ? `Apply ${count.toLocaleString()} change${count === 1 ? '' : 's'}` : 'Apply';
+    apply.disabled = isApplied || count === 0;
+    apply.textContent = count ? (count === 1 ? l10n.t('Apply 1 change') : l10n.t('Apply {0} changes', count.toLocaleString())) : l10n.t('Apply');
     refreshers.forEach((refreshGroup) => refreshGroup());
   };
 
@@ -93,11 +95,11 @@ export const renderSyncView = (
     }
     refresh();
   });
-  everythingLabel.append(everything, ` Everything (${total.toLocaleString()})`);
+  everythingLabel.append(everything, l10n.t(' Everything ({0})', total.toLocaleString()));
   apply.id = 'apply';
   apply.addEventListener('click', () => {
     apply.disabled = true;
-    status.textContent = 'Applying…';
+    status.textContent = l10n.t('Applying…');
     onApply(
       {
         missing: [...selected.missing],
@@ -113,7 +115,7 @@ export const renderSyncView = (
     const count = element('span', '', 'muted');
     const { root: section, members, box } = createDisclosureRow({
       text: [`${title} `, count],
-      name: `Show the rows of ${title}`,
+      name: l10n.t('Show the rows of {0}', title),
       isOpen: rows.length > 0,
       onToggleOpen: () => undefined,
       onSwitch: (on) => {
@@ -149,7 +151,7 @@ export const renderSyncView = (
 
       if (row.path) {
         name.classList.add('link');
-        name.title = 'Ctrl+click (Cmd+click on macOS) to open the file';
+        name.title = l10n.t('Ctrl+click (Cmd+click on macOS) to open the file');
         name.addEventListener('click', (event) => {
           if (event.ctrlKey || event.metaKey) {
             event.preventDefault();
@@ -201,7 +203,7 @@ export const renderSyncView = (
       );
 
       if (rows.length > limit) {
-        const all = element('button', `Show all ${rows.length.toLocaleString()}`);
+        const all = element('button', l10n.t('Show all {0}', rows.length.toLocaleString()));
 
         all.addEventListener('click', () => {
           limit = rows.length;
@@ -214,7 +216,7 @@ export const renderSyncView = (
 
     refreshers.push(() => {
       setTriState(box, selected[group].size, rows.length);
-      count.textContent = `${selected[group].size.toLocaleString()} of ${rows.length.toLocaleString()} selected`;
+      count.textContent = l10n.t('{0} of {1} selected', selected[group].size.toLocaleString(), rows.length.toLocaleString());
       for (const [id, rowBox] of boxes) {
         rowBox.checked = selected[group].has(id);
       }
@@ -224,7 +226,7 @@ export const renderSyncView = (
     });
 
     renderRows();
-    members.append(element('p', rows.length ? action : 'None found.', 'muted'), list);
+    members.append(element('p', rows.length ? action : l10n.t('None found.'), 'muted'), list);
 
     return section;
   };
@@ -238,8 +240,8 @@ export const renderSyncView = (
   }
   bar.append(toolbar, status);
   root.replaceChildren(
-    element('h2', `Sync ${message.catalogue}`),
-    element('p', `Compared with the files the game loads. Apply writes ${message.target}.`, 'muted'),
+    element('h2', l10n.t('Sync {0}', message.catalogue)),
+    element('p', l10n.t('Compared with the files the game loads. Apply writes {0}.', message.target), 'muted'),
     bar,
     ...GROUPS.map(renderGroup),
   );
@@ -249,7 +251,8 @@ export const renderSyncView = (
     showResult: ({ kind, text }) => {
       status.textContent = text;
       status.className = kind === 'failed' ? 'status problem' : 'status';
-      apply.disabled = kind === 'applied' || countSelected() === 0;
+      isApplied ||= kind === 'applied';
+      apply.disabled = isApplied || countSelected() === 0;
     },
   };
 };

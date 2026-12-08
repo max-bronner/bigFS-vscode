@@ -1,9 +1,10 @@
 import { SNOW_CONDITION, getRaisedConditions, pickModelState } from './objectAppearance';
 import type { AppearanceOptions } from './objectAppearance';
-import { describeCondition } from './objectEffects';
+import { describeConditionPhrase } from './objectEffects';
 import { readStateConditions } from './objectScene';
 import type { ObjectScene } from './objectScene';
 import { isFactionUpgrade, walkUpgrades } from './walkUpgrades';
+import { l10n } from '../../core/l10n';
 
 export interface AppearanceStep {
   title: string;
@@ -48,30 +49,30 @@ export interface AppearanceControls {
 }
 
 const DAMAGE: readonly [string, string][] = [
-  ['DAMAGED', 'Damaged'],
-  ['REALLYDAMAGED', 'Really damaged'],
-  ['RUBBLE', 'Rubble'],
-  ['POST_RUBBLE', 'After the rubble'],
-  ['POST_COLLAPSE', 'After the collapse'],
+  ['DAMAGED', l10n.t('Damaged')],
+  ['REALLYDAMAGED', l10n.t('Really damaged')],
+  ['RUBBLE', l10n.t('Rubble')],
+  ['POST_RUBBLE', l10n.t('After the rubble')],
+  ['POST_COLLAPSE', l10n.t('After the collapse')],
 ];
 const BROKEN_SIDES: readonly [string, string][] = [
-  ['DESTROYED_FRONT', 'Front broken'],
-  ['DESTROYED_BACK', 'Back broken'],
-  ['DESTROYED_LEFT', 'Left broken'],
-  ['DESTROYED_RIGHT', 'Right broken'],
+  ['DESTROYED_FRONT', l10n.t('Front broken')],
+  ['DESTROYED_BACK', l10n.t('Back broken')],
+  ['DESTROYED_LEFT', l10n.t('Left broken')],
+  ['DESTROYED_RIGHT', l10n.t('Right broken')],
 ];
 const CONSTRUCTION: readonly [string[], string][] = [
-  [['BUILD_PLACEMENT_CURSOR'], 'Being placed'],
-  [['PHANTOM_STRUCTURE'], 'Planned'],
-  [['BASE_BUILD'], 'Building plot'],
-  [['AWAITING_CONSTRUCTION'], 'Awaiting construction'],
-  [['ACTIVELY_BEING_CONSTRUCTED', 'PARTIALLY_CONSTRUCTED'], 'Being built'],
-  [['CONSTRUCTION_COMPLETE'], 'Just completed'],
-  [['DESTROYED_WHILST_BEING_CONSTRUCTED'], 'Destroyed while being built'],
+  [['BUILD_PLACEMENT_CURSOR'], l10n.t('Being placed')],
+  [['PHANTOM_STRUCTURE'], l10n.t('Planned')],
+  [['BASE_BUILD'], l10n.t('Building plot')],
+  [['AWAITING_CONSTRUCTION'], l10n.t('Awaiting construction')],
+  [['ACTIVELY_BEING_CONSTRUCTED', 'PARTIALLY_CONSTRUCTED'], l10n.t('Being built')],
+  [['CONSTRUCTION_COMPLETE'], l10n.t('Just completed')],
+  [['DESTROYED_WHILST_BEING_CONSTRUCTED'], l10n.t('Destroyed while being built')],
 ];
 const VARIATIONS: readonly [string, string][] = [
-  ['BUILD_VARIATION_ONE', 'Variation 1'],
-  ['BUILD_VARIATION_TWO', 'Variation 2'],
+  ['BUILD_VARIATION_ONE', l10n.t('Variation 1')],
+  ['BUILD_VARIATION_TWO', l10n.t('Variation 2')],
 ];
 const ACTION =
   /^(DOOR_|JUST_BUILT|COLLAPSING|DYING|DEATH_|DECAY|SPLATTED|BURNINGDEATH|FREEFALL|MOVING|TURN_|BACKING|ACCELERATE|DECELERATE|WADING|WANDER|FIRING|ATTACKING|PREATTACK|RELOADING|BETWEEN_FIRING|CHARGING|SELECTED|EMOTION|STUNNED|THROWN|HIT_|COMING_OUT_OF|SOLD|PACKING$|UNPACKING|PREPARING|SWAPPING_|USING_|SPECIAL_WEAPON|SPECIAL_ENEMY|WEAPONSTATE|DEPLOY)/;
@@ -145,7 +146,7 @@ const listLevels = (scene: ObjectScene, offered: readonly string[]): LevelStep[]
   const table = scene.levels ?? [];
   const changesLook = new Set(offered.map((each) => each.toLowerCase()));
   const steps: LevelStep[] = [
-    { title: `Level ${table[0]?.rank || 1}`, names: [...scene.heldUpgrades], upgrades: [], index: 0 },
+    { title: l10n.t('Level {0}', table[0]?.rank || 1), names: [...scene.heldUpgrades], upgrades: [], index: 0 },
   ];
   let reached: string[] = [];
 
@@ -156,7 +157,7 @@ const listLevels = (scene: ObjectScene, offered: readonly string[]): LevelStep[]
 
     reached = [...reached, ...upgrades];
     if (index === scene.bannerLevel || upgrades.some((name) => changesLook.has(name.toLowerCase()))) {
-      steps.push({ title: `Level ${rank}`, names: upgrades, upgrades: reached, index });
+      steps.push({ title: l10n.t('Level {0}', rank), names: upgrades, upgrades: reached, index });
       top = rank;
     }
   }
@@ -174,7 +175,7 @@ const listLevels = (scene: ObjectScene, offered: readonly string[]): LevelStep[]
   for (const [level, names] of [...numbered].sort((a, b) => a[0] - b[0])) {
     reached = [...reached, ...names];
     steps.push({
-      title: `Level ${level}`,
+      title: l10n.t('Level {0}', level),
       names,
       upgrades: reached,
       index: Math.max(0, table.length - 1),
@@ -202,7 +203,7 @@ const listFactions = (scene: ObjectScene, offered: readonly string[]): FactionSt
     return [];
   }
   return at < 0
-    ? [{ title: 'None', names: [], upgrades: [] }, ...steps]
+    ? [{ title: l10n.t('None'), names: [], upgrades: [] }, ...steps]
     : [steps[at], ...steps.filter((_, index) => index !== at)];
 };
 
@@ -283,7 +284,7 @@ export const listAppearanceControls = (
         !NOT_A_LOOK.test(condition),
     )
     .map((condition): ConditionStep => {
-      const words = describeCondition(condition);
+      const words = describeConditionPhrase(condition);
       const step = toStep([condition], words.charAt(0).toUpperCase() + words.slice(1));
 
       return USER_CONDITION.test(condition) ? { ...step, isIniName: true } : step;
@@ -296,18 +297,18 @@ export const listAppearanceControls = (
     factions: listFactions(scene, options.upgrades),
     levels,
     upgrades: listUpgrades(scene, options, levels),
-    damage: pickOne('Intact', damage),
+    damage: pickOne(l10n.t('Intact'), damage),
     brokenSides,
-    construction: pickOne('Built', construction),
+    construction: pickOne(l10n.t('Built'), construction),
     variations: padStep
       ? [
-          { ...padStep, title: `${padStep.title}, from its building plot` },
-          { title: 'As placed', names: [], conditions: [] },
+          { ...padStep, title: l10n.t('{0}, from its building plot', padStep.title) },
+          { title: l10n.t('As placed'), names: [], conditions: [] },
           ...variations
             .filter((step) => step !== padStep)
-            .map((step) => ({ ...step, note: 'no plot builds it so' })),
+            .map((step) => ({ ...step, note: l10n.t('no plot builds it so') })),
         ]
-      : pickOne('As placed', variations),
+      : pickOne(l10n.t('As placed'), variations),
     forms,
   };
 };

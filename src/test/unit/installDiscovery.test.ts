@@ -1,13 +1,14 @@
 import * as assert from 'assert';
 import {
   GAMES,
+  createInstallLookup,
   findInstalls,
   parseRegistryInstallPaths,
   parseWineRegistry,
   listWindowsCandidates,
   listWinePrefixRoots,
 } from '../../node/installDiscovery';
-import type { DiscoveryHost, Machine } from '../../node/installDiscovery';
+import type { DiscoveryHost, FoundInstall, Machine } from '../../node/installDiscovery';
 
 const game = (id: string) => GAMES.find((each) => each.id === id)!;
 
@@ -143,5 +144,56 @@ suite('install discovery', () => {
     const machine: Machine = { platform: 'linux', env: {}, home: '/h' };
 
     assert.deepStrictEqual(await findInstalls(makeHost(machine, {})), []);
+  });
+});
+
+suite('The lookup of the installs on this machine', () => {
+  const makeSearch = () => {
+    const search = {
+      runs: 0,
+      failing: false,
+      find: async (): Promise<FoundInstall[]> => {
+        search.runs += 1;
+        if (search.failing) {
+          throw new Error('reg query failed');
+        }
+        return [{ game: game('rotwk'), folder: `C:/Games/RotWK${search.runs}` }];
+      },
+    };
+
+    return search;
+  };
+
+  test('hands every later caller the result of the first search', async () => {
+    const search = makeSearch();
+    const lookup = createInstallLookup(search.find);
+
+    await lookup();
+    const installs = await lookup();
+
+    assert.strictEqual(search.runs, 1);
+    assert.strictEqual(installs[0].folder, 'C:/Games/RotWK1');
+  });
+
+  test('searches again when asked for a fresh lookup, and keeps what it found', async () => {
+    const search = makeSearch();
+    const lookup = createInstallLookup(search.find);
+
+    await lookup();
+    assert.strictEqual((await lookup({ fresh: true }))[0].folder, 'C:/Games/RotWK2');
+    assert.strictEqual((await lookup())[0].folder, 'C:/Games/RotWK2');
+    assert.strictEqual(search.runs, 2);
+  });
+
+  test('tries a failed search again at the next caller', async () => {
+    const search = makeSearch();
+    const lookup = createInstallLookup(search.find);
+
+    search.failing = true;
+    await assert.rejects(lookup());
+    search.failing = false;
+
+    assert.strictEqual((await lookup())[0].folder, 'C:/Games/RotWK2');
+    assert.strictEqual(search.runs, 2);
   });
 });

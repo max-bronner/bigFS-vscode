@@ -1,6 +1,7 @@
 import { toF32Bits } from '../numbers';
 import type { ItemText } from '../textModel';
 import { TextSaveError } from './textSaveError';
+import { l10n } from '../../../../core/l10n';
 
 export const alignLists = <T>(
   before: T[],
@@ -88,7 +89,7 @@ export const checkAppended = (
       added ??= j;
     } else if (added !== undefined) {
       throw new TextSaveError(
-        `A new ${what} goes after the existing ones`,
+        l10n.t('A new {0} goes after the existing ones', what),
         after[added].line,
       );
     }

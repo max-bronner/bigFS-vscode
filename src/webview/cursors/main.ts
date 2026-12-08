@@ -7,16 +7,17 @@ import { showFrameRows } from './frameRows';
 import type { FrameRow } from './frameRows';
 import { createLoopPreview } from './loopPreview';
 import type { FromBuilderPage, ToBuilderPage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const NEW_FRAME_MILLISECONDS = 100;
 
 const vscode = getVsCodeApi<FromBuilderPage>();
 const main = document.getElementById('main')!;
 const toolbar = element('div', undefined, 'controls');
-const add = element('button', 'Add Images…');
-const save = element('button', 'Save as .ani…');
+const add = element('button', l10n.t('Add Images…'));
+const save = element('button', l10n.t('Save as .ani…'));
 const allMilliseconds = element('input');
-const applyAll = element('button', 'Set All Durations');
+const applyAll = element('button', l10n.t('Set All Durations'));
 const problem = element('p', undefined, 'error');
 const list = element('div');
 const preview = createLoopPreview();
@@ -26,7 +27,7 @@ allMilliseconds.type = 'number';
 allMilliseconds.min = '1';
 allMilliseconds.value = String(NEW_FRAME_MILLISECONDS);
 allMilliseconds.style.width = '72px';
-allMilliseconds.title = 'Milliseconds a frame shows';
+allMilliseconds.title = l10n.t('Milliseconds a frame shows');
 toolbar.append(add, save, allMilliseconds, applyAll);
 main.append(toolbar, problem, list, preview.element);
 
@@ -40,7 +41,7 @@ const refreshPreview = () => {
   } catch (error) {
     problem.textContent = rows.length
       ? String(error instanceof Error ? error.message : error)
-      : 'Add the images the animation is made of.';
+      : l10n.t('Add the images the animation is made of.');
     save.disabled = true;
   }
 };

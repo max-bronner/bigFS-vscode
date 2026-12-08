@@ -1,5 +1,5 @@
 import path from 'path';
-import { Uri, WorkspaceEdit, window, workspace } from 'vscode';
+import { Uri, WorkspaceEdit, window, workspace, l10n } from 'vscode';
 import { toArchiveFileName } from '../../core/entryName';
 import { askForName, confirmDeleteArchives } from '../../platform/dialogs';
 import { createArchiveFile } from '../../node/createArchiveFile';
@@ -9,13 +9,11 @@ import type { ExplorerRow } from '../../services/archives/explorerRow';
 import type { VirtualNode } from '../../services/archives/virtualNode';
 import { isFolderRow, isSourceRow } from '../../services/archives/explorerRow';
 
-const READ_ONLY_MESSAGE =
-  'The base game is read-only. Copy what you need into a folder of the workspace to change it.';
+const formatReadOnlyMessage = (names: readonly string[]): string =>
+  l10n.t('{0} came with the game, and bigFS keeps the game\'s own archives read-only. Turn off the bigfs.protectGameArchives setting to change {1}.', names.join(', '), names.length === 1 ? 'it' : 'them');
 
 const formatProtectedMessage = (name: string): string =>
-  `${name} here would count as one of the game's own archives, which bigFS keeps read-only, ` +
-  `so nothing could be added to it. Use another name or folder, or turn off the ` +
-  `bigfs.protectGameArchives setting.`;
+  l10n.t('{0} here would count as one of the game\'s own archives, which bigFS keeps read-only, so nothing could be added to it. Use another name or folder, or turn off the bigfs.protectGameArchives setting.', name);
 
 const readFileNames = async (folder: Uri): Promise<Set<string>> =>
   new Set((await workspace.fs.readDirectory(folder)).map(([name]) => name));
@@ -23,7 +21,7 @@ const readFileNames = async (folder: Uri): Promise<Set<string>> =>
 const getRowFolder = (
   archiveModel: ArchiveModel,
   row: ExplorerRow,
-): { folder: Uri; sourceId: string; isProtected: (name: string) => boolean } | undefined => {
+): { folder: Uri; isProtected: (name: string) => boolean } | undefined => {
   const sourceId = isSourceRow(row)
     ? row.source.id
     : isFolderRow(row)
@@ -39,7 +37,6 @@ const getRowFolder = (
 
   return {
     folder: folderPath ? Uri.joinPath(source.baseUri, folderPath) : source.baseUri,
-    sourceId,
     isProtected: (name) =>
       archiveModel.isReadOnly({
         sourceId,
@@ -59,20 +56,14 @@ export const createArchive = async (
     return;
   }
 
-  if (archiveModel.isSourceReadOnly(target.sourceId)) {
-    window.showWarningMessage(READ_ONLY_MESSAGE);
-
-    return;
-  }
-
   if (target.folder.scheme !== 'file') {
-    window.showWarningMessage('A new archive can only be created on a local disk.');
+    window.showWarningMessage(l10n.t('A new archive can only be created on a local disk.'));
 
     return;
   }
 
   const name = await askForName({
-    title: 'New Archive',
+    title: l10n.t('New Archive'),
     takenNames: await readFileNames(target.folder),
     normalizeName: (input) => {
       const result = toArchiveFileName(input);
@@ -91,7 +82,7 @@ export const createArchive = async (
     await createArchiveFile(path.join(target.folder.fsPath, name));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      window.showErrorMessage(`${name} already exists here.`);
+      window.showErrorMessage(l10n.t('{0} already exists here.', name));
 
       return;
     }
@@ -100,7 +91,7 @@ export const createArchive = async (
   }
 
   window.showInformationMessage(
-    `Created ${name}. Right-click it to add files, or drop them on it.`,
+    l10n.t('Created {0}. Right-click it to add files, or drop them on it.', name),
   );
 };
 
@@ -118,12 +109,6 @@ export const copyArchivesInto = async (
     return 0;
   }
 
-  if (archiveModel.isSourceReadOnly(target.sourceId)) {
-    window.showWarningMessage(READ_ONLY_MESSAGE);
-
-    return 0;
-  }
-
   const taken = new Set(
     Array.from(await readFileNames(target.folder), (name) => name.toLowerCase()),
   );
@@ -133,12 +118,12 @@ export const copyArchivesInto = async (
     const name = path.basename(uri.fsPath);
 
     if (taken.has(name.toLowerCase())) {
-      window.showWarningMessage(`${name} already exists there, so it was not copied.`);
+      window.showWarningMessage(l10n.t('{0} already exists there, so it was not copied.', name));
       continue;
     }
 
     if (target.isProtected(name)) {
-      window.showWarningMessage(`${formatProtectedMessage(name)} It was not copied.`);
+      window.showWarningMessage(l10n.t('{0} It was not copied.', formatProtectedMessage(name)));
       continue;
     }
 
@@ -157,7 +142,7 @@ export const renameArchive = async (
   root: VirtualNode,
 ): Promise<void> => {
   if (archiveModel.isReadOnly(root.archive)) {
-    window.showWarningMessage(READ_ONLY_MESSAGE);
+    window.showWarningMessage(formatReadOnlyMessage([root.archive.name]));
 
     return;
   }
@@ -167,11 +152,24 @@ export const renameArchive = async (
   }
 
   const oldPath = root.archive.archivePath;
+  const { sourceId, pathInSource } = root.archive;
+  const folderPath = pathInSource.split('/').slice(0, -1).join('/');
   const name = await askForName({
-    title: 'Rename Archive',
+    title: l10n.t('Rename Archive'),
     takenNames: await readFileNames(Uri.file(path.dirname(oldPath))),
     currentName: path.basename(oldPath),
-    normalizeName: toArchiveFileName,
+    normalizeName: (input) => {
+      const result = toArchiveFileName(input);
+      const isProtected =
+        'name' in result &&
+        archiveModel.isReadOnly({
+          sourceId,
+          pathInSource: folderPath ? `${folderPath}/${result.name}` : result.name,
+          name: result.name,
+        });
+
+      return isProtected ? { error: formatProtectedMessage(result.name) } : result;
+    },
   });
 
   if (!name || name === path.basename(oldPath)) {
@@ -185,7 +183,7 @@ export const renameArchive = async (
   });
 
   if (!(await workspace.applyEdit(edit))) {
-    window.showErrorMessage(`Could not rename ${path.basename(oldPath)}.`);
+    window.showErrorMessage(l10n.t('Could not rename {0}.', path.basename(oldPath)));
   }
 };
 
@@ -193,8 +191,10 @@ export const deleteArchives = async (
   archiveModel: ArchiveModel,
   roots: readonly VirtualNode[],
 ): Promise<number> => {
-  if (roots.some((root) => archiveModel.isReadOnly(root.archive))) {
-    window.showWarningMessage(READ_ONLY_MESSAGE);
+  const readOnly = roots.filter((root) => archiveModel.isReadOnly(root.archive));
+
+  if (readOnly.length) {
+    window.showWarningMessage(formatReadOnlyMessage(readOnly.map((root) => root.archive.name)));
 
     return 0;
   }

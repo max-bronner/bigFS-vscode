@@ -1,4 +1,5 @@
 import { element } from './element';
+import { l10n } from '../../core/l10n';
 
 export interface DisclosureRow {
   root: HTMLElement;
@@ -64,7 +65,7 @@ export const createDisclosureRow = ({
   const setOpen = (open: boolean) => {
     isOpenNow = open;
     arrow.setAttribute('aria-expanded', String(open));
-    arrow.title = open ? 'Close' : 'Open';
+    arrow.title = open ? l10n.t('Close') : l10n.t('Open');
     members.hidden = !open;
   };
   const toggle = (open: boolean) => {

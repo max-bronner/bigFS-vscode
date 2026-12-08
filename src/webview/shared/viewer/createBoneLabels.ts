@@ -3,6 +3,7 @@ import type { Pose, Vec3 } from '../../../formats/w3d/w3dPose';
 import type { SceneSkeleton } from '../../../formats/w3d/w3dScene';
 import { element } from '../element';
 import { projectToScreen } from './projectToScreen';
+import { l10n } from '../../../core/l10n';
 
 const HOVER_RADIUS = 10;
 
@@ -71,7 +72,7 @@ export const createBoneLabels = (
         if (showAll) {
           joints.forEach((joint, index) => {
             if (joint) {
-              place(shown++, skeleton.names[index] ?? `bone ${index}`, joint);
+              place(shown++, skeleton.names[index] ?? l10n.t('bone {0}', index), joint);
             }
           });
         } else if (pointer) {
@@ -88,7 +89,7 @@ export const createBoneLabels = (
             }
           });
           if (nearest >= 0) {
-            place(shown++, skeleton.names[nearest] ?? `bone ${nearest}`, joints[nearest]!);
+            place(shown++, skeleton.names[nearest] ?? l10n.t('bone {0}', nearest), joints[nearest]!);
           }
         }
       }

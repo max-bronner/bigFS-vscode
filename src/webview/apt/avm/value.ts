@@ -128,6 +128,14 @@ export class AsObject {
     return this.props.delete(name.toLowerCase());
   }
 
+  public deleteIndexesFrom(length: number): void {
+    for (const key of this.props.keys()) {
+      if (/^\d+$/.test(key) && Number(key) >= length) {
+        this.props.delete(key);
+      }
+    }
+  }
+
   public keys(): string[] {
     return [...this.props.values()].filter((p) => !p.hidden).map((p) => p.name);
   }

@@ -7,11 +7,13 @@ import { getAudioReferenceKind } from '../../formats/ini/sageAudioFields';
 import type { SageIniSchema } from '../../formats/ini/sageIniSchema';
 import type { SubObjectRule } from '../../formats/w3d/w3dScene';
 import type { TextureSwap } from '../../formats/w3d/w3dTextureSwaps';
+import type { ClipTiming } from './clipRate';
 import type { LevelRung } from './creationUpgrades';
 import { getEffectConditions } from './objectEffects';
 import type { ObjectEffect } from './objectEffects';
 import { readStateScript } from './subObjectScripts';
 import type { CreatedSubObjects, ScriptedSubObjects } from './subObjectScripts';
+import { l10n } from '../../core/l10n';
 
 export type StateKind = 'model' | 'animation';
 
@@ -28,6 +30,7 @@ export interface SceneState {
   startsAtLastFrame?: boolean;
   playsOnce?: boolean;
   animations: string[];
+  clipTimings?: Record<number, ClipTiming>;
   fx: string[];
   fxEvents?: { name: string; frame: number }[];
   particles: { bone: string; system: string }[];
@@ -118,6 +121,7 @@ export interface SceneFocus {
 
 
 const MODEL_FIELDS = new Set(['model']);
+const CLIP_TIMING_FIELDS = new Set(['distance', 'animationspeedfactorrange', 'useweapontiming']);
 const ANIMATION_FIELDS = new Set(['animation', 'animationname']);
 const DEFAULT_STATE = /^default/i;
 const UNCONDITIONED_STATE = /^(default\w*|idleanimationstate)$/i;
@@ -286,7 +290,7 @@ const listMovingStates = (scene: ObjectScene): SceneState[] => {
       ...(scripted ? { subObjects: scripted.subObjects, line: scripted.line } : {}),
       draw: wheels.draw,
       kind: 'animation',
-      label: `AnimationState = ${header}`,
+      label: l10n.t('AnimationState = {0}', header),
       isImplied: true,
     };
 
@@ -294,6 +298,25 @@ const listMovingStates = (scene: ObjectScene): SceneState[] => {
     playsThen = state;
   }
   return added;
+};
+
+const readClipTiming = (state: SceneState, key: string, values: readonly string[]) => {
+  const at = state.animations.length - 1;
+
+  if (at < 0) {
+    return;
+  }
+
+  const timing = ((state.clipTimings ??= {})[at] ??= {});
+  const [low, high] = values.map(Number);
+
+  if (key === 'distance' && Number.isFinite(low)) {
+    timing.distance = low;
+  } else if (key === 'animationspeedfactorrange' && Number.isFinite(low)) {
+    timing.speedRange = [low, Number.isFinite(high) ? high : low];
+  } else if (key === 'useweapontiming') {
+    timing.usesWeaponTiming = /^yes$/i.test(values[0]);
+  }
 };
 
 export const readObjectScene = (
@@ -707,6 +730,8 @@ export const readObjectScene = (
       owner.playsOnce ??= /^once$/i.test(values[0]);
     } else if (owner && ANIMATION_FIELDS.has(key) && !/^none$/i.test(values[0])) {
       owner.animations.push(values[0]);
+    } else if (owner && CLIP_TIMING_FIELDS.has(key)) {
+      readClipTiming(owner, key, values);
     } else if (owner && key === 'particlesysbone' && values.length > 1) {
       if (isSystem(values[1])) {
         owner.particles.push({ bone: values[0], system: values[1] });
@@ -766,7 +791,7 @@ export const readObjectScene = (
       const idle = findIdleState(scene, owner.draw);
       const { rules, conditional } = readStateScript(
         lines.slice(startLine + 1, endLine).join('\n'),
-        `${owner.label} script`,
+        l10n.t('{0} script', owner.label),
         idle ? (owner === idle ? null : (idle.name ?? null)) : undefined,
       );
 

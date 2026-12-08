@@ -2,6 +2,7 @@ import { checkScript } from '../../../formats/apt/aptScript';
 import type { ConstItem } from '../../../formats/apt/aptMovie';
 import { movie, state } from '../state';
 import { findErrorSpan, segmentScript } from './scriptHighlight';
+import { l10n } from '../../../core/l10n';
 
 export interface ScriptFieldOptions {
   block: number;
@@ -55,7 +56,7 @@ export const scriptField = (options: ScriptFieldOptions): HTMLElement => {
   area.readOnly = !editable;
   area.wrap = 'off';
   area.value = state.drafts.get(options.block) ?? options.text;
-  area.setAttribute('aria-label', 'Script');
+  area.setAttribute('aria-label', l10n.t('Script'));
   status.className = 'bk-script-status';
 
   const resize = () => {
@@ -68,8 +69,8 @@ export const scriptField = (options: ScriptFieldOptions): HTMLElement => {
       (options.mode === 'script'
         ? 'script'
         : options.mode === 'assembly'
-          ? 'assembly, one instruction a line'
-          : 'listing, read-only');
+          ? l10n.t('assembly, one instruction a line')
+          : l10n.t('listing, read-only'));
     status.title = options.note ?? '';
   };
   const repaint = () => {
@@ -118,7 +119,7 @@ export const scriptField = (options: ScriptFieldOptions): HTMLElement => {
         : { start: 0, end: Math.min(area.value.length, 1) };
       show(
         problem.line
-          ? `line ${problem.line}:${problem.column ?? 1}  ${problem.message}`
+          ? l10n.t('line {0}:{1}  {2}', problem.line, problem.column ?? 1, problem.message)
           : problem.message,
       );
       repaint();
@@ -133,8 +134,8 @@ export const scriptField = (options: ScriptFieldOptions): HTMLElement => {
   wrapper.append(code, status);
   if (reset) {
     reset.className = 'bk-button';
-    reset.textContent = 'Reset';
-    reset.title = 'Throw away the unapplied text';
+    reset.textContent = l10n.t('Reset');
+    reset.title = l10n.t('Throw away the unapplied text');
     reset.onclick = () => {
       state.drafts.delete(options.block);
       area.value = options.text;

@@ -12,6 +12,7 @@ import type { DatLocation } from '../../formats/apt/aptGeometry';
 import type { FromPage } from '../../webview/apt/protocol';
 import { decodeWindows1252 } from '../../core/windows1252';
 import type { AptDocument } from './aptDocument';
+import { l10n } from '../../core/l10n';
 
 export type ScriptSite = Extract<FromPage, { kind: 'addScript' }>['to'];
 
@@ -99,7 +100,7 @@ export const addScript = (
   document: AptDocument,
   site: ScriptSite,
 ): Promise<number> =>
-  record(document, 'add script', async () => {
+  record(document, l10n.t('add script'), async () => {
     const { start, added } = addBlock(
       document.image,
       '',
@@ -152,7 +153,7 @@ export const removeCharacter = async (
     );
   }
 
-  await record(document, 'remove character', async () => {
+  await record(document, l10n.t('remove character'), async () => {
     applyAptEdit(document.image, document.constFile.movieOffset, {
       kind: 'removeCharacter',
       id,

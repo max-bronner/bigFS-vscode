@@ -79,6 +79,8 @@ const KEYWORDS = new Set([
   'constants',
   'flags',
   'instanceof',
+  'break',
+  'continue',
 ]);
 
 export const isPlainName = (name: string): boolean =>
@@ -211,11 +213,8 @@ export const printExpr = (expr: Expr, parent = 0): string => {
       return `{${expr.pairs
         .map(([key, value]) => `${printExpr(key)}: ${printExpr(value)}`)
         .join(', ')}}`;
-    case 'setreg': {
-      const text = `$r${expr.n} = ${printExpr(expr.value, 1)}`;
-
-      return parent > 0 ? `(${text})` : text;
-    }
+    case 'setreg':
+      return `($r${expr.n} = ${printExpr(expr.value, 1)})`;
     case 'func':
       return printFunction(expr.def, '');
   }
@@ -239,7 +238,9 @@ const printFunction = (def: FuncDef, indent: string): string => {
 const printStatement = (stmt: Stmt, indent: string): string => {
   switch (stmt.k) {
     case 'expr':
-      return `${stmt.isVoid ? 'void ' : ''}${printExpr(stmt.e)};`;
+      return !stmt.isVoid && stmt.e.k === 'setreg'
+        ? `$r${stmt.e.n} = ${printExpr(stmt.e.value, 1)};`
+        : `${stmt.isVoid ? 'void ' : ''}${printExpr(stmt.e)};`;
     case 'push':
       return `push(${printExpr(stmt.e)});`;
     case 'assignCall': {

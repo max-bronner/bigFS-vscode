@@ -68,10 +68,10 @@ export const renderHtml = (
   .muted { opacity: 0.7; }
   #notice { position: fixed; bottom: 8px; left: 12px; right: 12px; padding: 6px 10px; background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); }
 `,
-    body: `<header><input id="filter" placeholder="Filter labels and text"><span id="count" class="muted"></span><span id="summary" class="muted"></span></header>
-<form id="add"><input id="newLabel" placeholder="NEW:Label"><input id="newText" placeholder="Text"><button type="submit">Add</button></form>
-<table><thead><tr><th class="label">Label</th><th>Text <span class="muted">(double-click to edit; Ctrl+Enter saves)</span></th><th class="speech" id="speechHead">Speech</th><th class="actions"></th></tr></thead><tbody id="rows"></tbody></table>
-<p><button id="more" hidden>Show more</button></p>
+    body: `<header><input id="filter" placeholder="${vscode.l10n.t('Filter labels and text')}"><span id="count" class="muted"></span><span id="summary" class="muted"></span></header>
+<form id="add"><input id="newLabel" placeholder="NEW:Label"><input id="newText" placeholder="${vscode.l10n.t('Text')}"><button type="submit">${vscode.l10n.t('Add')}</button></form>
+<table><thead><tr><th class="label">${vscode.l10n.t('Label')}</th><th>${vscode.l10n.t('Text')} <span class="muted">${vscode.l10n.t('(double-click to edit; Ctrl+Enter saves)')}</span></th><th class="speech" id="speechHead">${vscode.l10n.t('Speech')}</th><th class="actions"></th></tr></thead><tbody id="rows"></tbody></table>
+<p><button id="more" hidden>${vscode.l10n.t('Show more')}</button></p>
 <div id="notice" hidden></div>`,
   });
 };
@@ -137,7 +137,7 @@ const LABEL_PATTERN = /^[^\s"/][^\s"]*$/;
 const checkLabel = (label: string) => {
   if (!LABEL_PATTERN.test(label)) {
     throw new Error(
-      `"${label}" is not a label: it cannot hold spaces or quotes`,
+      vscode.l10n.t('"{0}" is not a label: it cannot hold spaces or quotes', label),
     );
   }
 };
@@ -167,7 +167,7 @@ export class StrTableEditorProvider implements vscode.CustomTextEditorProvider {
       build(edit);
 
       if (!(await vscode.workspace.applyEdit(edit))) {
-        throw new Error('The edit was refused');
+        throw new Error(vscode.l10n.t('The edit was refused'));
       }
     };
     const findRecord = (message: PageMessage) => {
@@ -177,7 +177,7 @@ export class StrTableEditorProvider implements vscode.CustomTextEditorProvider {
         !record ||
         (message.label !== undefined && record.label !== message.label)
       ) {
-        throw new Error('The file changed; try again');
+        throw new Error(vscode.l10n.t('The file changed; try again'));
       }
 
       return record;
@@ -197,10 +197,10 @@ export class StrTableEditorProvider implements vscode.CustomTextEditorProvider {
             const problems = [
               ...(first === undefined
                 ? []
-                : [`a duplicate of line ${first + 1}; the first one is used`]),
-              ...(record.text === undefined ? ['has no text'] : []),
-              ...(record.hasEnd ? [] : ['has no END']),
-              ...(record.isUnclosed ? ['its text has no closing quote'] : []),
+                : [vscode.l10n.t('a duplicate of line {0}; the first one is used', first + 1)]),
+              ...(record.text === undefined ? [vscode.l10n.t('has no text')] : []),
+              ...(record.hasEnd ? [] : [vscode.l10n.t('has no END')]),
+              ...(record.isUnclosed ? [vscode.l10n.t('its text has no closing quote')] : []),
             ];
 
             if (first === undefined) {
@@ -344,7 +344,7 @@ export class CsfEditorProvider implements vscode.CustomEditorProvider<CsfDocumen
     mutate: (file: CsfFile) => void,
   ): void {
     if (document.isReadOnly) {
-      throw new Error('This string table is read-only');
+      throw new Error(vscode.l10n.t('This string table is read-only'));
     }
 
     const after = cloneCsf(document.snapshot);
@@ -365,7 +365,7 @@ export class CsfEditorProvider implements vscode.CustomEditorProvider<CsfDocumen
         !label ||
         (message.label !== undefined && label.name !== message.label)
       ) {
-        throw new Error('The table changed; try again');
+        throw new Error(vscode.l10n.t('The table changed; try again'));
       }
 
       return label;
@@ -381,9 +381,9 @@ export class CsfEditorProvider implements vscode.CustomEditorProvider<CsfDocumen
             const key = label.name.toLowerCase();
             const problems = [
               ...(seen.has(key)
-                ? ['a duplicate label; the first one is used']
+                ? [vscode.l10n.t('a duplicate label; the first one is used')]
                 : []),
-              ...(label.strings.length ? [] : ['has no string']),
+              ...(label.strings.length ? [] : [vscode.l10n.t('has no string')]),
             ];
 
             seen.add(key);
@@ -400,7 +400,7 @@ export class CsfEditorProvider implements vscode.CustomEditorProvider<CsfDocumen
           }),
           hasSpeech: true,
           canReveal: false,
-          summary: `CSF version ${document.snapshot.version}, language ${document.snapshot.language}`,
+          summary: vscode.l10n.t('CSF version {0}, language {1}', document.snapshot.version, document.snapshot.language),
         };
       },
       (message) => {
@@ -413,7 +413,7 @@ export class CsfEditorProvider implements vscode.CustomEditorProvider<CsfDocumen
               return;
             }
 
-            return this.change(document, 'Edit text', (file) => {
+            return this.change(document, vscode.l10n.t('Edit text'), (file) => {
               const label = findLabel(file, message);
 
               if (label.strings.length) {
@@ -427,7 +427,7 @@ export class CsfEditorProvider implements vscode.CustomEditorProvider<CsfDocumen
             findLabel(document.snapshot, message);
             checkEncodable((message.value ?? '').trim());
 
-            return this.change(document, 'Edit speech', (file) => {
+            return this.change(document, vscode.l10n.t('Edit speech'), (file) => {
               const label = findLabel(file, message);
               const speech = (message.value ?? '').trim();
 
@@ -444,7 +444,7 @@ export class CsfEditorProvider implements vscode.CustomEditorProvider<CsfDocumen
             checkEncodable(name);
             findLabel(document.snapshot, message);
 
-            return this.change(document, 'Rename label', (file) => {
+            return this.change(document, vscode.l10n.t('Rename label'), (file) => {
               findLabel(file, message).name = name;
             });
           }
@@ -454,7 +454,7 @@ export class CsfEditorProvider implements vscode.CustomEditorProvider<CsfDocumen
             checkLabel(name);
             checkEncodable(name);
 
-            return this.change(document, 'Add label', (file) => {
+            return this.change(document, vscode.l10n.t('Add label'), (file) => {
               file.labels.push({
                 name,
                 strings: [{ text: message.value ?? '' }],
@@ -464,7 +464,7 @@ export class CsfEditorProvider implements vscode.CustomEditorProvider<CsfDocumen
           case 'remove':
             findLabel(document.snapshot, message);
 
-            return this.change(document, 'Remove label', (file) => {
+            return this.change(document, vscode.l10n.t('Remove label'), (file) => {
               file.labels.splice(message.id ?? -1, 1);
             });
         }

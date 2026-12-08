@@ -21,6 +21,8 @@ import type { Placement } from "./timeline";
 
 const MAX_DEPTH = 12;
 
+const MAX_INSTANCES = 100_000;
+
 export interface Resolved {
   movie: PageMovie;
   id: number;
@@ -50,6 +52,7 @@ const CLIP_EVENT = {
 export class Player implements StageHost {
   public readonly root: Instance;
   public ticks = 0;
+  private instanceCount = 0;
   public readonly vm?: Vm;
   private readonly runBehaviour: BehaviourRunner;
   private readonly queue = createScriptQueue(
@@ -338,7 +341,9 @@ export class Player implements StageHost {
     }
     this.clipEvent(instance, CLIP_EVENT.unload);
     instance.removed = true;
+    this.instanceCount--;
     instance.children.forEach((child) => this.retire(child));
+    instance.hits.forEach((hit) => this.retire(hit));
   }
 
   private scriptsRun(timeline: Instance): boolean {
@@ -493,7 +498,12 @@ export class Player implements StageHost {
     };
     const depth = path.split("/").length;
 
-    if (depth > MAX_DEPTH) {
+    if (++this.instanceCount === MAX_INSTANCES + 1) {
+      this.options.log?.(
+        `more than ${MAX_INSTANCES} instances; the rest are not played`,
+      );
+    }
+    if (depth > MAX_DEPTH || this.instanceCount > MAX_INSTANCES) {
       return instance;
     }
 

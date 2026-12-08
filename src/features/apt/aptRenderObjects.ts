@@ -6,6 +6,7 @@ import { buildW3dScene } from '../../formats/w3d/w3dScene';
 import { decodePng } from '../../node/png';
 import type { LoadFile } from '../../formats/w3d/w3dSceneDraws';
 import type { ToPage } from '../../webview/apt/protocol';
+import { l10n } from '../../core/l10n';
 
 type RenderObjectAnswer = Omit<Extract<ToPage, { kind: 'renderObject' }>, 'kind'>;
 
@@ -17,13 +18,13 @@ export const resolveRenderObject = async (
   const file = toRenderObjectFile(name);
 
   if (!file) {
-    return { name, error: 'not a model name' };
+    return { name, error: l10n.t('not a model name') };
   }
   try {
     const read = await loadFile(file);
 
     if (!read) {
-      return { name, error: `${file} is not in the game` };
+      return { name, error: l10n.t('{0} is not in the game', file) };
     }
 
     const unwrap: LoadFile = async (fileName) => {

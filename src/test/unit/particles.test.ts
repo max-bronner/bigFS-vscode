@@ -1,7 +1,8 @@
 import * as assert from 'assert';
-import { applyValueEdits, findNumericFields, computeValueEdits } from '../../formats/particles/particleValueEdits';
+import { applyValueEdits, findNumericFields, computeValueEdits, prunePendingValues } from '../../formats/particles/particleValueEdits';
 import { findParticleDefinitions } from '../../formats/particles/particleDefinitions';
 import { readFxList, readParticleDef } from '../../formats/particles/particleIni';
+import { isSmudgeSystem } from '../../formats/particles/particleDef';
 import type { ParticleDef } from '../../formats/particles/particleDef';
 import { getEffectStateAt } from '../../formats/particles/fxEffects';
 import { computeAngleAwayFrom, ParticleWorld } from '../../formats/particles/particleSimulation';
@@ -125,6 +126,15 @@ suite('Particle systems', () => {
     assert.strictEqual(def.wind?.strength, 2);
     assert.strictEqual(def.slaveSystem, 'TestSlave');
     assert.strictEqual(readParticleDef(slave).shader, 'ADDITIVE');
+  });
+
+  test('a system textured SMUD is a heat haze unless it draws a model', () => {
+    const sparks = readParticleDef(definitionsOf(BLOCK)[0]);
+
+    assert.strictEqual(isSmudgeSystem(sparks), false);
+    assert.strictEqual(isSmudgeSystem({ ...sparks, particleName: 'Smudge.tga' }), true);
+    assert.strictEqual(isSmudgeSystem({ ...sparks, type: 'SMUDGE' }), true);
+    assert.strictEqual(isSmudgeSystem({ ...sparks, particleName: 'SMUDGE.tga', type: 'DRAWABLE' }), false);
   });
 
   test('the flat form reads its emitter fields', () => {
@@ -311,6 +321,45 @@ End
     assert.match(text, /Color1 = R:128 G:0 B:0 0/);
     assert.match(text, /Size = 3 7\.25/);
     assert.strictEqual(readParticleDef(definitionsOf(text)[0]).size.high, 7.25);
+  });
+
+  test('a pending value is written to its own token after lines are added above and inside the block', () => {
+    const size = findNumericFields(definitionsOf(BLOCK)[0]).find(
+      (field) => field.keyword === 'Size' && field.part === 'max',
+    )!;
+    const shifted = ('; a note\n' + BLOCK).replace('    BurstDelay', '    InitialDelay = 3 3\n    BurstDelay');
+    const text = applyValueEdits(
+      shifted,
+      computeValueEdits(definitionsOf(shifted)[0], new Map([[size.id, 7.25]])),
+    );
+
+    assert.strictEqual(text, shifted.replace('Size = 3 5', 'Size = 3 7.25'));
+  });
+
+  test('a pending value equal to the written one, or of a field that is gone, is forgotten', () => {
+    const [sparks] = definitionsOf(BLOCK);
+    const fields = findNumericFields(sparks);
+    const gravity = fields.find((field) => field.keyword === 'Gravity')!;
+    const radius = fields.find((field) => field.keyword === 'Radius')!;
+    const values = new Map([
+      [gravity.id, gravity.value],
+      [radius.id, 9],
+      ['system#0/nosuchfield#0:0', 1],
+    ]);
+
+    assert.strictEqual(prunePendingValues(sparks, values), 1);
+    assert.deepStrictEqual([...values], [[radius.id, 9]]);
+  });
+
+  test('a value written with a percent sign keeps it', () => {
+    const text = 'ParticleSystem Mist\n  Fade = 50% 2\nEnd';
+    const [mist] = definitionsOf(text);
+    const [fade] = findNumericFields(mist);
+
+    assert.strictEqual(
+      applyValueEdits(text, computeValueEdits(mist, new Map([[fade.id, 60]]))),
+      'ParticleSystem Mist\n  Fade = 60% 2\nEnd',
+    );
   });
 });
 

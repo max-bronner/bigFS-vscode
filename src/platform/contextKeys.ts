@@ -6,6 +6,7 @@ const KEYS = {
   gameView: 'bigfs.gameView',
   hasClipboard: 'bigfs.hasClipboard',
   restorableAssetCatalogues: 'bigfs.restorableAssetCatalogues',
+  untitledMap: 'bigfs.map.isUntitledActive',
 } as const;
 
 export type ContextKey = keyof typeof KEYS;

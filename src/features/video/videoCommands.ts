@@ -5,23 +5,25 @@ import path from 'path';
 import type { ConverterValues } from '../../core/converterDialog';
 import { CONVERTER_FILE_TYPES } from '../../core/converterFileTypes';
 import { describeError } from '../../core/errors';
-import { decodePng } from '../../node/png';
+import { decodeImage } from '../../node/decodeImage';
 import { Vp6Movie } from '../../formats/vp6/container';
 import { encodeMovie, resizeRgba } from '../../formats/vp6/encodeMovie';
 import type { FrameSource } from '../../formats/vp6/encodeMovie';
 import { describeAspectRatio } from '../../formats/vp6/movieSizes';
 import { collectConverterFiles } from '../../platform/collectConverterFiles';
 import { registerCommand } from '../../platform/commands';
+import { noteDroppedCopies } from '../../platform/noteDroppedCopies';
 import { reopenWith } from '../../platform/reopenWith';
 import { resolveOutputUris } from '../../platform/resolveOutputUris';
 import { settings } from '../../platform/settings';
 import { openConverterDialog } from '../../platform/webview/openConverterDialog';
 import { renderWebviewPage } from '../../platform/webview/webviewPage';
 import { createFfmpegFrameSource, probe, runProcess } from '../../node/ffmpeg';
-import { decodeDds, decodeTga } from '../../formats/texture/textureTools';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import { toUris } from '../../services/archives/commandTarget';
 import type { FromVideoPage, ToVideoPage } from '../../webview/video/protocol';
+import { readVideoMeta } from './readVideoMeta';
+import type { VideoMeta } from './readVideoMeta';
 import {
   createVp6Fields,
   getDefaultVp6Values,
@@ -33,19 +35,16 @@ import type { MovieSourceSize } from './vp6Options';
 const IMAGE = /\.(png|tga|dds)$/i;
 const BROWSER_VIDEO = /\.(webm|ogv|ogg|mp4|m4v|mov)$/i;
 
-const decodeImage = (name: string, bytes: Uint8Array) =>
-  /\.png$/i.test(name)
-    ? decodePng(bytes)
-    : (/\.dds$/i.test(name) ? decodeDds(bytes) : decodeTga(bytes)).levels[0];
-
 const getFileName = (uri: vscode.Uri) => path.posix.basename(uri.path);
+
+const FFMPEG_VERSION_MILLISECONDS = 10000;
 
 const findFfmpeg = async (): Promise<string | undefined> => {
   const configured = settings.ffmpegPath.get();
 
   for (const candidate of [configured, 'ffmpeg'].filter(Boolean) as string[]) {
     try {
-      if ((await runProcess(candidate, ['-version'])).code === 0) {
+      if ((await runProcess(candidate, ['-version'], FFMPEG_VERSION_MILLISECONDS)).code === 0) {
         return candidate;
       }
     } catch {
@@ -54,19 +53,17 @@ const findFfmpeg = async (): Promise<string | undefined> => {
   return undefined;
 };
 
+const FRAME_MILLISECONDS = 20000;
+
 class BrowserFrames {
   private readonly panel: vscode.WebviewPanel;
   private readonly pending = new Map<
     number,
-    { resolve: (data: Uint8Array) => void; reject: (error: Error) => void }
+    { length: number; resolve: (data: Uint8Array) => void; reject: (error: Error) => void }
   >();
   private nextRequest = 0;
   private isDisposed = false;
-  public readonly meta: Promise<{
-    width: number;
-    height: number;
-    duration: number;
-  }>;
+  public readonly meta: Promise<VideoMeta>;
 
   public constructor(file: vscode.Uri, extensionUri: vscode.Uri) {
     const folder = vscode.Uri.joinPath(file, '..');
@@ -85,22 +82,36 @@ class BrowserFrames {
       failed = reject;
       this.panel.webview.onDidReceiveMessage((message: FromVideoPage) => {
         if (message.kind === 'meta') {
-          resolve(message);
+          try {
+            resolve(readVideoMeta(message));
+          } catch (error) {
+            reject(error instanceof Error ? error : new Error(String(error)));
+          }
         } else if (message.kind === 'error') {
-          reject(new Error(message.message));
+          const failure = new Error(String(message.message));
+
+          reject(failure);
+          this.failPending(failure);
         } else if (message.kind === 'frame') {
-          this.pending.get(message.index)?.resolve(new Uint8Array(message.data));
+          const waiting = this.pending.get(message.index);
+          const data: unknown = message.data;
+          const pixels = data instanceof ArrayBuffer || ArrayBuffer.isView(data) ? new Uint8Array(data as Uint8Array) : undefined;
+
           this.pending.delete(message.index);
+          if (pixels && pixels.length === waiting?.length) {
+            waiting.resolve(pixels);
+          } else {
+            waiting?.reject(new Error(vscode.l10n.t('The page sent a frame of another size than asked for')));
+          }
         }
       });
     });
     this.panel.onDidDispose(() => {
-      const closed = new Error('The reading panel was closed');
+      const closed = new Error(vscode.l10n.t('The reading panel was closed'));
 
       this.isDisposed = true;
       failed(closed);
-      this.pending.forEach(({ reject }) => reject(closed));
-      this.pending.clear();
+      this.failPending(closed);
     });
     this.panel.webview.html = renderBrowserPage(
       this.panel.webview.asWebviewUri(file),
@@ -112,16 +123,35 @@ class BrowserFrames {
   public readFrame(time: number, width: number, height: number): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
       if (this.isDisposed) {
-        reject(new Error('The reading panel was closed'));
+        reject(new Error(vscode.l10n.t('The reading panel was closed')));
         return;
       }
 
       const index = this.nextRequest++;
       const request: ToVideoPage = { kind: 'frame', index, time, width, height };
+      const timer = setTimeout(() => {
+        this.pending.delete(index);
+        reject(new Error(vscode.l10n.t('The browser engine gave no frame at {0} s; install FFmpeg to read this video', time.toFixed(2))));
+      }, FRAME_MILLISECONDS);
 
-      this.pending.set(index, { resolve, reject });
+      this.pending.set(index, {
+        length: width * height * 4,
+        resolve: (data) => {
+          clearTimeout(timer);
+          resolve(data);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
       void this.panel.webview.postMessage(request);
     });
+  }
+
+  private failPending(error: Error): void {
+    this.pending.forEach(({ reject }) => reject(error));
+    this.pending.clear();
   }
 
   public dispose(): void {
@@ -140,7 +170,7 @@ const renderBrowserPage = (
       webview.asWebviewUri(vscode.Uri.joinPath(scripts, 'video.js')).toString(),
     ],
     style: `body { color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vscode-font-family); padding: 10px; } canvas { max-width: 100%; }`,
-    body: `<div id="status">Reading frames…</div>
+    body: `<div id="status">${vscode.l10n.t('Reading frames…')}</div>
 <video id="video" src="${video}" muted preload="auto" hidden></video>
 <canvas id="canvas"></canvas>`,
   });
@@ -175,7 +205,7 @@ const createSequence = (
   name,
   input,
   outputName: `${name.replace(/\.[^.]*$/, '')}.vp6`,
-  reader: files.length === 1 ? 'one image' : `${files.length} frames`,
+  reader: files.length === 1 ? vscode.l10n.t('one image') : vscode.l10n.t('{0} frames', files.length),
   width: first.width,
   height: first.height,
   fps: 30,
@@ -229,7 +259,7 @@ const readSources = async (
         );
 
         if (!files.length) {
-          throw new Error('the folder holds no PNG, TGA or DDS frames');
+          throw new Error(vscode.l10n.t('the folder holds no PNG, TGA or DDS frames'));
         }
         sources.push(
           createSequence(name, input, files, decodeImage(files[0].path, await vscode.workspace.fs.readFile(files[0]))),
@@ -243,7 +273,7 @@ const readSources = async (
         const folder = await mkdtemp(path.join(os.tmpdir(), 'bigfs-video-'));
         const copy = path.join(folder, name);
 
-        cleanups.push(() => rm(folder, { recursive: true, force: true }));
+        cleanups.push(() => rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
         await writeFile(copy, await vscode.workspace.fs.readFile(input));
         file = vscode.Uri.file(copy);
       }
@@ -265,7 +295,7 @@ const readSources = async (
         continue;
       }
       if (!BROWSER_VIDEO.test(name)) {
-        throw new Error(`reading ${path.extname(name)} needs FFmpeg; install it or set ${settings.ffmpegPath.key}`);
+        throw new Error(vscode.l10n.t('reading {0} needs FFmpeg; install it or set {1}', path.extname(name), settings.ffmpegPath.key));
       }
 
       const browser = new BrowserFrames(file, extensionUri);
@@ -278,7 +308,7 @@ const readSources = async (
         name,
         input,
         outputName: name.replace(/\.[^.]*$/, '.vp6'),
-        reader: "VS Code's browser engine, at 30 fps unless set",
+        reader: vscode.l10n.t('VS Code\'s browser engine, at 30 fps unless set'),
         width: meta.width,
         height: meta.height,
         fps: 30,
@@ -340,7 +370,7 @@ const encodeSource = async (
     const first = await game.next();
 
     if (!first) {
-      throw new Error('The source has no frames');
+      throw new Error(vscode.l10n.t('The source has no frames'));
     }
 
     const alpha = hasTransparency(first);
@@ -364,7 +394,7 @@ const encodeSource = async (
         quality: Number(values.quality),
         keyInterval: keySeconds > 0 ? Math.max(1, Math.round(keySeconds * rate)) : 1,
         cancelled: isCancelled,
-        progress: (frames) => report(`${source.name}: ${frames} frames`),
+        progress: (frames) => report(vscode.l10n.t('{0}: {1} frames', source.name, frames)),
       },
     );
 
@@ -380,9 +410,9 @@ const encodeSource = async (
     return {
       bytes,
       summary: [
-        `${movie.frameCount} frames, ${size.width}×${size.height}`,
-        ...(alpha ? ['with alpha'] : []),
-        `${(bytes.length / 1024).toFixed(0)} KB`,
+        vscode.l10n.t('{0} frames, {1}×{2}', movie.frameCount, size.width, size.height),
+        ...(alpha ? [vscode.l10n.t('with alpha')] : []),
+        vscode.l10n.t('{0} KB', (bytes.length / 1024).toFixed(0)),
       ].join(', '),
     };
   } finally {
@@ -412,7 +442,7 @@ const convertToVp6 = async (
 
   try {
     read = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: 'Reading the videos' },
+      { location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Reading the videos') },
       () => readSources(files.accepted, extensionUri, cleanups),
     );
   } catch (error) {
@@ -425,7 +455,7 @@ const convertToVp6 = async (
 
   if (!sources.length) {
     release();
-    throw new Error(`Nothing to convert: ${skipped.join('; ')}`);
+    throw new Error(vscode.l10n.t('Nothing to convert: {0}', skipped.join('; ')));
   }
 
   const canWriteBeside = (uri: vscode.Uri) => uri.scheme === 'file' && !archives.isReadOnlyUri(uri);
@@ -433,17 +463,26 @@ const convertToVp6 = async (
   await openConverterDialog(
     extensionUri,
     {
-      title: 'Convert to VP6 Movie',
-      heading: 'Convert to VP6 movies',
-      about: 'Each video, folder of numbered frames, or the images chosen together as frames, becomes a VP6 movie. Transparency in the first frame is kept as an alpha stream.',
+      title: vscode.l10n.t('Convert to VP6 Movie'),
+      heading: vscode.l10n.t('Convert to VP6 movies'),
+      about: vscode.l10n.t('Each video, folder of numbered frames, or the images chosen together as frames, becomes a VP6 movie. Transparency in the first frame is kept as an alpha stream.'),
       files: sources.map((source) => ({
         name: source.name,
-        detail: `${source.width}×${source.height}, ${describeAspectRatio(source.width, source.height)}, ${Math.round(source.fps * 100) / 100} fps, ${source.reader}`,
+        detail: vscode.l10n.t('{0}×{1}, {2}, {3} fps, {4}', source.width, source.height, describeAspectRatio(source.width, source.height), Math.round(source.fps * 100) / 100, source.reader),
       })),
       skipped,
       fields: createVp6Fields(sources[0], sources.length),
       values: getDefaultVp6Values(sources[0], settings.vp6KeyFrameSeconds.get()),
-      review: (given) => reviewVp6Values(given, sources),
+      review: (given) => {
+        const review = reviewVp6Values(given, sources);
+
+        noteDroppedCopies(
+          review,
+          sources.map(({ input }) => input),
+          given.output,
+        );
+        return review;
+      },
       convert: async (given, run) => {
         const outputs = await resolveOutputUris(
           sources.map(({ input }) => input),
@@ -453,7 +492,7 @@ const convertToVp6 = async (
         );
 
         if (!outputs) {
-          return 'Nothing written';
+          return vscode.l10n.t('Nothing written');
         }
 
         let written = 0;
@@ -485,7 +524,7 @@ const convertToVp6 = async (
         if (last) {
           await reopenWith(last, 'bigfs.preview', vscode.ViewColumn.Beside);
         }
-        return `${written} of ${sources.length} converted`;
+        return vscode.l10n.t('{0} of {1} converted', written, sources.length);
       },
       dispose: release,
     },

@@ -1,5 +1,11 @@
 import * as assert from 'assert';
-import { decodeWindows1252, encodeWindows1252 } from '../../core/windows1252';
+import {
+  decodeIniText,
+  decodeWindows1252,
+  encodeIniText,
+  encodeWindows1252,
+  matchDocumentEncoding,
+} from '../../core/windows1252';
 
 suite('Windows-1252', () => {
   test('bytes 0x80-0x9F decode to the characters the encoding gives them', () => {
@@ -44,5 +50,24 @@ suite('Windows-1252', () => {
       encodeWindows1252('a日', 0x3f),
       Uint8Array.of(0x61, 0x3f),
     );
+  });
+
+  test('INI text gives its bytes back whether it was read as Windows-1252 or as ISO-8859-1', () => {
+    const bytes = Buffer.from([0x41, 0x92, 0x80, 0x81, 0x9f, 0xe9, 0x0d, 0x0a]);
+
+    assert.deepStrictEqual(Buffer.from(encodeIniText(decodeIniText(bytes))), bytes);
+    assert.deepStrictEqual(Buffer.from(encodeIniText(bytes.toString('latin1'))), bytes);
+    assert.deepStrictEqual(Buffer.from(encodeIniText('a日')), Buffer.from([0x61, 0x3f]));
+  });
+
+  test('bytes 0x80-0x9F are spelled the way a document of each encoding holds them', () => {
+    const bytes = Buffer.from([0x41, 0x92, 0x80, 0x81, 0xe9]);
+    const asWindows1252 = decodeIniText(bytes);
+    const asLatin1 = bytes.toString('latin1');
+
+    assert.strictEqual(matchDocumentEncoding(asWindows1252, 'iso88591'), asLatin1);
+    assert.strictEqual(matchDocumentEncoding(asLatin1, 'iso88591'), asLatin1);
+    assert.strictEqual(matchDocumentEncoding(asLatin1, 'windows1252'), asWindows1252);
+    assert.strictEqual(matchDocumentEncoding(asWindows1252, 'utf8'), asWindows1252);
   });
 });

@@ -1,4 +1,5 @@
 import { SETTINGS_BLOCK_ID, readSettingsBlock } from '../../core/settingsBlock';
+import { isRecord } from '../../core/isRecord';
 
 export type SettingCheck<V> = (value: unknown) => value is V;
 
@@ -17,9 +18,6 @@ export interface SettingsSection<T> {
 export interface PreviewSettings {
   section<T>(name: string, rules: SettingRules<T>): SettingsSection<T>;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
 
@@ -47,11 +45,29 @@ export const readSettings = <T>(kept: unknown, rules: SettingRules<T>): T => {
   ) as T;
 };
 
+export interface PageState {
+  getState(): unknown;
+  setState(state: unknown): void;
+}
+
 export const createPreviewSettings = (
   kept: unknown,
-  keep: (settings: Record<string, unknown>) => void,
+  keep: (changed: Record<string, unknown>) => void,
+  pageState?: PageState,
 ): PreviewSettings => {
   const all: Record<string, unknown> = isRecord(kept) ? { ...kept } : {};
+  const openedWith = JSON.stringify(kept ?? null);
+  const held = pageState?.getState();
+  const changes: Record<string, Record<string, unknown>> = {};
+
+  if (isRecord(held) && held.openedWith === openedWith && isRecord(held.changes)) {
+    for (const [name, changed] of Object.entries(held.changes)) {
+      if (isRecord(changed)) {
+        changes[name] = { ...changed };
+        all[name] = { ...(isRecord(all[name]) ? all[name] : {}), ...changed };
+      }
+    }
+  }
 
   return {
     section: <T>(name: string, rules: SettingRules<T>): SettingsSection<T> => {
@@ -62,8 +78,9 @@ export const createPreviewSettings = (
         set: (key, value) => {
           if (values[key] !== value) {
             values[key] = value;
-            all[name] = values;
-            keep({ ...all });
+            changes[name] = { ...changes[name], [key]: value };
+            pageState?.setState({ openedWith, changes });
+            keep({ [name]: { [key]: value } });
           }
         },
       };

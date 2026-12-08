@@ -5,6 +5,8 @@ export type SageGameId = 'rotwk' | 'bfme2' | 'bfme1';
 export type ExplorerView = 'archives' | 'game';
 export type FolderGame = 'auto' | 'bfme2' | 'rotwk';
 
+export type AutoReveal = boolean | 'focusNoScroll';
+
 export type ConfigurationSource = (scope?: ConfigurationScope) => Pick<
   WorkspaceConfiguration,
   'get' | 'update'
@@ -46,5 +48,26 @@ export const createSettings = (source: ConfigurationSource) => {
     gameArguments: define<string[]>('bigfs.game.arguments', []),
     ffmpegPath: define<string>('bigfs.ffmpegPath', ''),
     vp6KeyFrameSeconds: define<number>('bigfs.vp6.keyFrameSeconds', 2),
+    agentServerEnabled: define<boolean>('bigfs.agentServer.enabled', false),
+    agentServerAllowWrites: define<boolean>('bigfs.agentServer.allowWrites', false),
+    playgroundMap: define<string>('bigfs.playground.map', 'maps/map mp fords of isen ii/map mp fords of isen ii.map'),
+    mapObjectLimits: define<unknown>('bigfs.map.objectLimits', {
+      total: { soft: 4000, hard: 5000 },
+      trees: { soft: 1000, hard: 1200 },
+      shrubs: { soft: 1800, hard: 2000 },
+      props: { soft: 3500, hard: 4000 },
+      treeModels: { soft: 56, hard: 64 },
+      shrubModels: { soft: 56, hard: 64 },
+      propModels: { soft: 84, hard: 96 },
+      roadSegments: { soft: 3000, hard: 4000 },
+      waypoints: { soft: 16000, hard: 16000 },
+      scriptLists: { soft: 20, hard: 20 },
+    }),
+    blenderPath: define<string>('bigfs.modelBridge.blenderPath', ''),
+    modelProgramCommand: define<string>('bigfs.modelBridge.programCommand', ''),
+    imageDefaultEditor: define<string>('bigfs.imageBridge.defaultEditor', ''),
+    imageDdsEditFormat: define<'png' | 'tga'>('bigfs.imageBridge.ddsEditFormat', 'png'),
+    imageDdsDirectEditors: define<string[]>('bigfs.imageBridge.openDdsDirectly', []),
+    explorerAutoReveal: define<AutoReveal>('explorer.autoReveal', true),
   };
 };

@@ -1,4 +1,4 @@
-import type { Event, Uri } from 'vscode';
+import type { Disposable, Event, Uri } from 'vscode';
 import { settings } from '../../platform/settings';
 import {
   TreeItem,
@@ -6,7 +6,7 @@ import {
   EventEmitter,
   ThemeIcon,
   TreeItemCollapsibleState,
-  FileType,
+  FileType, l10n,
 } from 'vscode';
 import { formatCount } from '../../core/messages';
 import { countFileNodes, isArchiveRoot } from '../../services/archives/virtualTree';
@@ -24,10 +24,12 @@ import { GameViewModel } from '../../services/archives/gameViewModel';
 import { getGameFiles } from '../../game/install/gameView';
 import { getContextValue } from './getContextValue';
 import { getParentRow } from './getParentRow';
-import { isReadOnlySource } from '../../services/archives/sourceAccess';
 import { findAssetCatalogue } from '../../services/archives/findAssetCatalogue';
+import { findSourceFor } from '../../services/archives/archiveSource';
 import { ASSET_CATALOGUE_NAME } from '../../formats/asset/assetCatalogue';
-import { hasOriginal } from '../../node/originalCopy';
+import { getOriginalTime } from '../../node/originalCopy';
+
+const REDRAW_DELAY_MS = 50;
 
 const nameCollator = new Intl.Collator(undefined, {
   numeric: true,
@@ -64,6 +66,7 @@ const createGameItem = (
   { node, sourceId }: GameRow,
   isReadOnly: (node: VirtualNode) => boolean,
   isLooseFileReadOnly: (uri: Uri) => boolean,
+  hasOriginal = false,
 ): TreeItem => {
   if (node.children) {
     const item = new TreeItem(node.name, TreeItemCollapsibleState.Collapsed);
@@ -71,7 +74,7 @@ const createGameItem = (
     item.id = `game:/${node.path}`;
     item.iconPath = ThemeIcon.Folder;
     item.contextValue = getContextValue('gameFolder');
-    item.description = `(${formatCount(getGameFiles(node).length, 'file')})`;
+    item.description = `(${formatCount(getGameFiles(node).length, l10n.t('file'), l10n.t('files'))})`;
 
     return item;
   }
@@ -84,23 +87,18 @@ const createGameItem = (
   item.id = sourceId ? `/${sourceId}/${node.path}` : `game:/${node.path}`;
   item.resourceUri = uri;
   item.description = node.shadowed?.length
-    ? `${winner.origin} · overrides ${node.shadowed.length}`
+    ? l10n.t('{0} · overrides {1}', winner.origin, node.shadowed.length)
     : winner.origin;
   item.tooltip = [
     `${node.path}`,
-    `Loaded from ${winner.origin}`,
-    ...(node.shadowed ?? []).map((copy) => `Ignored in ${copy.origin}`),
+    l10n.t('Loaded from {0}', winner.origin),
+    ...(node.shadowed ?? []).map((copy) => l10n.t('Ignored in {0}', copy.origin)),
   ].join('\n');
   item.contextValue =
     winner.ref.kind === 'entry'
       ? getContextValue('file', isReadOnly(winner.ref.node), node.name)
-      : getContextValue(
-          'looseFile',
-          isLooseFileReadOnly(uri),
-          node.name,
-          node.name.toLowerCase() === ASSET_CATALOGUE_NAME && hasOriginal(uri.fsPath),
-        );
-  item.command = { command: 'vscode.open', title: 'Open', arguments: [uri] };
+      : getContextValue('looseFile', isLooseFileReadOnly(uri), node.name, hasOriginal);
+  item.command = { command: 'vscode.open', title: l10n.t('Open'), arguments: [uri] };
 
   return item;
 };
@@ -125,7 +123,7 @@ export class BigTreeItem extends TreeItem {
       this.contextValue = getContextValue('file', isReadOnly, node.name);
       this.command = {
         command: 'vscode.open',
-        title: 'Open',
+        title: l10n.t('Open'),
         arguments: [this.resourceUri],
       };
 
@@ -138,47 +136,76 @@ export class BigTreeItem extends TreeItem {
     );
 
     if (isLoaded) {
-      this.description = `(${formatCount(countFileNodes(node), 'file')})`;
+      this.description = `(${formatCount(countFileNodes(node), l10n.t('file'), l10n.t('files'))})`;
     }
   }
 }
 
-export class BigTreeDataProvider implements TreeDataProvider<ExplorerRow> {
-  private _onDidChangeTreeData: EventEmitter<ExplorerRow | undefined | void> =
-    new EventEmitter<ExplorerRow | undefined | void>();
+export class BigTreeDataProvider implements TreeDataProvider<ExplorerRow>, Disposable {
+  private _onDidChangeTreeData = new EventEmitter<
+    ExplorerRow | ExplorerRow[] | undefined | void
+  >();
 
-  readonly onDidChangeTreeData: Event<ExplorerRow | undefined | void> =
-    this._onDidChangeTreeData.event;
+  readonly onDidChangeTreeData: Event<
+    ExplorerRow | ExplorerRow[] | undefined | void
+  > = this._onDidChangeTreeData.event;
+
+  private changedRoots = new Set<ExplorerRow>();
+  private isEveryRowChanged = false;
+  private redrawTimer?: ReturnType<typeof setTimeout>;
+  private readonly subscriptions: Disposable[];
 
   constructor(
     private archiveModel: ArchiveModel,
     private gameView: GameViewModel = new GameViewModel(archiveModel),
   ) {
-    gameView.onDidChange(() => {
+    const onGameViewChange = gameView.onDidChange(() => {
       if (isGameViewShown()) {
         this.refresh();
       }
     });
 
-    this.archiveModel.onDidChangeArchive((change) => {
+    const onArchiveChange = this.archiveModel.onDidChangeArchive((change) => {
       const archive =
         change.type === 'changed' &&
         this.archiveModel.getArchiveByPath(change.archivePath);
 
       if (archive) {
-        this._onDidChangeTreeData.fire(archive.root);
-        return;
+        this.changedRoots.add(archive.root);
+      } else {
+        this.isEveryRowChanged = true;
       }
-
-      this.refresh();
+      this.redrawTimer ??= setTimeout(() => this.redraw(), REDRAW_DELAY_MS);
     });
+
+    this.subscriptions = [onGameViewChange, onArchiveChange, this._onDidChangeTreeData];
+  }
+
+  dispose(): void {
+    clearTimeout(this.redrawTimer);
+    this.redrawTimer = undefined;
+    this.subscriptions.forEach((subscription) => subscription.dispose());
+  }
+
+  private redraw(): void {
+    const roots = [...this.changedRoots];
+
+    this.redrawTimer = undefined;
+    this.changedRoots.clear();
+
+    if (this.isEveryRowChanged) {
+      this.isEveryRowChanged = false;
+      this._onDidChangeTreeData.fire();
+    } else if (roots.length) {
+      this._onDidChangeTreeData.fire(roots);
+    }
   }
 
   refresh(): void {
     this._onDidChangeTreeData.fire();
   }
 
-  getTreeItem(element: ExplorerRow): TreeItem {
+  getTreeItem(element: ExplorerRow): TreeItem | Promise<TreeItem> {
     if (isSourceRow(element)) {
       const item = new TreeItem(
         element.source.label,
@@ -188,10 +215,7 @@ export class BigTreeDataProvider implements TreeDataProvider<ExplorerRow> {
       item.id = `/${element.source.id}`;
       item.iconPath = new ThemeIcon('root-folder');
       item.resourceUri = element.source.baseUri;
-      item.contextValue = getContextValue(
-        'source',
-        isReadOnlySource(element.source),
-      );
+      item.contextValue = getContextValue('source');
 
       return item;
     }
@@ -204,20 +228,26 @@ export class BigTreeDataProvider implements TreeDataProvider<ExplorerRow> {
 
       item.id = `/${element.sourceId}/${element.path}`;
       item.iconPath = ThemeIcon.Folder;
-      item.contextValue = getContextValue(
-        'diskFolder',
-        this.archiveModel.isSourceReadOnly(element.sourceId),
-      );
+      item.contextValue = getContextValue('diskFolder');
 
       return item;
     }
 
     if (isGameRow(element)) {
-      return createGameItem(
-        element,
-        (node) => this.archiveModel.isReadOnly(node.archive),
-        (uri) => this.archiveModel.isReadOnlyUri(uri),
-      );
+      const createItem = (hasOriginal: boolean) =>
+        createGameItem(
+          element,
+          (node) => this.archiveModel.isReadOnly(node.archive),
+          (uri) => this.archiveModel.isReadOnlyUri(uri),
+          hasOriginal,
+        );
+      const ref = element.node.winner?.ref;
+
+      return ref?.kind === 'loose' &&
+        element.node.name.toLowerCase() === ASSET_CATALOGUE_NAME &&
+        !findSourceFor(this.archiveModel.getSources(), ref.uri)?.base
+        ? getOriginalTime(ref.uri.fsPath).then((time) => createItem(time !== undefined))
+        : createItem(false);
     }
 
     return new BigTreeItem(
@@ -301,7 +331,7 @@ export class BigTreeDataProvider implements TreeDataProvider<ExplorerRow> {
               winner: {
                 entryPath: ASSET_CATALOGUE_NAME,
                 ref: { kind: 'loose', uri: catalogue },
-                origin: `${source!.label} (loose)`,
+                origin: l10n.t('{0} (loose)', source!.label),
               },
             },
           },

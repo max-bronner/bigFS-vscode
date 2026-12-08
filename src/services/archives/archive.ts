@@ -1,4 +1,4 @@
-import { Uri, workspace } from 'vscode';
+import { Uri, workspace, l10n } from 'vscode';
 import path from 'path';
 import {
   IN_PLACE_THRESHOLD,
@@ -14,6 +14,14 @@ import { buildVirtualTree, copyNode, getFileNodes, insertDirectory, insertFile, 
 import type { TreeNode } from './virtualTree';
 
 type ArchiveNode = TreeNode<Archive>;
+
+interface FileStamp {
+  mtime: number;
+  size: number;
+}
+
+const isSameStamp = (a?: FileStamp, b?: FileStamp): boolean =>
+  !!a && !!b && a.mtime === b.mtime && a.size === b.size;
 
 export type EntrySource =
   | { kind: 'data'; content: Uint8Array }
@@ -150,6 +158,8 @@ export class Archive {
 
   private readAt = 0;
 
+  private stamp?: FileStamp;
+
   private entryWrittenAt = new Map<string, number>();
 
   private constructor(
@@ -175,6 +185,8 @@ export class Archive {
 
   public ensureLoaded(): Promise<void> {
     this.loading ??= this.enqueue(async () => {
+      this.stamp = await this.statStamp();
+
       const { magic, trailer, entries } = await readArchiveIndexTable(
         this.archivePath,
       );
@@ -236,6 +248,14 @@ export class Archive {
   }
 
   public reload(): Promise<boolean> {
+    return this.reread(false);
+  }
+
+  public reloadIfChanged(): Promise<boolean> {
+    return this.reread(true);
+  }
+
+  private reread(skipsUnchanged: boolean): Promise<boolean> {
     if (!this.loading) {
       return Promise.resolve(false);
     }
@@ -245,9 +265,17 @@ export class Archive {
         return false;
       }
 
+      const stamp = await this.statStamp();
+
+      if (skipsUnchanged && isSameStamp(stamp, this.stamp)) {
+        return false;
+      }
+
       const { magic, trailer, entries } = await readArchiveIndexTable(
         this.archivePath,
       );
+
+      this.stamp = stamp;
 
       this.magic = magic;
       this.trailer = trailer;
@@ -262,6 +290,16 @@ export class Archive {
 
       return true;
     });
+  }
+
+  private async statStamp(): Promise<FileStamp | undefined> {
+    try {
+      const { mtime, size } = await workspace.fs.stat(Uri.file(this.archivePath));
+
+      return { mtime, size };
+    } catch {
+      return undefined;
+    }
   }
 
   private async statMtime(): Promise<number> {
@@ -313,6 +351,15 @@ export class Archive {
     return true;
   }
 
+  public forgetFileStamp(): void {
+    this.stamp = undefined;
+  }
+
+  private async recordOwnWrite(): Promise<void> {
+    this.stamp = await this.statStamp();
+    this.lastWrittenAt = this.stamp?.mtime ?? 0;
+  }
+
   private async hasOwnWrite(): Promise<boolean> {
     if (!this.lastWrittenAt) {
       return false;
@@ -338,8 +385,12 @@ export class Archive {
         writeNeeded = changeEntries(entries, change) || writeNeeded;
       }
 
+      if (writeNeeded) {
+        this.stamp = undefined;
+      }
+
       if (writeNeeded && (await this.tryWriteInPlace(entries, changes))) {
-        this.lastWrittenAt = await this.statMtime();
+        await this.recordOwnWrite();
       } else if (writeNeeded) {
         const shadowedEntries = new Map(
           Array.from(this.shadowedEntries).filter(
@@ -372,7 +423,7 @@ export class Archive {
           ]),
         );
 
-        this.lastWrittenAt = await this.statMtime();
+        await this.recordOwnWrite();
       }
 
       if (writeNeeded) {
@@ -430,7 +481,7 @@ export class Archive {
 
           if (!entry) {
             throw new Error(
-              `Entry missing from archive: ${item.node.entryPath}`,
+              l10n.t('Entry missing from archive: {0}', item.node.entryPath),
             );
           }
 

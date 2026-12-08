@@ -3,6 +3,7 @@ import { advancePlayhead } from './advancePlayhead';
 import type { SettingsSection } from '../createPreviewSettings';
 import { SPEEDS } from './viewerSettings';
 import type { ViewerSettings } from './viewerSettings';
+import { l10n } from '../../../core/l10n';
 
 const STEP_SECONDS = 1 / 30;
 
@@ -43,11 +44,11 @@ export const createTransport = (
   hooks: TransportHooks,
   settings: SettingsSection<Pick<ViewerSettings, 'speed' | 'loop'>>,
 ): Transport => {
-  const play = createButton('❚❚', 'Pause (Space)');
-  const stop = createButton('■', 'Stop: back to the start, paused');
-  const restartButton = createButton('↺', 'Restart (R)');
-  const stepButton = createButton('⇥', 'Step one frame (.)');
-  const loop = createButton('⟳', 'Loop: start over at the end');
+  const play = createButton('❚❚', l10n.t('Pause (Space)'));
+  const stop = createButton('■', l10n.t('Stop: back to the start, paused'));
+  const restartButton = createButton('↺', l10n.t('Restart (R)'));
+  const stepButton = createButton('⇥', l10n.t('Step one frame (.)'));
+  const loop = createButton('⟳', l10n.t('Loop: start over at the end'));
   const slider = element('input');
   const time = element('span', '', 'viewer-time');
   const speedSelect = element('select');
@@ -66,8 +67,8 @@ export const createTransport = (
   slider.type = 'range';
   slider.min = '0';
   slider.step = 'any';
-  slider.title = 'Time';
-  speedSelect.title = 'Playback speed';
+  slider.title = l10n.t('Time');
+  speedSelect.title = l10n.t('Playback speed');
   speedSelect.append(...SPEEDS.map((speed) => new Option(`${speed}×`, String(speed))));
   speedSelect.value = String(clock.speed);
 
@@ -77,7 +78,7 @@ export const createTransport = (
     const length = hooks.getLength();
     const canPlay = hooks.canPlay();
     const playing = isPlaying();
-    const label = playing ? 'Pause (Space)' : 'Play (Space)';
+    const label = playing ? l10n.t('Pause (Space)') : l10n.t('Play (Space)');
     const described = hooks.describeTime(clock.time);
 
     play.textContent = playing ? '❚❚' : '▶';

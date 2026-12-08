@@ -1,12 +1,13 @@
 import { element } from '../shared/element';
 import type { FileUse } from './protocol';
+import { l10n } from '../../core/l10n';
 
-const REVEAL_TITLE = 'Open the line in the INI';
+const REVEAL_TITLE = l10n.t('Open the line in the INI');
 
 const createUseLink = (use: FileUse, reveal: (use: FileUse) => void): HTMLAnchorElement => {
   const link = element(
     'a',
-    `${use.owner ?? use.uri.slice(use.uri.lastIndexOf('/') + 1)} (${use.field}, line ${use.line + 1})`,
+    l10n.t('{0} ({1}, line {2})', use.owner ?? use.uri.slice(use.uri.lastIndexOf('/') + 1), use.field, use.line + 1),
   );
 
   link.href = '#';
@@ -28,7 +29,7 @@ export const listFileUses = (
   getExtra: (use: FileUse) => (string | HTMLElement)[] = () => [],
 ): (string | HTMLElement)[] => {
   if (!uses.length) {
-    return ['No INI file the index holds uses this file'];
+    return [l10n.t('No INI file the index holds uses this file')];
   }
   return uses.map((use) => {
     const row = element('div');
