@@ -32,6 +32,7 @@ import type { ViewerModel } from './describeModel';
 import { adoptViewerStyle } from './viewerStyle';
 import type { PreviewSettings } from '../createPreviewSettings';
 import { VIEWER_SECTION, VIEWER_SETTINGS } from './viewerSettings';
+import { l10n } from '../../../core/l10n';
 
 export interface ViewerCamera {
   basis: CameraBasis;
@@ -113,8 +114,8 @@ export interface Viewer {
 const DEFAULT_TARGET: Vec3 = [0, 0, 20];
 const DEFAULT_RADIUS = 85;
 const CONTROLS_HELP = [
-  'Drag to orbit, right-drag to pan, scroll to zoom, double-click to reset the camera.',
-  'Space plays and pauses, R restarts, . steps one frame, B shows the bones.',
+  l10n.t('Drag to orbit, right-drag to pan, scroll to zoom, double-click to reset the camera.'),
+  l10n.t('Space plays and pauses, R restarts, . steps one frame, B shows the bones.'),
 ].join('\n');
 const MAX_FRAME_SECONDS = 0.25;
 
@@ -212,14 +213,14 @@ export const createViewer = (
 
   const describeTime = (time: number) => {
     if (!clip) {
-      return { text: `${time.toFixed(1)} s`, title: 'Seconds since the start' };
+      return { text: `${time.toFixed(1)} s`, title: l10n.t('Seconds since the start') };
     }
 
     const { name, frameCount, frameRate } = clip.animation;
 
     return {
       text: `${getFrameAt(time).toFixed(1)} / ${frameCount}`,
-      title: `Frame of ${name}, ${frameCount} frames at ${frameRate} fps`,
+      title: l10n.t('Frame of {0}, {1} frames at {2} fps', name, frameCount, frameRate),
     };
   };
 
@@ -251,7 +252,7 @@ export const createViewer = (
       clearClip();
       return;
     }
-    showStatus(`Loading ${id}…`);
+    showStatus(l10n.t('Loading {0}…', id));
     onPickClip(id);
   });
   const view = createViewControls((text) => {
@@ -387,15 +388,18 @@ export const createViewer = (
     const seconds = Math.min(MAX_FRAME_SECONDS, (now - lastFrame) / 1000);
 
     lastFrame = now;
-    if (transport.isPlaying()) {
-      transport.advance(Math.max(0, seconds));
+    try {
+      if (transport.isPlaying()) {
+        transport.advance(Math.max(0, seconds));
+      }
+      layers.forEach((layer) => layer.onFrame?.(now));
+      if (needsDraw || layers.length || transport.isPlaying() || hasResized()) {
+        needsDraw = false;
+        draw();
+      }
+    } finally {
+      requestAnimationFrame(runFrame);
     }
-    layers.forEach((layer) => layer.onFrame?.(now));
-    if (needsDraw || layers.length || transport.isPlaying() || hasResized()) {
-      needsDraw = false;
-      draw();
-    }
-    requestAnimationFrame(runFrame);
   };
 
   const setModel = (next: ViewerModel | undefined, showsBareSkeleton = false) => {
@@ -426,6 +430,9 @@ export const createViewer = (
     transport.refresh();
   };
 
+  canvas.addEventListener('webglcontextlost', () =>
+    showStatus(l10n.t('The 3D view lost its graphics context. Close and reopen the preview.')),
+  );
   window.addEventListener('keydown', (event) => {
     const { target } = event;
 
@@ -470,8 +477,8 @@ export const createViewer = (
 
   settingsButton.id = 'viewerSettings';
   settingsButton.title =
-    'View settings: bone names, model, textures, boxes, grid, detail, house colour, background';
-  settingsButton.setAttribute('aria-label', 'View settings');
+    l10n.t('View settings: bone names, model, textures, boxes, grid, detail, house colour, background');
+  settingsButton.setAttribute('aria-label', l10n.t('View settings'));
   settingsButton.onclick = () => {
     const isOpen = !!viewBar.hidden;
 
@@ -498,14 +505,14 @@ export const createViewer = (
     return section;
   };
 
-  const modelSection = addSection('Model', [clipNotice, facts, levelFacts]);
+  const modelSection = addSection(l10n.t('Model'), [clipNotice, facts, levelFacts]);
 
   refreshModelSection();
   side.append(parts.panel);
   root.classList.add('viewer');
   root.replaceChildren(main, side);
   if (!graphics) {
-    showStatus('This view needs WebGL, which is not available here.');
+    showStatus(l10n.t('This view needs WebGL, which is not available here.'));
   }
   view.setModel(undefined);
   transport.refresh();

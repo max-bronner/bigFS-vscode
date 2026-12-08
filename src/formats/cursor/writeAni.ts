@@ -1,5 +1,7 @@
 import type { AnimatedCursor } from './cursorFrame';
 import { writeCur } from './writeCur';
+import { l10n } from '../../core/l10n';
+import { joinBytes } from '../../core/joinBytes';
 
 const textBytes = (text: string) => Array.from(text, (c) => c.charCodeAt(0));
 
@@ -9,18 +11,6 @@ const chunk = (id: string, body: Uint8Array): Uint8Array => {
   out.set(textBytes(id));
   new DataView(out.buffer).setUint32(4, body.length, true);
   out.set(body, 8);
-
-  return out;
-};
-
-const concat = (parts: Uint8Array[]): Uint8Array => {
-  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let at = 0;
-
-  for (const part of parts) {
-    out.set(part, at);
-    at += part.length;
-  }
 
   return out;
 };
@@ -36,7 +26,7 @@ const uint32s = (values: number[]): Uint8Array => {
 
 export const writeAni = ({ frames, steps }: AnimatedCursor): Uint8Array => {
   if (!frames.length || !steps.length) {
-    throw new Error('An animation needs at least one frame and one step');
+    throw new Error(l10n.t('An animation needs at least one frame and one step'));
   }
 
   const [first] = frames;
@@ -44,7 +34,7 @@ export const writeAni = ({ frames, steps }: AnimatedCursor): Uint8Array => {
   frames.forEach((frame, index) => {
     if (frame.width !== first.width || frame.height !== first.height) {
       throw new Error(
-        `Frame ${index + 1} is ${frame.width}x${frame.height}, but frame 1 is ${first.width}x${first.height}`,
+        l10n.t('Frame {0} is {1}x{2}, but frame 1 is {3}x{4}', index + 1, frame.width, frame.height, first.width, first.height),
       );
     }
   });
@@ -55,11 +45,11 @@ export const writeAni = ({ frames, steps }: AnimatedCursor): Uint8Array => {
       step.frame < 0 ||
       step.frame >= frames.length
     ) {
-      throw new Error(`Step ${index + 1} shows a frame that does not exist`);
+      throw new Error(l10n.t('Step {0} shows a frame that does not exist', index + 1));
     }
 
     if (!Number.isInteger(step.jiffies) || step.jiffies < 1) {
-      throw new Error(`Step ${index + 1} needs a duration of at least 1 jiffy`);
+      throw new Error(l10n.t('Step {0} needs a duration of at least 1 jiffy', index + 1));
     }
   });
 
@@ -77,9 +67,9 @@ export const writeAni = ({ frames, steps }: AnimatedCursor): Uint8Array => {
   const icons = frames.map((frame) => chunk('icon', writeCur([frame])));
   const list = chunk(
     'LIST',
-    concat([Uint8Array.from(textBytes('fram')), ...icons]),
+    joinBytes([Uint8Array.from(textBytes('fram')), ...icons]),
   );
-  const body = concat([
+  const body = joinBytes([
     Uint8Array.from(textBytes('ACON')),
     chunk('anih', header),
     chunk('rate', uint32s(steps.map((step) => step.jiffies))),

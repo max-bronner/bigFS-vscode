@@ -36,7 +36,7 @@ export const registerShowRuRegion = (
 
       if (!source) {
         void vscode.window.showInformationMessage(
-          'Put the cursor in a texture style (a line starting "s tc:") of a .ru file first.',
+          vscode.l10n.t('Put the cursor in a texture style (a line starting "s tc:") of a .ru file first.'),
         );
         return;
       }
@@ -47,7 +47,7 @@ export const registerShowRuRegion = (
 
       if (run?.style.kind !== 'texture') {
         void vscode.window.showWarningMessage(
-          'That line is not a texture style.',
+          vscode.l10n.t('That line is not a texture style.'),
         );
         return;
       }
@@ -59,8 +59,8 @@ export const registerShowRuRegion = (
       if (!path) {
         void vscode.window.showWarningMessage(
           movie
-            ? `Image #${run.style.character} has no texture in the movie's .dat.`
-            : 'The movie this geometry belongs to (<name>.apt, .const and .dat beside the _geometry folder) was not found.',
+            ? vscode.l10n.t('Image #{0} has no texture in the movie\'s .dat.', run.style.character)
+            : vscode.l10n.t('The movie this geometry belongs to (<name>.apt, .const and .dat beside the _geometry folder) was not found.'),
         );
         return;
       }
@@ -69,7 +69,7 @@ export const registerShowRuRegion = (
 
       if (!texture) {
         void vscode.window.showWarningMessage(
-          `${path} is in no archive or folder`,
+          vscode.l10n.t('{0} is in no archive or folder', path),
         );
         return;
       }

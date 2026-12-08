@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { decodeBlock } from '../../formats/apt/aptBytecode';
+import { createDecodeBudget, decodeBlock } from '../../formats/apt/aptBytecode';
 import type { AptInstruction } from '../../formats/apt/aptBytecode';
 import type { ToolBox } from '../../core/toolRegistry';
 import { decodeTgaTool } from '../../formats/texture/textureTools';
@@ -22,7 +22,7 @@ import {
 } from '../../formats/apt/aptGeometry';
 import { addTexture, setShapeGeometry } from '../../formats/apt/aptAssets';
 import type { DatLocation, RuRun } from '../../formats/apt/aptGeometry';
-import { readBehaviour } from '../../formats/apt/aptBehaviour';
+import { readCodeBehaviour } from '../../formats/apt/aptBehaviour';
 import type { Behaviour } from '../../formats/apt/aptBehaviour';
 import type { PageMovie, TexturePixels } from '../../webview/apt/protocol';
 import { toMovieKey } from './aptLibrary';
@@ -108,7 +108,7 @@ export class AptDocument implements vscode.CustomDocument {
   private readonly cache = new Map<string, Promise<Uint8Array | undefined>>();
   private readonly textures = new Map<
     string,
-    TexturePixels | undefined
+    { bytes: Uint8Array | undefined; texture: TexturePixels | undefined }
   >();
 
   private constructor(
@@ -153,7 +153,7 @@ export class AptDocument implements vscode.CustomDocument {
       (await locator.read(`${name}.const`, uri));
 
     if (!constBytes) {
-      throw new Error(`${name}.const is not beside the movie`);
+      throw new Error(vscode.l10n.t('{0}.const is not beside the movie', name));
     }
 
     return new AptDocument(uri, apt, constBytes, name, locator, tools);
@@ -226,8 +226,10 @@ export class AptDocument implements vscode.CustomDocument {
   }
 
   private async loadTexture(path: string, problems: string[]) {
-    if (!this.textures.has(path)) {
-      const bytes = await this.read(path);
+    const bytes = await this.read(path);
+    const decoded = this.textures.get(path);
+
+    if (!decoded || decoded.bytes !== bytes) {
       let texture: TexturePixels | undefined;
 
       if (bytes) {
@@ -240,13 +242,13 @@ export class AptDocument implements vscode.CustomDocument {
         }
       }
 
-      this.textures.set(path, texture);
+      this.textures.set(path, { bytes, texture });
     }
 
-    const texture = this.textures.get(path);
+    const texture = this.textures.get(path)?.texture;
 
     if (!texture) {
-      problems.push(`texture ${path}`);
+      problems.push(vscode.l10n.t('texture {0}', path));
     }
 
     return texture;
@@ -277,7 +279,7 @@ export class AptDocument implements vscode.CustomDocument {
             shapes[character.id] = ru ? parseRu(decodeWindows1252(ru)) : [];
 
             if (!ru) {
-              problems.push(`geometry of shape #${character.id}`);
+              problems.push(vscode.l10n.t('geometry of shape #{0}', character.id));
             }
           } else if (character.type === 'image') {
             const location = dat.get(character.texture);
@@ -329,10 +331,10 @@ export class AptDocument implements vscode.CustomDocument {
 
     const summary = [
       `${movie.record.screenWidth}×${movie.record.screenHeight}`,
-      `${movie.characters.length} characters (${[...counts].map(([type, count]) => `${count} ${type}`).join(', ')})`,
-      `${movie.imports.length} imports, ${movie.exports.length} exports`,
+      vscode.l10n.t('{0} characters ({1})', movie.characters.length, [...counts].map(([type, count]) => `${count} ${type}`).join(', ')),
+      vscode.l10n.t('{0} imports, {1} exports', movie.imports.length, movie.exports.length),
       problems.length
-        ? `not found: ${problems.slice(0, 6).join('; ')}${problems.length > 6 ? '…' : ''}`
+        ? vscode.l10n.t('not found: {0}{1}', problems.slice(0, 6).join('; '), problems.length > 6 ? '…' : '')
         : '',
     ]
       .filter(Boolean)
@@ -344,8 +346,7 @@ export class AptDocument implements vscode.CustomDocument {
         ...movie,
         name: this.name,
         spriteFrames,
-        behaviours: this.readBehaviours(movie, spriteFrames),
-        code: this.decodeActionBlocks(movie, spriteFrames),
+        ...this.decodeActionBlocks(apt, movie, spriteFrames),
         consts: this.constFile.items.map((item) => item.value),
         shapes,
         imageTextures,
@@ -356,38 +357,29 @@ export class AptDocument implements vscode.CustomDocument {
   }
 
   private decodeActionBlocks(
+    apt: Uint8Array,
     movie: AptMovie,
     spriteFrames: Record<number, Frame[]>,
-  ): Record<number, AptInstruction[]> {
+  ): {
+    code: Record<number, AptInstruction[]>;
+    behaviours: Record<number, Behaviour>;
+  } {
     const code: Record<number, AptInstruction[]> = {};
-
-    for (const block of listActionBlocks(movie, spriteFrames)) {
-      try {
-        code[block] = decodeBlock(this.image.bytes, block);
-      } catch {
-      }
-    }
-    return code;
-  }
-
-  private readBehaviours(
-    movie: AptMovie,
-    spriteFrames: Record<number, Frame[]>,
-  ): Record<number, Behaviour> {
     const behaviours: Record<number, Behaviour> = {};
+    const budget = createDecodeBudget(apt);
 
     for (const block of listActionBlocks(movie, spriteFrames)) {
       try {
-        behaviours[block] = readBehaviour(
-          this.image.bytes,
-          block,
+        code[block] = decodeBlock(apt, block, budget);
+        behaviours[block] = readCodeBehaviour(
+          code[block],
           this.constFile.items,
         );
       } catch {
         behaviours[block] = { commands: [], skipped: 1, conditional: false };
       }
     }
-    return behaviours;
+    return { code, behaviours };
   }
 
   public setGeometry(shape: number, runs: RuRun[]): void {
@@ -458,6 +450,9 @@ export class AptDocument implements vscode.CustomDocument {
     }
 
     for (const [relative, bytes] of this.files) {
+      if (inPlace) {
+        await this.readOriginal(relative);
+      }
       if (!bytes.length) {
         await remove(relative);
         continue;

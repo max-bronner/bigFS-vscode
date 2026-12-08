@@ -7,6 +7,7 @@ import type { Instance } from './instance';
 import { POINTER_CLIP_EVENTS, POINTER_GESTURES } from './pointerGestures';
 import type { PointerGesture } from './pointerGestures';
 import type { ScriptQueue } from './scriptQueue';
+import { l10n } from '../../core/l10n';
 
 export interface PointerHost {
   queue: ScriptQueue;
@@ -56,7 +57,7 @@ export const createPointerDispatcher = (host: PointerHost): PointerDispatcher =>
     const name =
       Object.entries(POINTER_GESTURES).find(([, each]) => each === gesture)?.[0] ??
       'event';
-    const label = `${name} on ${describeInstance(button)}`;
+    const label = l10n.t('{0} on {1}', name, describeInstance(button));
     const vm = host.getVm();
 
     for (const action of button.character.actions) {

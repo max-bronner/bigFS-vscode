@@ -3,19 +3,20 @@ import { element } from '../shared/element';
 import { computeGroundPoint } from '../shared/computeGroundPoint';
 import { getModelOrigin, setModelOrigin } from './emitterOrigin';
 import { pageSettings, viewer } from './page';
+import { l10n } from '../../core/l10n';
 
 export const attachMove = (): void => {
   const { canvas } = viewer;
-  const move = element('button', 'Move');
-  const centre = element('button', 'Centre');
+  const move = element('button', l10n.t('Move'));
+  const centre = element('button', l10n.t('Centre'));
   let isMoving = false;
   let drag: { pointer: number; from: Vec3; origin: Vec3 } | undefined;
 
   move.id = 'moveModel';
   move.title =
-    'Move (M): drag to move the model over the ground, and see what it emits trail behind. Shift+drag does it at any time.';
+    l10n.t('Move (M): drag to move the model over the ground, and see what it emits trail behind. Shift+drag does it at any time.');
   centre.id = 'centreModel';
-  centre.title = 'Put the model back in the middle';
+  centre.title = l10n.t('Put the model back in the middle');
   centre.hidden = true;
 
   const setMoving = (on: boolean) => {

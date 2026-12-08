@@ -1,7 +1,8 @@
-import { EventEmitter, FileSystemError, FileType } from 'vscode';
+import { EventEmitter, FileSystemError, FileType, l10n } from 'vscode';
 import type { Event, LogOutputChannel, Uri } from 'vscode';
 import { NotAnArchiveError } from '../../formats/big/bigFormat';
 import type { BigFileEntry } from '../../formats/big/bigFormat';
+import type { GameId } from '../../game/install/installLayers';
 import { delay } from '../../core/delay';
 import type { Archive } from './archive';
 import type { ArchiveSource } from './archiveSource';
@@ -27,6 +28,9 @@ export interface ArchiveDiscovery {
 export interface ArchiveRegistry {
   archives: Map<string, Archive>;
   sources: ArchiveSource[];
+  arrivingSources: ArchiveSource[];
+  installFolders: Map<string, GameId>;
+  installPaths: readonly string[];
   readonly isDisposed: boolean;
   readonly onDidChangeArchive: Event<ArchiveChange>;
   dispose(): void;
@@ -109,6 +113,9 @@ export const createArchiveRegistry = (
   const registry: ArchiveRegistry = {
     archives: new Map<string, Archive>(),
     sources: [],
+    arrivingSources: [],
+    installFolders: new Map<string, GameId>(),
+    installPaths: [],
 
     get isDisposed() {
       return disposed;
@@ -298,7 +305,7 @@ export const createArchiveRegistry = (
 
       for (const node of nodes) {
         if (isArchiveRoot(node)) {
-          throw FileSystemError.NoPermissions('Archives cannot be changed');
+          throw FileSystemError.NoPermissions(l10n.t('Archives cannot be changed'));
         }
 
         const archive = registry.getArchiveOf(node);

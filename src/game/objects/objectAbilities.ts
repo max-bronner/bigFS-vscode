@@ -6,6 +6,9 @@ import { getEffectConditions } from './objectEffects';
 import type { ObjectEffect } from './objectEffects';
 import { readStateConditions } from './objectScene';
 import type { ObjectScene, SceneState } from './objectScene';
+import { RETAIL_HZ, toRetailFrames } from './unitProfile';
+import { listShotPhases } from './weaponCycle';
+import { l10n } from '../../core/l10n';
 
 export type AbilityPlace = 'self' | 'target' | 'flight';
 
@@ -78,16 +81,16 @@ const OPEN_TRIGGERS = 3;
 const MAX_TRIGGERS = 32;
 
 const GROUPS = {
-  abilities: 'Abilities',
-  upgrades: 'Upgrades bought here',
-  weapons: 'Weapons',
-  levels: 'Level up',
-  damage: 'When damaged',
-  death: 'When it dies',
-  construction: 'Construction, sale and capture',
-  upgraded: 'When an upgrade arrives',
-  ambient: 'Ambient and auras',
-  other: 'Other events',
+  abilities: l10n.t('Abilities'),
+  upgrades: l10n.t('Upgrades bought here'),
+  weapons: l10n.t('Weapons'),
+  levels: l10n.t('Level up'),
+  damage: l10n.t('When damaged'),
+  death: l10n.t('When it dies'),
+  construction: l10n.t('Construction, sale and capture'),
+  upgraded: l10n.t('When an upgrade arrives'),
+  ambient: l10n.t('Ambient and auras'),
+  other: l10n.t('Other events'),
 } as const;
 
 type GroupKey = keyof typeof GROUPS;
@@ -126,6 +129,7 @@ interface Gathered {
   seen: Set<string>;
 }
 
+const WEAPON_SLOTS = ['PRIMARY', 'SECONDARY', 'TERTIARY'];
 const MODULE_SLOT = /^(behavior|body|clientupdate|clientbehavior)$/i;
 const NONE = /^none$/i;
 const NUMBER = /^-?\d+(\.\d+)?$/;
@@ -353,20 +357,20 @@ const createWalker = (schema: SageIniSchema, sources: AbilitySources) => {
       addEffect(into, {
         kind: 'system',
         name: system,
-        source: `on ${NONE.test(bone) ? 'the origin' : bone}, in ${where}`,
+        source: l10n.t('on {0}, in {1}', NONE.test(bone) ? l10n.t('the origin') : bone, where),
         ...shared,
         ...(NONE.test(bone) || at.place !== 'self' || owner ? {} : { bone }),
         delay: at.delay,
       });
     }
     for (const name of state.fx) {
-      addEffect(into, { kind: 'fxList', name, source: `entering ${where}`, ...shared, delay: at.delay });
+      addEffect(into, { kind: 'fxList', name, source: l10n.t('entering {0}', where), ...shared, delay: at.delay });
     }
     for (const { name, frame } of state.fxEvents ?? []) {
       addEffect(into, {
         kind: 'fxList',
         name,
-        source: `frame ${frame} of ${where}`,
+        source: l10n.t('frame {0} of {1}', frame, where),
         ...shared,
         delay: at.delay + frame / EVENT_FRAME_RATE,
       });
@@ -400,12 +404,19 @@ const createWalker = (schema: SageIniSchema, sources: AbilitySources) => {
       addEffect(into, {
         kind: effect.isSystem ? 'system' : 'fxList',
         name: effect.name,
-        source: `${effect.field} of ${scene.name}`,
+        source: l10n.t('{0} of {1}', effect.field, scene.name),
         place: landing.place,
         ...(landing.repeat ? { repeat: landing.repeat } : {}),
         delay: landing.delay,
       });
     }
+  };
+
+  const readShot = async (name: string) => {
+    const fields = await readDefinition('Weapon', name);
+    const seconds = (key: string) => toRetailFrames(readNumber(readValues(fields, key)[0])) / RETAIL_HZ;
+
+    return { preAttackDelay: seconds('preattackdelay'), firingDuration: seconds('firingduration') };
   };
 
   const followWeapon = async (
@@ -423,7 +434,7 @@ const createWalker = (schema: SageIniSchema, sources: AbilitySources) => {
     into.seen.add(key);
 
     const fields = await readDefinition('Weapon', name);
-    const windUp = from.isAttack ? readNumber(readValues(fields, 'preattackdelay')[0]) / 1000 : 0;
+    const windUp = from.isAttack ? (await readShot(name)).preAttackDelay : 0;
     const speed = readNumber(readValues(fields, 'weaponspeed')[0]);
     const flies = fields.some((field) =>
       readReferences(field, schema, sources).some(
@@ -440,7 +451,7 @@ const createWalker = (schema: SageIniSchema, sources: AbilitySources) => {
       impact,
     };
 
-    await followFields(into, fields, (field, kind) => placings[getWeaponMoment(field.key, kind)], `weapon ${name}`, depth, to);
+    await followFields(into, fields, (field, kind) => placings[getWeaponMoment(field.key, kind)], l10n.t('weapon {0}', name), depth, to);
   };
 
   const followDefinition = async (
@@ -457,7 +468,7 @@ const createWalker = (schema: SageIniSchema, sources: AbilitySources) => {
     }
     into.seen.add(key);
 
-    const words = keyword === 'ObjectCreationList' ? 'creation list' : 'modifier list';
+    const words = keyword === 'ObjectCreationList' ? l10n.t('creation list') : l10n.t('modifier list');
 
     await followFields(into, await readDefinition(keyword, name), () => at, `${words} ${name}`, depth, at.place);
   };
@@ -480,7 +491,7 @@ const createWalker = (schema: SageIniSchema, sources: AbilitySources) => {
 
         const phase = PHASE.exec(field.values[0] ?? '')?.[0].toLowerCase();
         const written = phase ? `${field.key} ${phase}` : field.key;
-        const source = owner ? `${written} of ${owner}` : written;
+        const source = owner ? l10n.t('{0} of {1}', written, owner) : written;
         const bone = field.values.find((value) => /^bone:(?!none$)./i.test(value));
 
         if (reference.kind === 'sound') {
@@ -512,7 +523,7 @@ const createWalker = (schema: SageIniSchema, sources: AbilitySources) => {
     }
   };
 
-  return { followFields, followWeapon, addStateEffects, readNumber };
+  return { followFields, followWeapon, readShot, addStateEffects, readNumber };
 };
 
 const CAST_FIELD = /^(unpacktime|preparationtime|packtime|persistentpreptime)$/i;
@@ -707,10 +718,10 @@ const describeModuleTrigger = (module: Module, group: GroupKey) => {
   const words = describeModule(module.type);
 
   if (group === 'death' && deathTypes.length) {
-    return `${words}, for deaths ${deathTypes.join(' ')}`;
+    return l10n.t('{0}, for deaths {1}', words, deathTypes.join(' '));
   }
   if (triggers.length) {
-    return `${words}, on ${triggers.join(' or ')}`;
+    return l10n.t('{0}, on {1}', words, triggers.join(' or '));
   }
   return words;
 };
@@ -823,10 +834,14 @@ export const listObjectAbilities = async (
       );
     }
 
+    setPhases(into, toPhases(spans));
+  };
+
+  const setPhases = (into: Gathered, phases: AbilityPhase[]) => {
     let before: SceneState[] = [];
 
-    into.phases = toPhases(spans);
-    into.phases.forEach(({ conditions, start }, phase) => {
+    into.phases = phases;
+    phases.forEach(({ conditions, start }, phase) => {
       const states = listRaisedStates(scene, new Set(conditions));
 
       for (const state of states.filter((each) => !before.includes(each))) {
@@ -834,6 +849,12 @@ export const listObjectAbilities = async (
       }
       before = states;
     });
+  };
+
+  const setShotPhases = async (into: Gathered, weapon: string, slot: string) => {
+    const { preAttackDelay, firingDuration } = await walker.readShot(weapon);
+
+    setPhases(into, listShotPhases(Math.max(0, WEAPON_SLOTS.indexOf(slot.toUpperCase())), preAttackDelay, firingDuration));
   };
   const weapons = new Map<string, { name: string; slots: Set<string>; sets: Set<string> }>();
 
@@ -853,7 +874,7 @@ export const listObjectAbilities = async (
         const entry = weapons.get(name.toLowerCase()) ?? { name, slots: new Set(), sets: new Set() };
 
         entry.slots.add(slot.toUpperCase());
-        entry.sets.add(conditions.length ? `with ${conditions.join(' ')}` : 'by default');
+        entry.sets.add(conditions.length ? l10n.t('with {0}', conditions.join(' ')) : l10n.t('by default'));
         weapons.set(name.toLowerCase(), entry);
       }
     }
@@ -914,10 +935,10 @@ export const listObjectAbilities = async (
         {
           ...describeButton(button),
           trigger: [
-            isAimed ? 'Its button, aimed at a target' : 'Its button',
+            isAimed ? l10n.t('Its button, aimed at a target') : l10n.t('Its button'),
             owned.length
               ? `${power}: ${[...new Set(owned.map((module) => describeModule(module.type)))].join(', ')}`
-              : `${power}, which no module of the object answers`,
+              : l10n.t('{0}, which no module of the object answers', power),
           ].join('; '),
         },
         into,
@@ -925,13 +946,16 @@ export const listObjectAbilities = async (
     } else if (/FIRE_WEAPON/.test(command)) {
       const slot = readValues(button.fields, 'weaponslot')[0] ?? 'PRIMARY';
 
-      for (const { name, slots } of weapons.values()) {
-        if (slots.has(slot.toUpperCase())) {
-          await walker.followWeapon(into, name, ATTACK, 'target', 1);
-        }
+      const fired = [...weapons.values()].filter(({ slots }) => slots.has(slot.toUpperCase()));
+
+      for (const { name } of fired) {
+        await walker.followWeapon(into, name, ATTACK, 'target', 1);
+      }
+      if (fired.length) {
+        await setShotPhases(into, fired[0].name, slot);
       }
       addSounds(into, button.fields);
-      addAbility('abilities', { ...describeButton(button), trigger: `Its button fires the ${slot.toLowerCase()} weapon` }, into);
+      addAbility('abilities', { ...describeButton(button), trigger: l10n.t('Its button fires the {0} weapon', slot.toLowerCase()) }, into);
     } else if (/UPGRADE/.test(command)) {
       const upgrades = readValues(button.fields, 'upgrade');
 
@@ -967,8 +991,8 @@ export const listObjectAbilities = async (
         {
           ...describeButton(button),
           trigger: owned.length
-            ? `Its button buys ${upgrades.join(', ')}: ${[...new Set(owned.map((module) => describeModule(module.type)))].join(', ')}`
-            : `Its button buys ${upgrades.join(', ')}, which no module of the object answers`,
+            ? l10n.t('Its button buys {0}: {1}', upgrades.join(', '), [...new Set(owned.map((module) => describeModule(module.type)))].join(', '))
+            : l10n.t('Its button buys {0}, which no module of the object answers', upgrades.join(', ')),
         },
         into,
       );
@@ -995,7 +1019,7 @@ export const listObjectAbilities = async (
       {
         title: toWords(power),
         name: power,
-        trigger: `No button of the object starts it; ${[...new Set(owned.map((module) => describeModule(module.type)))].join(', ')}`,
+        trigger: l10n.t('No button of the object starts it; {0}', [...new Set(owned.map((module) => describeModule(module.type)))].join(', ')),
       },
       into,
     );
@@ -1005,12 +1029,13 @@ export const listObjectAbilities = async (
     const into = createGathered();
 
     await walker.followWeapon(into, name, ATTACK, 'target', 1);
+    await setShotPhases(into, name, [...slots][0] ?? 'PRIMARY');
     addAbility(
       'weapons',
       {
         title: name,
         name,
-        trigger: `${[...slots].map((slot) => slot.toLowerCase()).join(' and ')} weapon, ${[...sets].join('; ')}`,
+        trigger: l10n.t('{0} weapon, {1}', [...slots].map((slot) => slot.toLowerCase()).join(' and '), [...sets].join('; ')),
       },
       into,
     );
@@ -1021,7 +1046,7 @@ export const listObjectAbilities = async (
 
     await walker.followFields(into, fields.filter((field) => /^(levelupfx|attributemodifiers)$/i.test(field.key)), () => ({ place: 'self', delay: 0 }), undefined, 1, 'self');
     if (into.effects.length) {
-      addAbility('levels', { title: `Rank ${rank}`, name: `Rank ${rank}`, trigger: `Reaching rank ${rank}` }, into);
+      addAbility('levels', { title: l10n.t('Rank {0}', rank), name: l10n.t('Rank {0}', rank), trigger: l10n.t('Reaching rank {0}', rank) }, into);
     }
   }
 

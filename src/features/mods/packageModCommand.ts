@@ -13,6 +13,7 @@ import { getPackedArchives } from '../../services/archives/packagedOutputs';
 import { decodeWindows1252 } from '../../core/windows1252';
 import { diagnoseIniText } from '../../services/ini/diagnoseIniText';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
+import type { ArchiveModel } from '../../services/archives/archiveModel';
 import { listFiles, packFolderInto } from './modCommands';
 import { registerCommand } from '../../platform/commands';
 
@@ -65,8 +66,8 @@ const askPackageRequest = async (): Promise<PackageRequest | undefined> => {
             canSelectFiles: false,
             canSelectFolders: true,
             defaultUri: folders[0]?.uri,
-            openLabel: 'Package',
-            title: 'The mod folder to package',
+            openLabel: vscode.l10n.t('Package'),
+            title: vscode.l10n.t('The mod folder to package'),
           })
         )?.[0];
 
@@ -75,14 +76,14 @@ const askPackageRequest = async (): Promise<PackageRequest | undefined> => {
   }
 
   const name = await vscode.window.showInputBox({
-    title: 'Package mod: archive name',
+    title: vscode.l10n.t('Package mod: archive name'),
     prompt:
-      'In the game folder an archive overrides only those whose names sort after it: ! and _ sort first',
+      vscode.l10n.t('In the game folder an archive overrides only those whose names sort after it: ! and _ sort first'),
     value: `!${path.basename(folder.fsPath)}.big`,
     validateInput: (value) =>
       /^[^\\/:*?"<>|]+\.big$/i.test(value)
         ? undefined
-        : 'A file name ending in .big',
+        : vscode.l10n.t('A file name ending in .big'),
   });
 
   if (!name) {
@@ -92,17 +93,17 @@ const askPackageRequest = async (): Promise<PackageRequest | undefined> => {
   const delivery = await vscode.window.showQuickPick(
     [
       {
-        label: 'Copied into the game folder',
-        detail: "Loads by its name among the game's own archives",
+        label: vscode.l10n.t('Copied into the game folder'),
+        detail: vscode.l10n.t('Loads by its name among the game\'s own archives'),
         delivery: 'gameFolder' as const,
       },
       {
-        label: 'Loaded with -mod',
-        detail: 'A layer of its own, before the game: wins whatever its name',
+        label: vscode.l10n.t('Loaded with -mod'),
+        detail: vscode.l10n.t('A layer of its own, before the game: wins whatever its name'),
         delivery: 'modFolder' as const,
       },
     ],
-    { title: 'Package mod: how players install it' },
+    { title: vscode.l10n.t('Package mod: how players install it') },
   );
 
   return delivery && { folder, name, delivery: delivery.delivery };
@@ -111,6 +112,7 @@ const askPackageRequest = async (): Promise<PackageRequest | undefined> => {
 export const registerPackageMod = (
   baseLayers: () => Promise<string[]>,
   documents: SageIniDocuments,
+  archiveModel: ArchiveModel,
 ): vscode.Disposable =>
   registerCommand(
     'bigfs.packageMod',
@@ -158,12 +160,12 @@ export const registerPackageMod = (
         );
 
         const choice = await vscode.window.showInformationMessage(
-          `${files.length} files: ${report.overrides.length} override the game, ${report.added.length} new, ${report.ignored.length} ignored; ${problems.length} INI errors.`,
-          { modal: true, detail: 'The full report is open beside the editor.' },
-          'Pack',
+          vscode.l10n.t('{0} files: {1} override the game, {2} new, {3} ignored; {4} INI errors.', files.length, report.overrides.length, report.added.length, report.ignored.length, problems.length),
+          { modal: true, detail: vscode.l10n.t('The full report is open beside the editor.') },
+          vscode.l10n.t('Pack'),
         );
 
-        if (choice !== 'Pack') {
+        if (choice !== vscode.l10n.t('Pack')) {
           return { report, packed: 0 };
         }
       }
@@ -178,7 +180,7 @@ export const registerPackageMod = (
             ),
           ),
           filters: { 'BIG archive': ['big'] },
-          saveLabel: 'Pack',
+          saveLabel: vscode.l10n.t('Pack'),
         }));
 
       if (!target) {
@@ -188,13 +190,15 @@ export const registerPackageMod = (
       const packed = await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: `Packing ${path.basename(target.fsPath)}`,
+          title: vscode.l10n.t('Packing {0}', path.basename(target.fsPath)),
         },
         () => packFolderInto(request.folder, target, isSkippedFromPackage),
       );
 
+      archiveModel.getArchiveByPath(target.fsPath)?.forgetFileStamp();
+
       void vscode.window.showInformationMessage(
-        `Packed ${packed} files into ${path.basename(target.fsPath)}.`,
+        vscode.l10n.t('Packed {0} files into {1}.', packed, path.basename(target.fsPath)),
       );
       return { report, packed };
     },

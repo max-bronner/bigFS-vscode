@@ -1,4 +1,4 @@
-import { EventEmitter, FileType, Uri } from 'vscode';
+import { EventEmitter, FileType, Uri, l10n } from 'vscode';
 import type { Disposable } from 'vscode';
 import { createDebouncer } from '../../core/debounce';
 import type { ArchiveModel } from './archiveModel';
@@ -106,13 +106,24 @@ export class GameViewModel implements Disposable {
     const installs: InstallFiles<GameFileRef>[] = [];
     const topFolders = new Set(GAME_FOLDERS);
 
-    for (const source of sources) {
+    const archivesBySource = sources.map((source) =>
+      this.archiveModel.getArchivesOf(source.id),
+    );
+    const isRead = new Map(
+      archivesBySource.flat().map((archive) => [
+        archive,
+        this.archiveModel.loadArchiveOf(archive.root).then(
+          () => true,
+          () => false,
+        ),
+      ]),
+    );
+
+    for (const [index, source] of sources.entries()) {
       const archives: InstallFiles<GameFileRef>['archives'] = [];
 
-      for (const archive of this.archiveModel.getArchivesOf(source.id)) {
-        try {
-          await this.archiveModel.loadArchiveOf(archive.root);
-        } catch {
+      for (const archive of archivesBySource[index]) {
+        if (!(await isRead.get(archive))) {
           continue;
         }
 
@@ -152,7 +163,7 @@ export class GameViewModel implements Disposable {
           ),
           base: source.base,
         },
-        origin: `${source.label} (loose)`,
+        origin: l10n.t('{0} (loose)', source.label),
       }));
     }
 

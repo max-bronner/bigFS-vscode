@@ -1,4 +1,5 @@
 import type { FixedSet, NamedRule, ParameterRule } from './suggestionKinds';
+import { l10n } from '../../core/l10n';
 
 const set = (
   id: string,
@@ -42,10 +43,10 @@ const ANIMATION_MODES: FixedSet = {
     { value: 'MANUAL' },
     { value: 'LOOP' },
     { value: 'PLAY_TO_FRAME' },
-    { value: 'ONCE', label: 'held in the preview' },
-    { value: 'LOOP_PINGPONG', label: 'held in the preview' },
-    { value: 'LOOP_BACKWARDS', label: 'held in the preview' },
-    { value: 'ONCE_BACKWARDS', label: 'held in the preview' },
+    { value: 'ONCE', label: l10n.t('held in the preview') },
+    { value: 'LOOP_PINGPONG', label: l10n.t('held in the preview') },
+    { value: 'LOOP_BACKWARDS', label: l10n.t('held in the preview') },
+    { value: 'ONCE_BACKWARDS', label: l10n.t('held in the preview') },
   ],
 };
 
@@ -54,20 +55,20 @@ export const FIXED_PARAMETER_RULES: readonly ParameterRule[] = [
     call: /^UpdateSelectPowerIcon$/i,
     parameter: /^state$/i,
     fixed: POWER_STATES,
-    basis: "mint binds the power cell's state to one of these frames",
+    basis: l10n.t('mint binds the power cell\'s state to one of these frames'),
   },
   {
     call: /^Set(InProgress|Queued)?IconSlotState$/i,
     parameter: /^state$/i,
     fixed: SLOT_STATES,
-    basis: 'mint binds an icon slot as _empty, _selected or _up',
+    basis: l10n.t('mint binds an icon slot as _empty, _selected or _up'),
   },
   {
     call:
       /^Set(ArmyName|CommandPoints|MemberName|MemberRank|UnitName|BuildTime|BuildingName|UpgradeOverlay|IconSlotProgress|ResourceIcon|ButtonFlashEffect|FlashEffect|ButtonSelectedHighlight)State$/i,
     parameter: /^state$/i,
     fixed: SHOW_HIDE,
-    basis: 'mint binds these as _show or _hide',
+    basis: l10n.t('mint binds these as _show or _hide'),
   },
 ];
 
@@ -75,23 +76,23 @@ export const FIXED_EXTERN_RULES: readonly NamedRule[] = [
   {
     name: /^TimeLine:ScreenMode$/i,
     fixed: SCREEN_MODES,
-    basis: "mint binds the score screen's mode as one of these strings",
+    basis: l10n.t('mint binds the score screen\'s mode as one of these strings'),
   },
   {
     name: /^SaveLoadMode$/i,
     fixed: SAVE_LOAD_MODES,
-    basis: 'mint binds the save and load screen as Save or Load',
+    basis: l10n.t('mint binds the save and load screen as Save or Load'),
   },
   {
     name: /^CurrentGameType$/i,
     fixed: GAME_TYPES,
     basis:
-      "the movie tests these names; mint's save list uses the same ones",
+      l10n.t('the movie tests these names; mint\'s save list uses the same ones'),
   },
   {
     name: /^(InGame|AptMpGameRules::Show(Chat|Clans)|CampaignMenu:Victorious|TimeLine:(LocalPlayerIsObserver|ShowSaveReplay|StrategicEnd))$/i,
     fixed: BOOLEANS,
-    basis: 'mint binds a true or false value',
+    basis: l10n.t('mint binds a true or false value'),
   },
 ];
 
@@ -99,6 +100,6 @@ export const FIXED_BINDING_RULES: readonly NamedRule[] = [
   {
     name: /^_AnimMode$/,
     fixed: ANIMATION_MODES,
-    basis: "the animation modes in mint's enum",
+    basis: l10n.t('the animation modes in mint\'s enum'),
   },
 ];

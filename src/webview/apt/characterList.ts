@@ -9,6 +9,7 @@ import { describeCharacter } from './describeCharacter';
 import { byId } from './dom';
 import { resolve } from './resolve';
 import { movie, state } from './state';
+import { l10n } from '../../core/l10n';
 
 const list = byId('list');
 const filter = byId<HTMLInputElement>('filter');
@@ -71,7 +72,7 @@ export const showList = (): void => {
     shownKind = undefined;
   }
   kinds.replaceChildren(
-    createChip('All', matching.length, undefined),
+    createChip(l10n.t('All'), matching.length, undefined),
     ...present.map((kind) =>
       createChip(
         KIND_TITLES[kind],

@@ -1,4 +1,5 @@
 import { createByteReader, type ByteReader } from '../../core/byteReader';
+import { l10n } from '../../core/l10n';
 
 export type ChannelKind =
   | 'x'
@@ -82,7 +83,7 @@ const readChunks = (bytes: Uint8Array) => {
     const size = view.getUint32(at + 4, true) & 0x7fffffff;
 
     if (at + 8 + size > bytes.length) {
-      throw new Error(`W3D chunk 0x${type.toString(16)} runs past its parent`);
+      throw new Error(l10n.t('W3D chunk 0x{0} runs past its parent', type.toString(16)));
     }
 
     chunks.push({ type, payload: bytes.subarray(at + 8, at + 8 + size) });
@@ -315,7 +316,7 @@ const readChannel = (
   frames: number,
 ): SampledChannel | undefined => {
   const reader = createByteReader(payload, true, {
-    describeOverrun: () => 'An animation channel ends early',
+    describeOverrun: () => l10n.t('An animation channel ends early'),
   });
 
   switch (type) {
@@ -450,7 +451,7 @@ const readChannel = (
           readAdaptiveDelta(reader, width, deltaType === 2, count),
         );
       } else {
-        throw new Error(`Motion channel of unknown delta type ${deltaType}`);
+        throw new Error(l10n.t('Motion channel of unknown delta type {0}', deltaType));
       }
 
       return target;
@@ -493,7 +494,7 @@ export const parseW3dAnimations = (bytes: Uint8Array): W3dAnimation[] =>
 
       if (frameCount * children.length * MAX_CHANNEL_WIDTH > MAX_SAMPLED_VALUES) {
         throw new Error(
-          `The animation's ${frameCount} frames across ${children.length} chunks are too large to sample`,
+          l10n.t('The animation\'s {0} frames across {1} chunks are too large to sample', frameCount, children.length),
         );
       }
 

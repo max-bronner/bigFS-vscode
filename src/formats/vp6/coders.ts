@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 export const MAX_OVERRUN = 16;
 
 export class BitReader {
@@ -30,7 +32,7 @@ export class BitReader {
       const bit = this.nextBit();
 
       if (bit === undefined) {
-        throw new Error('VP6 frame truncated: bit reader');
+        throw new Error(l10n.t('VP6 frame truncated: bit reader'));
       }
 
       value = ((value << 1) | bit) >>> 0;
@@ -268,7 +270,7 @@ export class HuffmanCode {
       const node = nodes[position];
 
       if (!node) {
-        throw new Error('VP6 frame data invalid: Huffman tree');
+        throw new Error(l10n.t('VP6 frame data invalid: Huffman tree'));
       }
 
       if (node.sym !== undefined) {
@@ -301,6 +303,6 @@ export class HuffmanCode {
       }
     }
 
-    throw new Error('VP6 frame data invalid: Huffman code');
+    throw new Error(l10n.t('VP6 frame data invalid: Huffman code'));
   }
 }

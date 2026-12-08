@@ -1,4 +1,5 @@
 import type { SageBlock, SageStatement } from '../../formats/ini/sageIniParser';
+import { l10n } from '../../core/l10n';
 
 export interface LineageStep {
   name: string;
@@ -177,14 +178,14 @@ export const composeLineage = (
           entries[at] = {
             ...entry,
             text: `${entry.keyword} = ${result.join(' ')}`,
-            note: `edits ${inherited.from}'s: ${values.join(' ')}`,
+            note: l10n.t('edits {0}\'s: {1}', inherited.from, values.join(' ')),
           };
         } else {
           const inherited = entries[at] as FieldEntry;
 
           entries[at] = {
             ...entry,
-            note: `was ${splitFieldValues(inherited.text).join(' ')} in ${inherited.from}`,
+            note: l10n.t('was {0} in {1}', splitFieldValues(inherited.text).join(' '), inherited.from),
           };
         }
         continue;
@@ -208,7 +209,7 @@ export const composeLineage = (
       if (replaced >= 0) {
         entries[replaced] = {
           ...entry,
-          note: `replaces ${(entries[replaced] as BlockEntry).from}'s`,
+          note: l10n.t('replaces {0}\'s', (entries[replaced] as BlockEntry).from),
         };
       } else if (entry.tag === undefined) {
         const key = lower(entry.keyword);
@@ -225,7 +226,7 @@ export const composeLineage = (
           entries = entries.filter((each) => !inherited.includes(each));
           entries.splice(at, 0, {
             ...entry,
-            note: `replaces ${inherited.length} inherited ${entry.keyword}`,
+            note: l10n.t('replaces {0} inherited {1}', inherited.length, entry.keyword),
           });
         } else {
           entries.push({ ...entry, note: 'added' });
@@ -238,8 +239,8 @@ export const composeLineage = (
   });
 
   const out = [
-    `; The definition as the game builds it, composed from ${lineage.map((step) => step.name).join(' > ')}`,
-    '; Read-only. Each line says where it comes from; edit it there.',
+    l10n.t('; The definition as the game builds it, composed from {0}', lineage.map((step) => step.name).join(' > ')),
+    l10n.t('; Read-only. Each line says where it comes from; edit it there.'),
     header,
   ];
   const mark = (entry: Entry) =>

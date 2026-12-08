@@ -1,9 +1,49 @@
+import { EMPTY_HIDE_LOCK_INDEX, createHideLockState } from './hideLock';
+import type { HideLockIndex, HideLockState } from './hideLock';
 import type { MapMode } from './modeText';
-import type { HeightsView, MapView } from './protocol';
+import type { MapThingId, SelectionCombine } from './mapSelection';
+import type { MoveAxis } from './moveAxis';
+import type { GizmoAxis } from './objectGizmo';
+import type { HeightsView, MapView, ObjectView, TerrainView } from './protocol';
 
 export type MapDrag =
-  | { kind: 'object'; index: number; moved: boolean }
-  | { kind: 'vertex'; area: number; vertex: number; moved: boolean };
+  | {
+      kind: 'objects';
+      indexes: number[];
+      from: [number, number];
+      pressedAt: [number, number];
+      origins: [number, number][];
+      zOrigins: number[];
+      axis: MoveAxis;
+      shownAxis: MoveAxis;
+      rise: number;
+      last?: { at: [number, number]; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean };
+      clicked: MapThingId;
+      combine: SelectionCombine;
+      moved: boolean;
+      isArrow?: boolean;
+    }
+  | { kind: 'vertex'; area: number; vertex: number; origin: [number, number]; moved: boolean }
+  | {
+      kind: 'ring';
+      centre: [number, number];
+      radius: number;
+      indexes: number[];
+      origins: ObjectView[];
+      lastAngle: number;
+      turn: number;
+      shownTurn: number;
+      pressedAt: [number, number];
+      moved: boolean;
+    }
+  | {
+      kind: 'box';
+      from: [number, number];
+      to: [number, number];
+      combine: SelectionCombine;
+      clicked: MapThingId | undefined;
+      moved: boolean;
+    };
 
 export interface ReliefSurface {
   surface: HTMLCanvasElement;
@@ -13,26 +53,34 @@ export interface ReliefSurface {
 
 export interface MapLayers {
   objects: boolean;
+  markers: boolean;
   waypoints: boolean;
   links: boolean;
   starts: boolean;
-  boundary: boolean;
   areas: boolean;
+  boundary: boolean;
+  playground: boolean;
+  waterBorders: boolean;
 }
+
+export type AreaNameMode = 'selected' | 'hovered' | 'all';
 
 export interface MapState {
   map: MapView;
   heights: HeightsView | undefined;
-  selected: number | undefined;
-  selectedArea: number | undefined;
-  filter: string;
+  terrain: TerrainView | undefined;
+  selection: Set<MapThingId>;
   layers: MapLayers;
   relief: ReliefSurface | undefined;
   readOnly: boolean;
   mode: MapMode | undefined;
-  draft: [number, number][];
+  areaNames: AreaNameMode;
   drag: MapDrag | undefined;
-  pendingSelect: number | undefined;
+  hotHandle: GizmoAxis | 'ring' | undefined;
+  pendingSelection: number[] | undefined;
+  pendingArrival: (() => void) | undefined;
+  hideLock: HideLockState;
+  hideLockIndex: HideLockIndex;
 }
 
 const EMPTY_MAP: MapView = {
@@ -46,6 +94,12 @@ const EMPTY_MAP: MapView = {
   waypointLinks: [],
   sides: [],
   objects: [],
+  scriptReferences: [],
+  water: [],
+  rivers: [],
+  waves: [],
+  allLights: undefined,
+  environment: undefined,
   chunks: [],
   problems: [],
 };
@@ -53,21 +107,27 @@ const EMPTY_MAP: MapView = {
 export const state: MapState = {
   map: EMPTY_MAP,
   heights: undefined,
-  selected: undefined,
-  selectedArea: undefined,
-  filter: '',
+  terrain: undefined,
+  selection: new Set(),
   layers: {
     objects: true,
+    markers: true,
     waypoints: true,
     links: true,
     starts: true,
-    boundary: true,
     areas: true,
+    boundary: true,
+    playground: true,
+    waterBorders: false,
   },
   relief: undefined,
   readOnly: false,
   mode: undefined,
-  draft: [],
+  areaNames: 'hovered',
   drag: undefined,
-  pendingSelect: undefined,
+  hotHandle: undefined,
+  pendingSelection: undefined,
+  pendingArrival: undefined,
+  hideLock: createHideLockState(),
+  hideLockIndex: EMPTY_HIDE_LOCK_INDEX,
 };

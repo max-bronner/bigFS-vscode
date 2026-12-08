@@ -4,7 +4,7 @@ import {
   DiagnosticSeverity,
   Range,
   languages,
-  workspace,
+  workspace, l10n,
 } from 'vscode';
 import type { Disposable, TextDocument, Uri } from 'vscode';
 import { SAGE_INI_LANGUAGE } from '../../constants';
@@ -21,6 +21,8 @@ import { includeExists, resolveIncludeUri } from '../../services/ini/sageIniIncl
 import type { EntryLocator } from '../../services/entryLocator';
 import { onDidChangeSetting, settings } from '../../platform/settings';
 import { getCheckedAssetDiagnostics } from '../../services/ini/sageIniAssetCheck';
+import { explainFileNotLoaded } from './explainFileNotLoaded';
+import { explainUnresolvedReference } from './explainUnresolvedReference';
 
 const SOURCE = 'bigFS';
 
@@ -60,7 +62,9 @@ const getReferenceDiagnostics = async (
   const lookup = {
     findMacro: (name: string) => index.findMacro(name, from),
     findDefinitions: (namespace: string, name: string) =>
-      index.findDefinitions(namespace, name, from),
+      index
+        .findDefinitions(namespace, name, from)
+        .filter((definition) => !index.isNeverLoaded(definition.uri, from)),
     countDefinitions: (namespace: string) => index.countDefinitions(namespace),
   };
 
@@ -68,7 +72,7 @@ const getReferenceDiagnostics = async (
     ({ name, line, start, end, namespaces }) => {
       const diagnostic = new Diagnostic(
         new Range(line, start, line, end),
-        `No ${namespaces.join(' or ')} named '${name}' is defined in the workspace`,
+        explainUnresolvedReference(index, name, namespaces, from),
         DiagnosticSeverity.Information,
       );
 
@@ -77,6 +81,32 @@ const getReferenceDiagnostics = async (
       return diagnostic;
     },
   );
+};
+
+const getFileNotLoadedDiagnostics = async (
+  document: TextDocument,
+  index: SageIniIndex,
+): Promise<Diagnostic[]> => {
+  if (settings.iniCheckReferences.get() === 'off') {
+    return [];
+  }
+
+  await index.whenReady();
+
+  const message = explainFileNotLoaded(index, document.uri);
+
+  if (!message) {
+    return [];
+  }
+
+  const diagnostic = new Diagnostic(
+    new Range(0, 0, 0, document.lineAt(0).text.length),
+    message,
+    DiagnosticSeverity.Information,
+  );
+
+  diagnostic.source = SOURCE;
+  return [diagnostic];
 };
 
 const AUTO_MINIMUM_STRINGS = 1000;
@@ -126,7 +156,7 @@ const getIncludeDiagnostics = async (
     .map((include) => {
       const diagnostic = new Diagnostic(
         new Range(include.line, include.start, include.line, include.end),
-        `Included file not found: ${include.path}`,
+        l10n.t('Included file not found: {0}', include.path),
         DiagnosticSeverity.Warning,
       );
 
@@ -165,6 +195,7 @@ export const watchSageIniDiagnostics = (
       ),
       ...(await getIncludeDiagnostics(document, parsed)),
       ...(await getReferenceDiagnostics(parsed, schema, index, document.uri)),
+      ...(await getFileNotLoadedDiagnostics(document, index)),
       ...(await getStringDiagnostics(parsed, index, document.uri)),
       ...(await getCheckedAssetDiagnostics(parsed, locator, SOURCE, document.uri).catch(
         () => [],

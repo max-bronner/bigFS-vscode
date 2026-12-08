@@ -1,5 +1,6 @@
 import type { AptMovie } from '../aptMovie';
 import { AptImage } from './aptImage';
+import { l10n } from '../../../core/l10n';
 
 export const getTimelineFields = (
   movie: AptMovie,
@@ -43,6 +44,6 @@ export const expectItem = (
   name: string,
 ): void => {
   if (image.u32(offset) !== type) {
-    throw new Error(`No ${name} at ${offset}`);
+    throw new Error(l10n.t('No {0} at {1}', name, offset));
   }
 };

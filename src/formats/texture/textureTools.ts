@@ -1,5 +1,6 @@
 import type { Tool } from '../../core/toolRegistry';
 import { decompressEar, isEarWrapped } from '../refpack/refpack';
+import { l10n } from '../../core/l10n';
 
 export interface RgbaImage {
   width: number;
@@ -18,7 +19,7 @@ const MAX_DIMENSION = 8192;
 export const checkDimensions = (width: number, height: number): void => {
   if (!width || !height || width > MAX_DIMENSION || height > MAX_DIMENSION) {
     throw new Error(
-      `Image size ${width}x${height} is outside 1 to ${MAX_DIMENSION}`,
+      l10n.t('Image size {0}x{1} is outside 1 to {2}', width, height, MAX_DIMENSION),
     );
   }
 };
@@ -74,7 +75,7 @@ export const decodeTga = (wrapped: Uint8Array): DecodedTexture => {
   const bytes = unwrapEar(wrapped);
 
   if (bytes.length < TGA_HEADER_LENGTH) {
-    throw new Error('Too short for a TGA header');
+    throw new Error(l10n.t('Too short for a TGA header'));
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -89,7 +90,7 @@ export const decodeTga = (wrapped: Uint8Array): DecodedTexture => {
   const descriptor = bytes[17];
 
   if (!type) {
-    throw new Error(`TGA image type ${bytes[2]} is not supported`);
+    throw new Error(l10n.t('TGA image type {0} is not supported', bytes[2]));
   }
 
   checkDimensions(width, height);
@@ -103,7 +104,7 @@ export const decodeTga = (wrapped: Uint8Array): DecodedTexture => {
         (type.kind !== 'mapped' || bits === 8);
 
   if (!isValidDepth) {
-    throw new Error(`TGA ${type.kind} image at ${bits} bits is not supported`);
+    throw new Error(l10n.t('TGA {0} image at {1} bits is not supported', type.kind, bits));
   }
 
   const hasAlpha =
@@ -116,7 +117,7 @@ export const decodeTga = (wrapped: Uint8Array): DecodedTexture => {
     const mapLengthBytes = mapLength * (mapBits / 8);
 
     if (cursor + mapLengthBytes > bytes.length) {
-      throw new Error('TGA colour map runs past the end of the file');
+      throw new Error(l10n.t('TGA colour map runs past the end of the file'));
     }
 
     if (type.kind === 'mapped') {
@@ -138,7 +139,7 @@ export const decodeTga = (wrapped: Uint8Array): DecodedTexture => {
   }
 
   if (type.kind === 'mapped' && !palette) {
-    throw new Error('TGA colour-mapped image has no colour map');
+    throw new Error(l10n.t('TGA colour-mapped image has no colour map'));
   }
 
   const count = width * height;
@@ -149,7 +150,7 @@ export const decodeTga = (wrapped: Uint8Array): DecodedTexture => {
     : count * storedBytesPerPixel;
 
   if (cursor + minimumDataLength > bytes.length) {
-    throw new Error('TGA pixel data runs past the end of the file');
+    throw new Error(l10n.t('TGA pixel data runs past the end of the file'));
   }
 
   const stored = new Uint8Array(count * 4);
@@ -178,21 +179,21 @@ export const decodeTga = (wrapped: Uint8Array): DecodedTexture => {
 
     while (pixel < count) {
       if (cursor >= bytes.length) {
-        throw new Error('TGA run-length data ends before the image does');
+        throw new Error(l10n.t('TGA run-length data ends before the image does'));
       }
 
       const header = bytes[cursor++];
       const run = (header & 127) + 1;
 
       if (pixel + run > count) {
-        throw new Error('TGA run-length packet runs past the image');
+        throw new Error(l10n.t('TGA run-length packet runs past the image'));
       }
 
       const packetBytes =
         header & 128 ? storedBytesPerPixel : run * storedBytesPerPixel;
 
       if (cursor + packetBytes > bytes.length) {
-        throw new Error('TGA run-length data ends before the image does');
+        throw new Error(l10n.t('TGA run-length data ends before the image does'));
       }
 
       for (let index = 0; index < run; index++) {
@@ -232,7 +233,7 @@ export const decodeTga = (wrapped: Uint8Array): DecodedTexture => {
   }
 
   return {
-    format: `TGA ${type.kind === 'mapped' ? 'colour-mapped' : type.kind === 'grey' ? 'greyscale' : `${bits}-bit`}${type.rle ? ', RLE' : ''}`,
+    format: `TGA ${type.kind === 'mapped' ? 'colour-mapped' : type.kind === 'grey' ? 'greyscale' : `${bits}-bit`}${type.rle ? l10n.t(', RLE') : ''}`,
     hasAlpha,
     levels: [{ width, height, pixels }],
   };
@@ -393,17 +394,17 @@ const getMaskShape = (mask: number): { shift: number; max: number } => {
   return { shift, max: mask >>> shift };
 };
 
-export const decodeDds = (wrapped: Uint8Array): DecodedTexture => {
+export const decodeDds = (wrapped: Uint8Array, isLevelWanted?: (width: number, height: number) => boolean): DecodedTexture => {
   const bytes = unwrapEar(wrapped);
 
   if (bytes.length < DDS_HEADER_END) {
-    throw new Error('Too short for a DDS header');
+    throw new Error(l10n.t('Too short for a DDS header'));
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
   if (view.getUint32(0, true) !== DDS_MAGIC) {
-    throw new Error('Not a DDS file');
+    throw new Error(l10n.t('Not a DDS file'));
   }
 
   const height = view.getUint32(12, true);
@@ -422,7 +423,7 @@ export const decodeDds = (wrapped: Uint8Array): DecodedTexture => {
 
   if (isCompressed && !['DXT1', 'DXT3', 'DXT5'].includes(fourCC)) {
     throw new Error(
-      `DDS compression ${JSON.stringify(fourCC)} is not supported`,
+      l10n.t('DDS compression {0} is not supported', JSON.stringify(fourCC)),
     );
   }
 
@@ -430,7 +431,7 @@ export const decodeDds = (wrapped: Uint8Array): DecodedTexture => {
     !isCompressed &&
     (!(flags & DDPF_RGB) || ![16, 24, 32].includes(bitCount))
   ) {
-    throw new Error(`DDS pixel format with ${bitCount} bits is not supported`);
+    throw new Error(l10n.t('DDS pixel format with {0} bits is not supported', bitCount));
   }
 
   const levels: RgbaImage[] = [];
@@ -445,10 +446,17 @@ export const decodeDds = (wrapped: Uint8Array): DecodedTexture => {
 
     if (cursor + length > bytes.length) {
       if (!levels.length) {
-        throw new Error('DDS pixel data runs past the end of the file');
+        throw new Error(l10n.t('DDS pixel data runs past the end of the file'));
       }
 
       break;
+    }
+
+    if (isLevelWanted && !isLevelWanted(levelWidth, levelHeight)) {
+      cursor += length;
+      levelWidth = Math.max(1, levelWidth >> 1);
+      levelHeight = Math.max(1, levelHeight >> 1);
+      continue;
     }
 
     let pixels: Uint8Array;
@@ -489,10 +497,73 @@ export const decodeDds = (wrapped: Uint8Array): DecodedTexture => {
   }
 
   return {
-    format: isCompressed ? fourCC : `uncompressed ${bitCount}-bit`,
+    format: isCompressed ? fourCC : l10n.t('uncompressed {0}-bit', bitCount),
     hasAlpha: isCompressed || (flags & DDPF_ALPHAPIXELS) !== 0,
     levels,
   };
+};
+
+export const readDdsLayout = (wrapped: Uint8Array): { format: string; levelCount: number } => {
+  const bytes = unwrapEar(wrapped);
+
+  if (bytes.length < DDS_HEADER_END) {
+    throw new Error(l10n.t('Too short for a DDS header'));
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  if (view.getUint32(0, true) !== DDS_MAGIC) {
+    throw new Error(l10n.t('Not a DDS file'));
+  }
+  let height = view.getUint32(12, true);
+  let width = view.getUint32(16, true);
+  const flags = view.getUint32(80, true);
+  const fourCC = String.fromCharCode(...bytes.subarray(84, 88));
+  const bitCount = view.getUint32(88, true);
+  const isCompressed = (flags & DDPF_FOURCC) !== 0;
+
+  checkDimensions(width, height);
+  if (isCompressed && !['DXT1', 'DXT3', 'DXT5'].includes(fourCC)) {
+    throw new Error(l10n.t('DDS compression {0} is not supported', JSON.stringify(fourCC)));
+  }
+  if (!isCompressed && (!(flags & DDPF_RGB) || ![16, 24, 32].includes(bitCount))) {
+    throw new Error(l10n.t('DDS pixel format with {0} bits is not supported', bitCount));
+  }
+  const wanted = Math.min(16, Math.max(1, view.getUint32(28, true)));
+  let cursor = DDS_HEADER_END;
+  let levelCount = 0;
+
+  while (levelCount < wanted) {
+    cursor += isCompressed ? blockLevelLength(width, height, fourCC === 'DXT1' ? 8 : 16) : width * height * (bitCount / 8);
+    if (cursor > bytes.length) {
+      break;
+    }
+    levelCount++;
+    width = Math.max(1, width >> 1);
+    height = Math.max(1, height >> 1);
+  }
+  if (!levelCount) {
+    throw new Error(l10n.t('DDS pixel data runs past the end of the file'));
+  }
+  return { format: isCompressed ? fourCC : l10n.t('uncompressed {0}-bit', bitCount), levelCount };
+};
+
+export const decodeTexture = (name: string, bytes: Uint8Array): DecodedTexture =>
+  /\.dds$/i.test(name) ? decodeDds(bytes) : decodeTga(bytes);
+
+export const hasTgaAlpha = (wrapped: Uint8Array): boolean => {
+  const bytes = unwrapEar(wrapped);
+
+  if (bytes.length < TGA_HEADER_LENGTH) {
+    throw new Error(l10n.t('Too short for a TGA header'));
+  }
+  const type = TGA_TYPES[bytes[2]];
+
+  if (!type) {
+    throw new Error(l10n.t('TGA image type {0} is not supported', bytes[2]));
+  }
+  const bytesPerPixel = (type.kind === 'mapped' ? bytes[7] : bytes[16]) / 8;
+
+  return bytesPerPixel === 4 || (bytesPerPixel === 2 && (bytes[17] & 15) > 0);
 };
 
 export const decodeTgaTool: Tool<Uint8Array, DecodedTexture> = {
@@ -502,5 +573,5 @@ export const decodeTgaTool: Tool<Uint8Array, DecodedTexture> = {
 
 export const decodeDdsTool: Tool<Uint8Array, DecodedTexture> = {
   id: 'texture.decodeDds',
-  run: decodeDds,
+  run: (bytes) => decodeDds(bytes),
 };

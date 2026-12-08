@@ -7,7 +7,6 @@ import {
   getFillFraction,
   splitItems,
   getRange,
-  valueAt,
 } from '../../formats/apt/aptGadgets';
 import type { FrameItem } from '../../formats/apt/aptMovie';
 import { parseScript } from '../../formats/apt/aptScriptParser';
@@ -107,13 +106,10 @@ suite('APT gadgets', () => {
     assert.strictEqual(classifySurface({}), undefined);
   });
 
-  test('values clamp, map from pointer position and read items', () => {
+  test('values clamp and read items', () => {
     assert.deepStrictEqual(getRange(10, 0), [0, 10]);
     assert.deepStrictEqual(getRange('x', undefined), [0, 100]);
     assert.strictEqual(clamp(7, [0, 5]), 5);
-    assert.strictEqual(valueAt(50, 100, [0, 10]), 5);
-    assert.strictEqual(valueAt(-9, 100, [0, 10]), 0);
-    assert.strictEqual(valueAt(9, 0, [3, 10]), 3);
     assert.strictEqual(getFillFraction(25, [0, 100]), 0.25);
     assert.strictEqual(getFillFraction(1, [5, 5]), 0);
     assert.deepStrictEqual(splitItems('a|b|c'), ['a', 'b', 'c']);

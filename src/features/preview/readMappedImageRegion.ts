@@ -10,6 +10,7 @@ import { isRotated } from '../../formats/mappedImage/mappedImage';
 import type { TextureRegion } from '../../webview/preview/protocol';
 import { getMappedImageRegionId } from './mappedImageRegionId';
 import type { MappedImageSource } from './mappedImageRegionId';
+import { l10n } from '../../core/l10n';
 
 export const readMappedImageRegion = (
   archives: ArchiveModel,
@@ -42,10 +43,10 @@ export const readMappedImageRegion = (
       [
         pixels
           ? ''
-          : 'No Coords: this covers the whole texture. Drag to give it some.',
+          : l10n.t('No Coords: this covers the whole texture. Drag to give it some.'),
         editable
           ? ''
-          : 'In a read-only archive: override the INI file in a folder to edit it.',
+          : l10n.t('In a read-only archive: override the INI file in a folder to edit it.'),
       ]
         .filter((each) => each)
         .join(' ') || undefined,

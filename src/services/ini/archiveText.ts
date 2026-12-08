@@ -94,10 +94,10 @@ export const offerOverride = async (
 
   const answer = await vscode.window.showWarningMessage(
     message,
-    'Override in Folder',
+    vscode.l10n.t('Copy to Mod'),
   );
 
-  if (answer === 'Override in Folder') {
+  if (answer === vscode.l10n.t('Copy to Mod')) {
     await vscode.commands.executeCommand(
       'bigfs.overrideInFolder',
       nodes[0],

@@ -1,15 +1,13 @@
 import type { Memento } from 'vscode';
 import { renderSettingsBlock } from '../../core/settingsBlock';
+import { isRecord } from '../../core/isRecord';
 
 export type PreviewKind = 'model' | 'texture' | 'object' | 'fx' | 'apt' | 'map';
 
 export interface PreviewSettingsStore {
   renderBlock(): string;
-  keep(settings: unknown): Thenable<void>;
+  keep(changed: unknown): Thenable<void>;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const createPreviewSettingsStore = (
   state: Memento,
@@ -19,6 +17,20 @@ export const createPreviewSettingsStore = (
 
   return {
     renderBlock: () => renderSettingsBlock(state.get(key)),
-    keep: (settings) => (isRecord(settings) ? state.update(key, settings) : Promise.resolve()),
+    keep: (changed) => {
+      if (!isRecord(changed)) {
+        return Promise.resolve();
+      }
+
+      const stored = state.get<unknown>(key);
+      const merged: Record<string, unknown> = isRecord(stored) ? { ...stored } : {};
+
+      for (const [section, values] of Object.entries(changed)) {
+        if (isRecord(values)) {
+          merged[section] = { ...(isRecord(merged[section]) ? merged[section] : {}), ...values };
+        }
+      }
+      return state.update(key, merged);
+    },
   };
 };

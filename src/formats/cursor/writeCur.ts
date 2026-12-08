@@ -1,14 +1,15 @@
 import type { CursorFrame } from './cursorFrame';
 import { assertWritableFrame } from './assertWritableFrame';
 import { encodeDib } from './encodeDib';
+import { l10n } from '../../core/l10n';
 
 export const writeCur = (frames: CursorFrame[]): Uint8Array => {
   if (!frames.length) {
-    throw new Error('A cursor needs at least one image');
+    throw new Error(l10n.t('A cursor needs at least one image'));
   }
 
   frames.forEach((frame, index) =>
-    assertWritableFrame(frame, `Image ${index + 1}`),
+    assertWritableFrame(frame, l10n.t('Image {0}', index + 1)),
   );
 
   const dibs = frames.map(encodeDib);

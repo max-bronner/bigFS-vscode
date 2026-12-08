@@ -1,3 +1,4 @@
+import './platform/hostL10n';
 import type { ExtensionContext } from 'vscode';
 import { createServices } from './services/createServices';
 import type { Services } from './services/createServices';
@@ -9,6 +10,7 @@ import { registerAudio } from './features/audio';
 import { registerBalanceSheet } from './features/balanceSheet';
 import { registerArmorTable } from './features/armorTable';
 import { registerCommandSet } from './features/commandSet';
+import { registerObjectGraph } from './features/objectGraph';
 import { registerIniLanguage } from './features/iniLanguage';
 import { registerMap } from './features/map';
 import { registerScripts } from './features/scripts';
@@ -20,6 +22,8 @@ import { registerWnd } from './features/wnd';
 import { registerCursors } from './features/cursors';
 import { registerTextures } from './features/textures';
 import { registerW3d } from './features/w3d';
+import { registerModelBridge } from './features/modelBridge';
+import { registerImageBridge } from './features/imageBridge';
 import { registerVideo } from './features/video';
 import { registerInstalls } from './features/installs';
 import { registerMods } from './features/mods';
@@ -28,6 +32,7 @@ import { registerConverters } from './features/converters';
 import { registerFileFinder } from './features/fileFinder';
 import { registerExplorer } from './features/explorer';
 import { registerAssetCatalogue } from './features/assetCatalogue';
+import { registerAgentTools } from './features/agentTools';
 
 const FEATURES: ((context: ExtensionContext, services: Services) => void)[] = [
   registerPreview,
@@ -38,6 +43,7 @@ const FEATURES: ((context: ExtensionContext, services: Services) => void)[] = [
   registerBalanceSheet,
   registerArmorTable,
   registerCommandSet,
+  registerObjectGraph,
   registerIniLanguage,
   registerMap,
   registerScripts,
@@ -49,6 +55,8 @@ const FEATURES: ((context: ExtensionContext, services: Services) => void)[] = [
   registerTextures,
   registerCursors,
   registerW3d,
+  registerModelBridge,
+  registerImageBridge,
   registerVideo,
   registerInstalls,
   registerMods,
@@ -57,6 +65,7 @@ const FEATURES: ((context: ExtensionContext, services: Services) => void)[] = [
   registerConverters,
   registerFileFinder,
   registerExplorer,
+  registerAgentTools,
 ];
 
 export function activate(context: ExtensionContext): void {

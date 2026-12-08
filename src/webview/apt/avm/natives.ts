@@ -17,6 +17,7 @@ import {
   toNumber,
 } from './value';
 import type { NativeFunction, NativeHost, Value } from './value';
+import { concatStrings } from './operands';
 
 const arg = (args: Value[], at: number): Value => args[at];
 
@@ -43,9 +44,7 @@ const valuesOf = (vm: NativeHost, array: Value): Value[] => {
 };
 
 const setValues = (array: AsObject, values: Value[]) => {
-  for (let at = values.length; at < toInt32(array.get('length')); at++) {
-    array.delete(String(at));
-  }
+  array.deleteIndexesFrom(values.length);
   values.forEach((value, at) => array.set(String(at), value));
   array.define('length', values.length);
 };
@@ -599,7 +598,10 @@ export const installNatives = (vm: NativeHost): void => {
     ),
   );
   method(protos.string, 'concat', (_, self, args) =>
-    [vm.string(self), ...args.map((each) => vm.string(each))].join(''),
+    args.reduce<string>(
+      (text, each) => concatStrings(text, vm.string(each)),
+      vm.string(self),
+    ),
   );
   method(protos.number, 'toString', (_, self, args) => {
     const radix = args.length ? toInt32(args[0]) : 10;

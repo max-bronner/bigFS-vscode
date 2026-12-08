@@ -1,3 +1,4 @@
+import path from 'path';
 import type { Event, LogOutputChannel, Uri } from 'vscode';
 import type { ResolvedUri } from './nodeAddress';
 import type { ConflictChoice } from '../../core/transferPlan';
@@ -14,10 +15,10 @@ import { createArchiveRegistry } from './archiveRegistry';
 import type { ArchiveChange, ArchiveRegistry } from './archiveRegistry';
 import { createArchiveScanner } from './archiveScanner';
 import type { ArchiveScanner } from './archiveScanner';
+import { getInstallFolderKey } from './archiveSource';
 import type { ArchiveSource } from './archiveSource';
 import { settings } from '../../platform/settings';
 import { LoadOrder } from './loadOrder';
-import { isInReadOnlySource } from './sourceAccess';
 import type { VirtualNode } from './virtualNode';
 
 export interface ArchiveModelOptions {
@@ -45,6 +46,13 @@ export class ArchiveModel {
     this.policy = createArchivePolicy(
       () => this.registry.sources,
       () => settings.protectGameArchives.get(),
+      (sourceId, folder) =>
+        this.registry.installFolders.get(getInstallFolderKey(sourceId, folder)),
+      () => [
+        settings.baseGameFolder.get(),
+        settings.underlyingGameFolder.get(),
+        ...this.registry.installPaths,
+      ],
     );
     this.operations = createArchiveOperations(this.registry, this.policy, log);
     this.scanner = createArchiveScanner(
@@ -81,6 +89,33 @@ export class ArchiveModel {
     return this.registry.sources;
   }
 
+  public getInstallFolders(): string[] {
+    const { sources, installFolders, installPaths } = this.registry;
+    const below = [...installFolders.keys()].flatMap((key) => {
+      const source = sources.find(({ id }) => key.startsWith(`${id}/`));
+
+      return source
+        ? [path.join(source.baseUri.fsPath, key.slice(source.id.length + 1))]
+        : [];
+    });
+    const folders = [
+      settings.baseGameFolder.get().trim(),
+      settings.underlyingGameFolder.get().trim(),
+      ...sources
+        .filter(({ kind }) => kind !== 'mod')
+        .map(({ baseUri }) => baseUri.fsPath),
+      ...installPaths,
+      ...below,
+    ].filter(Boolean);
+    const seen = new Set<string>();
+
+    return folders.filter((folder) => {
+      const key = path.resolve(folder).toLowerCase();
+
+      return !seen.has(key) && Boolean(seen.add(key));
+    });
+  }
+
   public getArchivesOf(sourceId: string): readonly Archive[] {
     return this.registry.getArchivesOf(sourceId);
   }
@@ -89,26 +124,20 @@ export class ArchiveModel {
     return this.policy.isArchiveReadOnly(archive);
   }
 
-  public isSourceReadOnly(sourceId: string): boolean {
-    return this.policy.isReadOnly(sourceId);
-  }
-
   public ensureWritable(uri: Uri): void {
     const resolved = this.registry.resolveUri(uri);
 
     if (resolved) {
       this.policy.ensureArchiveWritable(resolved.archive);
-      return;
     }
-
-    const [sourceId = ''] = uri.path.split('/').filter(Boolean);
-
-    this.policy.ensureWritable(sourceId);
   }
 
   public isReadOnlyUri(uri: Uri): boolean {
     if (uri.scheme === 'file') {
-      return isInReadOnlySource(this.registry.sources, uri.fsPath);
+      return this.policy.isFileReadOnly(uri, [
+        ...this.registry.sources,
+        ...this.registry.arrivingSources,
+      ]);
     }
 
     const resolved = this.registry.resolveUri(uri);

@@ -165,8 +165,18 @@ export const createSageIniTables = (): SageIniTables => {
 
   const purgeFiles = (fileKeys: ReadonlySet<string>): void => {
     const dropped = [...fileKeys].map((key) => contributions.get(key)!);
-    const isDropped = ({ uri }: { uri: Uri }): boolean =>
-      fileKeys.has(uri.path.toLowerCase());
+    const verdicts = new Map<Uri, boolean>();
+    const isDropped = ({ uri }: { uri: Uri }): boolean => {
+      let verdict = verdicts.get(uri);
+
+      if (verdict === undefined) {
+        verdict = fileKeys.has(uri.path.toLowerCase());
+        verdicts.set(uri, verdict);
+      }
+      return verdict;
+    };
+    const keysOf = (pick: (each: FileContribution) => Set<string>) =>
+      new Set(dropped.flatMap((each) => [...pick(each)]));
 
     dropFromNamespaces(
       definitions,
@@ -180,21 +190,21 @@ export const createSageIniTables = (): SageIniTables => {
     );
     dropFromLists(
       constantUses,
-      dropped.flatMap((each) => [...each.constantUses]),
+      keysOf((each) => each.constantUses),
       isDropped,
     );
     dropFromLists(
       bodyTokens,
-      dropped.flatMap((each) => [...each.bodyTokens]),
+      keysOf((each) => each.bodyTokens),
       isDropped,
     );
     dropFromLists(
       strings,
-      dropped.flatMap((each) => [...each.strings]),
+      keysOf((each) => each.strings),
       isDropped,
     );
 
-    for (const key of dropped.flatMap((each) => [...each.macros])) {
+    for (const key of keysOf((each) => each.macros)) {
       const kept = (macroDefinitions.get(key) ?? []).filter(
         (macro) => !isDropped(macro),
       );
@@ -210,6 +220,12 @@ export const createSageIniTables = (): SageIniTables => {
     }
 
     fileKeys.forEach((key) => contributions.delete(key));
+  };
+
+  const purgeFile = (fileKey: string): void => {
+    if (contributions.has(fileKey)) {
+      purgeFiles(new Set([fileKey]));
+    }
   };
 
   const purge = (rootKey: string): void => {
@@ -249,7 +265,7 @@ export const createSageIniTables = (): SageIniTables => {
       const fileKey = uri.path.toLowerCase();
       const written = createContribution();
 
-      purge(fileKey);
+      purgeFile(fileKey);
 
       for (const macro of entries.macros) {
         const key = macro.name.toLowerCase();
@@ -292,7 +308,7 @@ export const createSageIniTables = (): SageIniTables => {
       const fileKey = uri.path.toLowerCase();
       const written = createContribution();
 
-      purge(fileKey);
+      purgeFile(fileKey);
 
       for (const [key, each] of records) {
         pushTo(strings, key, { ...each, uri, language });

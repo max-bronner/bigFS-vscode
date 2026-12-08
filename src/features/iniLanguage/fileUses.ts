@@ -8,7 +8,7 @@ import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import { FILE_USES } from '../../formats/ini/sageIniEntries';
 import { getFileUseNames } from '../../formats/ini/sageIniAssets';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
-import { readWorkspaceText } from '../../services/ini/workspaceText';
+import { createLineCache, readWorkspaceLines } from '../../services/ini/workspaceText';
 import { registerCommand } from '../../platform/commands';
 
 export interface FileUse {
@@ -38,18 +38,7 @@ export const registerFileUses = (
   registerCommand(
     'bigfs.findFileUses',
     async (fileName: string): Promise<FileUse[]> => {
-      const texts = new Map<string, Promise<string[]>>();
-      const linesOf = (uri: vscode.Uri) => {
-        const key = uri.toString();
-
-        if (!texts.has(key)) {
-          texts.set(
-            key,
-            readWorkspaceText(uri).then((text) => text.split(/\r?\n/)),
-          );
-        }
-        return texts.get(key)!;
-      };
+      const linesOf = createLineCache();
 
       return Promise.all(
         (await findUses(index, fileName)).map(async (use) => {
@@ -80,7 +69,7 @@ export const registerFileUses = (
 
       for (const use of await findUses(index, fileName)) {
         const parsed = parseSageIni(
-          (await readWorkspaceText(use.uri)).split(/\r?\n/),
+          await readWorkspaceLines(use.uri),
           schema,
         );
         const scene = readObjectScene(

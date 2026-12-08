@@ -1,5 +1,6 @@
 import { element } from '../shared/element';
 import type { CatalogueMessage, CatalogueRecordRow } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const PAGE_SIZE = 300;
 
@@ -11,12 +12,12 @@ interface Column {
 }
 
 const COLUMNS: Column[] = [
-  { title: 'Name', compare: (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()), render: (record) => record.name },
-  { title: 'Kinds', compare: (a, b) => a.kinds.localeCompare(b.kinds), render: (record) => record.kinds },
-  { title: 'Entries', compare: (a, b) => a.entries.length - b.entries.length, render: (record) => String(record.entries.length), isNumeric: true },
-  { title: 'Bytes', compare: (a, b) => a.bytes - b.bytes, render: (record) => (record.bytes ? record.bytes.toLocaleString() : 'whole file'), isNumeric: true },
-  { title: 'References', compare: (a, b) => a.references - b.references, render: (record) => String(record.references), isNumeric: true },
-  { title: 'Source time', compare: (a, b) => a.modified - b.modified, render: (record) => new Date(record.modified).toISOString().slice(0, 19).replace('T', ' '), isNumeric: true },
+  { title: l10n.t('Name'), compare: (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()), render: (record) => record.name },
+  { title: l10n.t('Kinds'), compare: (a, b) => a.kinds.localeCompare(b.kinds), render: (record) => record.kinds },
+  { title: l10n.t('Entries'), compare: (a, b) => a.entries.length - b.entries.length, render: (record) => String(record.entries.length), isNumeric: true },
+  { title: l10n.t('Bytes'), compare: (a, b) => a.bytes - b.bytes, render: (record) => (record.bytes ? record.bytes.toLocaleString() : l10n.t('whole file')), isNumeric: true },
+  { title: l10n.t('References'), compare: (a, b) => a.references - b.references, render: (record) => String(record.references), isNumeric: true },
+  { title: l10n.t('Source time'), compare: (a, b) => a.modified - b.modified, render: (record) => new Date(record.modified).toISOString().slice(0, 19).replace('T', ' '), isNumeric: true },
 ];
 
 export const renderCatalogueView = (
@@ -25,24 +26,24 @@ export const renderCatalogueView = (
   onSync: () => void,
   onRestore: () => void,
 ): void => {
-  const sync = element('button', 'Sync with Assets…');
+  const sync = element('button', l10n.t('Sync with Assets…'));
   const filter = element('input');
   const summary = element('span', '', 'muted');
   const table = element('table');
   const head = element('thead');
   const body = element('tbody');
-  const more = element('button', 'Show more');
+  const more = element('button', l10n.t('Show more'));
   let sortColumn = 0;
   let isDescending = false;
   let shown = PAGE_SIZE;
   const open = new Set<string>();
 
   sync.id = 'sync';
-  sync.title = 'Compare this catalogue with the files the game loads';
+  sync.title = l10n.t('Compare this catalogue with the files the game loads');
   sync.addEventListener('click', onSync);
   filter.id = 'filter';
   filter.type = 'search';
-  filter.placeholder = 'Filter by name, kind or entry';
+  filter.placeholder = l10n.t('Filter by name, kind or entry');
   more.id = 'more';
   table.append(head, body);
 
@@ -84,7 +85,7 @@ export const renderCatalogueView = (
         column.isNumeric ? 'number' : undefined,
       );
 
-      cell.title = `Sort by ${column.title.toLowerCase()}`;
+      cell.title = l10n.t('Sort by {0}', column.title.toLowerCase());
       cell.addEventListener('click', () => {
         isDescending = index === sortColumn ? !isDescending : false;
         sortColumn = index;
@@ -107,7 +108,7 @@ export const renderCatalogueView = (
       line.append(
         element('td', entry.kind, 'kind'),
         element('td', entry.name),
-        element('td', entry.size ? `${entry.offset.toLocaleString()} + ${entry.size.toLocaleString()}` : 'whole file', 'number'),
+        element('td', entry.size ? `${entry.offset.toLocaleString()} + ${entry.size.toLocaleString()}` : l10n.t('whole file'), 'number'),
       );
       list.append(line);
     }
@@ -143,7 +144,7 @@ export const renderCatalogueView = (
 
     renderHead();
     body.replaceChildren(...rows);
-    summary.textContent = `${visible.length.toLocaleString()} of ${message.records.length.toLocaleString()} records, ${message.dependencies.toLocaleString()} dependency lists`;
+    summary.textContent = l10n.t('{0} of {1} records, {2} dependency lists', visible.length.toLocaleString(), message.records.length.toLocaleString(), message.dependencies.toLocaleString());
     more.hidden = visible.length <= shown;
   };
 
@@ -160,10 +161,10 @@ export const renderCatalogueView = (
 
   toolbar.append(sync);
   if (message.originalTime !== undefined) {
-    const restore = element('button', 'Restore Original asset.dat');
+    const restore = element('button', l10n.t('Restore Original asset.dat'));
 
     restore.id = 'restore';
-    restore.title = `Copy asset.dat.org, kept on ${new Date(message.originalTime).toLocaleString()}, back over this file`;
+    restore.title = l10n.t('Copy asset.dat.org, kept on {0}, back over this file', new Date(message.originalTime).toLocaleString());
     restore.addEventListener('click', onRestore);
     toolbar.append(restore);
   }

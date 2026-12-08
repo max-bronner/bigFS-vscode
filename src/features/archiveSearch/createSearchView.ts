@@ -1,5 +1,6 @@
-import { Range, Uri, commands, window } from 'vscode';
+import { Range, Uri, commands, window, l10n } from 'vscode';
 import type { Disposable, ExtensionContext, WebviewView } from 'vscode';
+import { describeError } from '../../core/errors';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import { getPageBundleFolder } from '../../platform/webview/pageBundle';
 import type {
@@ -41,7 +42,7 @@ export const createSearchView = (
       });
     } catch (error) {
       void window.showErrorMessage(
-        `Could not open the result: ${error instanceof Error ? error.message : String(error)}`,
+        l10n.t('Could not open the result: {0}', describeError(error)),
       );
     }
   };

@@ -1,5 +1,6 @@
 import { createByteReader } from "../../core/byteReader";
 import { fromCodeUnits } from "../../core/windows1252";
+import { l10n } from '../../core/l10n';
 
 export const POWER_SLOTS = 15;
 
@@ -141,7 +142,7 @@ const createCahReader = (bytes: Uint8Array) => {
   let what = "";
   const reader = createByteReader(bytes, true, {
     describeOverrun: (offset) =>
-      `The ${what} at byte ${offset} runs past the end of the file`,
+      l10n.t('The {0} at byte {1} runs past the end of the file', what, offset),
   });
   const take = (label: string, length: number): Uint8Array => {
     what = label;
@@ -189,39 +190,39 @@ const createCahReader = (bytes: Uint8Array) => {
 export const parseCah = (bytes: Uint8Array): ParsedCah => {
   const reader = createCahReader(bytes);
 
-  if (reader.tag("container magic") !== MAGIC) {
-    throw new Error("Not a hero file: bad container magic");
+  if (reader.tag(l10n.t('container magic')) !== MAGIC) {
+    throw new Error(l10n.t('Not a hero file: bad container magic'));
   }
 
-  const container = reader.tag("container tag");
+  const container = reader.tag(l10n.t('container tag'));
   let containerVersion = 0;
 
   if (container === CONTAINER_V2) {
-    containerVersion = reader.u32("container version");
+    containerVersion = reader.u32(l10n.t('container version'));
   } else if (container !== CONTAINER_V1) {
-    throw new Error("Not a hero file: bad container tag");
+    throw new Error(l10n.t('Not a hero file: bad container tag'));
   }
   if (containerVersion > 1) {
-    throw new Error(`Unsupported container version ${containerVersion}`);
+    throw new Error(l10n.t('Unsupported container version {0}', containerVersion));
   }
-  if (reader.u32("tagged flag") !== 0) {
-    throw new Error("A tagged container is not supported");
+  if (reader.u32(l10n.t('tagged flag')) !== 0) {
+    throw new Error(l10n.t('A tagged container is not supported'));
   }
 
-  const version = reader.u8("record version");
+  const version = reader.u8(l10n.t('record version'));
 
   if (version < 1 || version > RECORD_VERSION) {
-    throw new Error(`Unsupported record version ${version}`);
+    throw new Error(l10n.t('Unsupported record version {0}', version));
   }
 
   const record = createEmptyCahRecord();
 
   record.version = version;
-  record.objectId = reader.u32("object id");
+  record.objectId = reader.u32(l10n.t('object id'));
   record.name = reader.wide("name");
-  record.classIndex = reader.u32("class index");
-  record.subclassIndex = reader.u32("subclass index");
-  record.reserved = [reader.u32("reserved word"), reader.u32("reserved word")];
+  record.classIndex = reader.u32(l10n.t('class index'));
+  record.subclassIndex = reader.u32(l10n.t('subclass index'));
+  record.reserved = [reader.u32(l10n.t('reserved word')), reader.u32(l10n.t('reserved word'))];
   record.colors = [
     reader.u32("colour"),
     reader.u32("colour"),
@@ -230,32 +231,32 @@ export const parseCah = (bytes: Uint8Array): ParsedCah => {
   record.powers = [];
   for (let slot = 0; slot < POWER_SLOTS; slot++) {
     record.powers.push({
-      button: reader.ascii("power button"),
-      level: reader.u32("power level"),
-      slot: reader.u32("power slot"),
+      button: reader.ascii(l10n.t('power button')),
+      level: reader.u32(l10n.t('power level')),
+      slot: reader.u32(l10n.t('power slot')),
     });
   }
 
-  const count = reader.u32("bling count");
+  const count = reader.u32(l10n.t('bling count'));
 
   if (count > Math.floor(reader.remaining / MIN_BLING_BYTES)) {
     throw new Error(
-      `The bling list at byte ${reader.at} claims ${count} entries but only ${reader.remaining} bytes follow`,
+      l10n.t('The bling list at byte {0} claims {1} entries but only {2} bytes follow', reader.at, count, reader.remaining),
     );
   }
   record.blings = [];
   for (let entry = 0; entry < count; entry++) {
     const offset = reader.at;
-    const group = reader.ascii("bling group");
+    const group = reader.ascii(l10n.t('bling group'));
 
     if (!group) {
-      throw new Error(`Empty bling group name at byte ${offset}`);
+      throw new Error(l10n.t('Empty bling group name at byte {0}', offset));
     }
-    record.blings.push({ group, index: reader.u32("bling index") });
+    record.blings.push({ group, index: reader.u32(l10n.t('bling index')) });
   }
 
-  record.id = version > 6 ? reader.ascii("hero id") : undefined;
-  record.isSystem = version > 7 ? reader.u8("system flag") !== 0 : undefined;
+  record.id = version > 6 ? reader.ascii(l10n.t('hero id')) : undefined;
+  record.isSystem = version > 7 ? reader.u8(l10n.t('system flag')) !== 0 : undefined;
   record.storedCrc = version > 7 ? reader.u32("checksum") : undefined;
 
   return {
@@ -312,10 +313,10 @@ export const writeCah = (record: CahRecord): Uint8Array => {
 
 export const describeCahRecordProblem = (record: CahRecord): string | undefined => {
   if (record.powers.length !== POWER_SLOTS) {
-    return `A hero has ${POWER_SLOTS} power slots`;
+    return l10n.t('A hero has {0} power slots', POWER_SLOTS);
   }
   if (record.blings.some((bling) => !bling.group)) {
-    return "A bling needs a group name; the game refuses an empty one";
+    return l10n.t('A bling needs a group name; the game refuses an empty one');
   }
 
   const wide = [record.id ?? "", ...record.powers.map((p) => p.button)].concat(
@@ -323,6 +324,6 @@ export const describeCahRecordProblem = (record: CahRecord): string | undefined 
   );
 
   return wide.some((text) => /[^\0-\xff]/.test(text))
-    ? "Names are stored one byte per character, so they cannot hold characters beyond Latin-1"
+    ? l10n.t('Names are stored one byte per character, so they cannot hold characters beyond Latin-1')
     : undefined;
 };

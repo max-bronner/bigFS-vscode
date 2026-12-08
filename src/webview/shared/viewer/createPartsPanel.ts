@@ -4,6 +4,7 @@ import { element } from '../element';
 import { createPartSwitches } from './createPartSwitches';
 import type { ViewerModel } from './describeModel';
 import type { ViewChoices } from './createViewControls';
+import { l10n } from '../../../core/l10n';
 
 export interface PartsPanel {
   panel: HTMLDetailsElement;
@@ -28,8 +29,8 @@ export const createPartsPanel = (
   const panel = element('details', undefined, 'viewer-section viewer-parts');
   const summary = element('summary');
   const actions = element('div', undefined, 'viewer-part-actions');
-  const all = element('button', 'Show all');
-  const none = element('button', 'Hide all');
+  const all = element('button', l10n.t('Show all'));
+  const none = element('button', l10n.t('Hide all'));
   const filter = element('input');
   const rows = element('div');
   const switches = createPartSwitches();
@@ -39,7 +40,7 @@ export const createPartsPanel = (
   all.id = 'partsAll';
   none.id = 'partsNone';
   filter.type = 'search';
-  filter.placeholder = 'Filter parts';
+  filter.placeholder = l10n.t('Filter parts');
   filter.className = 'viewer-filter';
 
   panel.hidden = true;
@@ -88,18 +89,16 @@ export const createPartsPanel = (
       label.append(box, ` ${meshes[at].name}`);
       line.append(label);
       if (hiding[at]) {
-        line.append(element('div', `off by ${hiding[at]}`, 'viewer-part-reason'));
+        line.append(element('div', l10n.t('off by {0}', hiding[at]), 'viewer-part-reason'));
       }
       return line;
     };
     const describeCount = () =>
-      `Parts: ${
-        getMeshVisibility(model!, {
+      l10n.t('Parts: {0} of {1} drawn', getMeshVisibility(model!, {
           lod: choices.lod,
           subObjectRules: [...rules],
           partOverrides: overrides,
-        }).filter(Boolean).length
-      } of ${meshes.length} drawn`;
+        }).filter(Boolean).length, meshes.length);
     const matching = meshes
       .map((_, at) => at)
       .filter((at) => meshes[at].name.toLowerCase().includes(query));
@@ -109,9 +108,9 @@ export const createPartsPanel = (
     summary.textContent = describeCount();
     filter.hidden = meshes.length < FILTERED_FROM;
     rows.replaceChildren(
-      ...(hiddenCount && shown.length ? [createGroupTitle('Drawn in the game')] : []),
+      ...(hiddenCount && shown.length ? [createGroupTitle(l10n.t('Drawn in the game'))] : []),
       ...shown.map(createRow),
-      ...(hidden.length ? [createGroupTitle('Hidden in the game')] : []),
+      ...(hidden.length ? [createGroupTitle(l10n.t('Hidden in the game'))] : []),
       ...hidden.map(createRow),
     );
     if (focused !== undefined) {

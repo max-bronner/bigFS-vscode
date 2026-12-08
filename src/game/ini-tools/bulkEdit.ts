@@ -7,6 +7,7 @@ import type {
   SageStatement,
   SageToken,
 } from '../../formats/ini/sageIniParser';
+import { l10n } from '../../core/l10n';
 
 export interface BulkQuery {
   blocks: string;
@@ -81,11 +82,11 @@ const parseSelector = (text: string): FieldSelector => {
 
   if (!match) {
     throw new BulkQueryError(
-      `"${text.trim()}" is not a field: write Field, Module/Field or Field[2]`,
+      l10n.t('"{0}" is not a field: write Field, Module/Field or Field[2]', text.trim()),
     );
   }
   if (match[3] !== undefined && Number(match[3]) < 1) {
-    throw new BulkQueryError('Values are counted from 1');
+    throw new BulkQueryError(l10n.t('Values are counted from 1'));
   }
   return {
     module: match[1],
@@ -98,7 +99,7 @@ export const compileBulkQuery = (query: BulkQuery): CompiledQuery => {
   const [keyword, ...name] = query.blocks.trim().split(/\s+/);
 
   if (!keyword) {
-    throw new BulkQueryError('Name a block keyword, like Object or Weapon');
+    throw new BulkQueryError(l10n.t('Name a block keyword, like Object or Weapon'));
   }
 
   const conditions = query.where
@@ -110,7 +111,7 @@ export const compileBulkQuery = (query: BulkQuery): CompiledQuery => {
 
       if (!match) {
         throw new BulkQueryError(
-          `"${part}" is not a condition: write Field = Value, Field ~ Value, Field > 10`,
+          l10n.t('"{0}" is not a condition: write Field = Value, Field ~ Value, Field > 10', part),
         );
       }
       return {
@@ -274,7 +275,7 @@ const createReader = (workspace: BulkWorkspace) => {
       };
       if (!/^\S+$/.test(body)) {
         return {
-          problem: `${via} is a macro whose body "${body}" is not one number`,
+          problem: l10n.t('{0} is a macro whose body "{1}" is not one number', via, body),
         };
       }
       text = body;
@@ -517,7 +518,7 @@ export const planBulkChangesAcross = (
             )
           ) {
             problems.add(
-              `line ${field.statement.line + 1} of ${field.source.uri || 'the file'} is computed by a #ADD-style call; edit its operands by hand`,
+              `line ${field.statement.line + 1} of ${field.source.uri || l10n.t('the file')} is computed by a #ADD-style call; edit its operands by hand`,
             );
             continue;
           }
@@ -551,10 +552,10 @@ export const planBulkChangesAcross = (
           written.add(key);
 
           const via = [
-            resolved.via ? `macro ${resolved.via}` : undefined,
-            field.source !== unit.source ? 'included file' : undefined,
+            resolved.via ? l10n.t('macro {0}', resolved.via) : undefined,
+            field.source !== unit.source ? l10n.t('included file') : undefined,
             inheritedFrom
-              ? `inherited from ${inheritedFrom.block.name?.split(/\s+/)[0]}`
+              ? l10n.t('inherited from {0}', inheritedFrom.block.name?.split(/\s+/)[0])
               : undefined,
           ]
             .filter(Boolean)

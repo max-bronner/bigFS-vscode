@@ -102,6 +102,41 @@ const layerRules = [
     ),
 ];
 
+const WORD = "/[A-Za-z]{2}/";
+const WORDY_TEMPLATE = `TemplateLiteral:has(> TemplateElement[value.raw=${WORD}])`;
+const L10N_MESSAGE = "User-visible text goes through l10n.t with a German translation (docs/conventions.md, Localization).";
+const untranslated = (selector) => ({ selector, message: L10N_MESSAGE });
+const l10nRules = {
+    files: ["src/**/*.ts"],
+    ignores: ["src/test/**"],
+    rules: {
+        "no-restricted-syntax": ["error",
+            untranslated(`CallExpression[callee.property.name=/^show(Information|Warning|Error)Message$/] > Literal[value=${WORD}]`),
+            untranslated(`CallExpression[callee.property.name=/^show(Information|Warning|Error)Message$/] > ${WORDY_TEMPLATE}`),
+            untranslated(`CallExpression[callee.property.name=/^(showQuickPick|showInputBox|showOpenDialog|showSaveDialog|withProgress)$/] Property[key.name=/^(label|description|detail|placeHolder|prompt|title|openLabel|saveLabel)$/] > Literal.value[value=${WORD}]`),
+            untranslated(`CallExpression[callee.property.name=/^(showQuickPick|showInputBox|showOpenDialog|showSaveDialog|withProgress)$/] Property[key.name=/^(label|description|detail|placeHolder|prompt|title|openLabel|saveLabel)$/] > ${WORDY_TEMPLATE}.value`),
+            untranslated(`CallExpression[callee.name="element"] > Literal.arguments:nth-child(2)[value=${WORD}]`),
+            untranslated(`CallExpression[callee.name="element"] > ${WORDY_TEMPLATE}.arguments:nth-child(2)`),
+            untranslated(`AssignmentExpression[left.property.name=/^(textContent|innerText|title|placeholder|ariaLabel)$/] > Literal.right[value=${WORD}]`),
+            untranslated(`AssignmentExpression[left.property.name=/^(textContent|innerText|title|placeholder|ariaLabel)$/] > ${WORDY_TEMPLATE}.right`),
+            untranslated(`CallExpression[callee.property.name=/^(append|prepend|createTextNode|after|before)$/] > Literal[value=${WORD}]`),
+            untranslated(`CallExpression[callee.property.name=/^(append|prepend|createTextNode|after|before)$/] > ${WORDY_TEMPLATE}`),
+            untranslated(`CallExpression[callee.property.name="setAttribute"][arguments.0.value=/^(title|placeholder|aria-label)$/] > Literal.arguments:nth-child(2)[value=${WORD}]`),
+        ],
+    },
+};
+
+const platformOnly = {
+    files: ["src/features/**/*.ts", "src/services/**/*.ts"],
+    rules: {
+        "no-restricted-properties": ["error",
+            { property: "registerCommand", message: "Register commands with registerCommand from platform/commands.ts, which reports their errors." },
+            { property: "registerTextEditorCommand", message: "Register commands with registerCommand from platform/commands.ts, which reports their errors." },
+            { property: "getConfiguration", message: "Read settings through the typed accessors of platform/createSettings.ts." },
+        ],
+    },
+};
+
 export default [{
     files: ["**/*.ts"],
 }, {
@@ -138,4 +173,4 @@ export default [{
     rules: {
         "@typescript-eslint/no-require-imports": "off",
     },
-}, ...layerRules];
+}, l10nRules, platformOnly, ...layerRules];

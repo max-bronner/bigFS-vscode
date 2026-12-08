@@ -6,6 +6,7 @@ import { changePlacement } from './changePlacement';
 import { editRecords } from './editRecords';
 import { addFrameItem, expectItem, getTimelineFields } from './frameItems';
 import { encodePlaceObject } from './placeObjectWords';
+import { l10n } from '../../../core/l10n';
 
 export type FrameItemEdit = Extract<
   AptEdit,
@@ -39,7 +40,7 @@ export const applyFrameItemEdit = (
       changePlacement(image, edit.offset, edit.change);
       return {};
     case 'frameLabel':
-      expectItem(image, edit.offset, 2, 'frame label');
+      expectItem(image, edit.offset, 2, l10n.t('frame label'));
       if (edit.label !== undefined) {
         image.setU32(edit.offset + 4, image.appendString(edit.label));
       }
@@ -51,7 +52,7 @@ export const applyFrameItemEdit = (
       }
       return {};
     case 'backgroundColor':
-      expectItem(image, edit.offset, 5, 'background colour');
+      expectItem(image, edit.offset, 5, l10n.t('background colour'));
       image.setU32(edit.offset + 4, edit.color);
       return {};
     case 'addBackgroundColor':
@@ -117,7 +118,7 @@ export const applyFrameItemEdit = (
       ).indexOf(edit.offset);
 
       if (position < 0) {
-        throw new Error(`Frame ${edit.frame} has no item at ${edit.offset}`);
+        throw new Error(l10n.t('Frame {0} has no item at {1}', edit.frame, edit.offset));
       }
 
       for (let index = position; index < count - 1; index++) {
@@ -149,7 +150,7 @@ export const applyFrameItemEdit = (
     case 'clipAction':
     case 'removeClipAction': {
       if (image.u32(edit.offset) !== 3) {
-        throw new Error(`No PlaceObject at ${edit.offset}`);
+        throw new Error(l10n.t('No PlaceObject at {0}', edit.offset));
       }
 
       const flags = image.u32(edit.offset + 4);
@@ -158,7 +159,7 @@ export const applyFrameItemEdit = (
 
       if (!list) {
         if (edit.kind !== 'addClipAction') {
-          throw new Error('The placement has no clip actions');
+          throw new Error(l10n.t('The placement has no clip actions'));
         }
         list = image.appendWords([0, 0]);
         image.setU32(edit.offset + 60, list);

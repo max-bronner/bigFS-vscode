@@ -8,6 +8,7 @@ import { element } from '../shared/element';
 import { getVsCodeApi } from '../shared/vscodeApi';
 import { createForm } from './createForm';
 import type { ConverterForm } from './createForm';
+import { l10n } from '../../core/l10n';
 
 const MAX_SIDE = 8192;
 
@@ -15,8 +16,8 @@ const vscode = getVsCodeApi<FromConverterDialog>();
 
 let form: ConverterForm | undefined;
 const messages = element('div', undefined, 'messages');
-const convertButton = element('button', 'Convert');
-const cancelButton = element('button', 'Cancel', 'secondary');
+const convertButton = element('button', l10n.t('Convert'));
+const cancelButton = element('button', l10n.t('Cancel'), 'secondary');
 const progress = element('div', undefined, 'progress');
 const progressText = element('div');
 const progressBar = element('progress');
@@ -43,7 +44,7 @@ const setRunning = (running: boolean) => {
   isRunning = running;
   form?.setDisabled(running);
   convertButton.disabled = running || hasErrors;
-  cancelButton.textContent = running ? 'Stop' : 'Close';
+  cancelButton.textContent = running ? l10n.t('Stop') : l10n.t('Close');
 };
 
 const show = (content: ConverterDialogContent) => {
@@ -67,12 +68,12 @@ const show = (content: ConverterDialogContent) => {
   document.body.replaceChildren(
     element('h2', content.heading),
     element('p', content.about, 'about'),
-    element('h3', content.files.length === 1 ? '1 file' : `${content.files.length} files`),
+    element('h3', content.files.length === 1 ? l10n.t('1 file') : l10n.t('{0} files', content.files.length)),
     files,
     ...(content.skipped.length
-      ? [element('p', `Skipped: ${content.skipped.join('; ')}`, 'skipped')]
+      ? [element('p', l10n.t('Skipped: {0}', content.skipped.join('; ')), 'skipped')]
       : []),
-    ...(content.fields.length ? [element('h3', 'Options'), form.element] : []),
+    ...(content.fields.length ? [element('h3', l10n.t('Options')), form.element] : []),
     messages,
     actions,
     progress,
@@ -95,7 +96,7 @@ const decode = async (bytes: Uint8Array) => {
 
   try {
     if (bitmap.width > MAX_SIDE || bitmap.height > MAX_SIDE) {
-      throw new Error(`${bitmap.width}×${bitmap.height} is larger than ${MAX_SIDE} on a side`);
+      throw new Error(l10n.t('{0}×{1} is larger than {2} on a side', bitmap.width, bitmap.height, MAX_SIDE));
     }
 
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -118,7 +119,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToConverterDialog>) =
       break;
     case 'started':
       progress.hidden = false;
-      progressText.textContent = 'Starting…';
+      progressText.textContent = l10n.t('Starting…');
       progressBar.removeAttribute('value');
       progressBar.hidden = false;
       done.textContent = '';

@@ -3,7 +3,7 @@ import {
   commands,
   languages,
   window,
-  workspace,
+  workspace, l10n,
 } from 'vscode';
 import type { Diagnostic, Disposable, Uri } from 'vscode';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
@@ -37,7 +37,7 @@ export const registerSageIniValidation = (
     const completed = await window.withProgress(
       {
         location: ProgressLocation.Notification,
-        title: 'Validating INI files',
+        title: l10n.t('Validating INI files'),
         cancellable: true,
       },
       async (progress, token) => {
@@ -75,7 +75,7 @@ export const registerSageIniValidation = (
           );
         }
 
-        progress.report({ message: 'loose files' });
+        progress.report({ message: l10n.t('loose files') });
 
         for (const uri of await workspace.findFiles(
           '**/*.{ini,inc,bhav,INI,INC,BHAV}',
@@ -115,12 +115,12 @@ export const registerSageIniValidation = (
 
     if (problems) {
       window.showWarningMessage(
-        `${formatCount(problems, 'problem')} in ${formatCount(fileCount, 'file')} checked; see the Problems panel.`,
+        l10n.t('{0} in {1} checked; see the Problems panel.', formatCount(problems, l10n.t('problem'), l10n.t('problems')), formatCount(fileCount, l10n.t('file'), l10n.t('files'))),
       );
       await commands.executeCommand('workbench.actions.view.problems');
     } else {
       window.showInformationMessage(
-        `No problems in ${formatCount(fileCount, 'INI file')}.`,
+        l10n.t('No problems in {0}.', formatCount(fileCount, l10n.t('INI file'), l10n.t('INI files'))),
       );
     }
   };

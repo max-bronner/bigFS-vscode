@@ -41,3 +41,23 @@ export const getWavePeaks = (
   }
   return peaks;
 };
+
+export const fitWavePeaks = (peaks: Float32Array, columns: number): Float32Array => {
+  const given = peaks.length / 2;
+  const fitted = new Float32Array(given >= 1 && columns >= 1 ? columns * 2 : 0);
+
+  for (let column = 0; column < fitted.length / 2; column++) {
+    const start = Math.min(given - 1, Math.floor((column * given) / columns));
+    const end = Math.max(start + 1, Math.floor(((column + 1) * given) / columns));
+    let low = peaks[start * 2];
+    let high = peaks[start * 2 + 1];
+
+    for (let at = start + 1; at < Math.min(end, given); at++) {
+      low = Math.min(low, peaks[at * 2]);
+      high = Math.max(high, peaks[at * 2 + 1]);
+    }
+    fitted[column * 2] = low;
+    fitted[column * 2 + 1] = high;
+  }
+  return fitted;
+};

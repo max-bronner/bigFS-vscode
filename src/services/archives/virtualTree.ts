@@ -1,4 +1,4 @@
-import { FileType } from 'vscode';
+import { FileType, l10n } from 'vscode';
 import { getParentPath, splitPath } from '../../core/paths';
 
 export interface TreeNode<TArchive> {
@@ -36,7 +36,7 @@ const addChild = <TArchive>(
   isFile: boolean,
 ): TreeNode<TArchive> => {
   if (parentNode.type === FileType.File || !parentNode.children) {
-    throw Error(`Node is already a file`);
+    throw Error(l10n.t('Node is already a file'));
   }
 
   const childKey = childName.toLowerCase();

@@ -11,6 +11,7 @@ import {
   readUnitPortraits,
 } from './aptObjectSuggestions';
 import type { ComposeObject } from './aptObjectSuggestions';
+import { l10n } from '../../core/l10n';
 
 export type { ReadText, SuggestionIndex } from './aptDefinitionFields';
 
@@ -55,7 +56,7 @@ const readSides = async ({ index, read }: SuggestionSources): Promise<SideFacts[
 };
 
 const describeSide = ({ evil, playable }: SideFacts): string =>
-  playable ? (evil ? 'evil' : 'good') : 'not playable';
+  playable ? (evil ? 'evil' : 'good') : l10n.t('not playable');
 
 const sideOptions = (sides: readonly SideFacts[]): SuggestionOption[] =>
   sides.map((each) => ({ value: each.side, label: describeSide(each) }));

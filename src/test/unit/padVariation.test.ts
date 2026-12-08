@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import { readPadVariation } from '../../game/objects/padVariation';
 import type { DefinitionName, PadLookup } from '../../game/objects/padVariation';
+import { sliceDefinition } from '../../game/objects/sliceDefinition';
 
 const createLookup = (
   users: Record<string, DefinitionName[]>,
@@ -37,6 +38,21 @@ suite('Pad variation', () => {
     );
 
     assert.strictEqual(await readPadVariation('TowerExpansion', lookup), 'BUILD_VARIATION_TWO');
+  });
+
+  test('a pad with no variation of its own takes none from the pad written after it', async () => {
+    const file = ['Object PlainPad', '  CommandSet = PlainSet', 'End', ...PADS.CornerPad];
+    const lookup = createLookup(
+      {
+        'Object/Well': [{ keyword: 'CommandButton', name: 'Command_BuildWell' }],
+        'CommandButton/Command_BuildWell': [{ keyword: 'CommandSet', name: 'PlainSet' }],
+        'CommandSet/PlainSet': [{ keyword: 'Object', name: 'PlainPad' }],
+      },
+      { PlainPad: sliceDefinition(file, { line: 0, endLine: 2 }, 256) },
+    );
+
+    assert.deepStrictEqual(sliceDefinition(file, { line: 3, endLine: 7 }, 2), PADS.CornerPad.slice(0, 2));
+    assert.strictEqual(await readPadVariation('Well', lookup), undefined);
   });
 
   test('pads that disagree, or none at all, leave the variation open', async () => {

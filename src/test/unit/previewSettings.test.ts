@@ -51,8 +51,34 @@ suite('Preview settings', () => {
       .section(VIEWER_SECTION, VIEWER_SETTINGS)
       .set('sky', '#000000');
 
-    assert.deepStrictEqual(Object.keys(sent.viewer as object).sort(), Object.keys(VIEWER_SETTINGS).sort());
+    assert.deepStrictEqual(sent, { viewer: { sky: '#000000' } });
     assert.strictEqual('clip' in openPage(state, 'object').viewer.values, false);
+  });
+
+  test('two open pages of a kind each keep their own change', () => {
+    const state = createMemento();
+    const older = openPage(state, 'model');
+    const newer = openPage(state, 'model');
+
+    newer.viewer.set('grid', false);
+    older.viewer.set('sky', '#000000');
+
+    const next = openPage(state, 'model').viewer.values;
+
+    assert.strictEqual(next.grid, false);
+    assert.strictEqual(next.sky, '#000000');
+  });
+
+  test('a page rebuilt from the same HTML has its own changes again, a page opened anew does not', () => {
+    let held: unknown;
+    const pageState = { getState: () => held, setState: (next: unknown) => (held = next) };
+    const open = (kept: unknown) =>
+      createPreviewSettings(kept, () => {}, pageState).section(VIEWER_SECTION, VIEWER_SETTINGS);
+
+    open({ viewer: { grid: true } }).set('grid', false);
+
+    assert.strictEqual(open({ viewer: { grid: true } }).values.grid, false);
+    assert.strictEqual(open({ viewer: { grid: true, sky: '#000000' } }).values.grid, true);
   });
 
   test('a kept value of an older or broken shape falls back to its default', () => {

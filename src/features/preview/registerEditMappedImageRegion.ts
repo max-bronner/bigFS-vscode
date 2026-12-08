@@ -37,7 +37,7 @@ export const registerEditMappedImageRegion = (
 
       if (!source) {
         void vscode.window.showInformationMessage(
-          'Put the cursor in a MappedImage block first.',
+          vscode.l10n.t('Put the cursor in a MappedImage block first.'),
         );
         return;
       }
@@ -51,7 +51,7 @@ export const registerEditMappedImageRegion = (
 
       if (!block || !texture) {
         void vscode.window.showWarningMessage(
-          'This MappedImage block names no Texture, or is missing its End.',
+          vscode.l10n.t('This MappedImage block names no Texture, or is missing its End.'),
         );
         return;
       }
@@ -63,7 +63,7 @@ export const registerEditMappedImageRegion = (
       }
       if (!found) {
         void vscode.window.showWarningMessage(
-          `${texture} is in no archive or folder`,
+          vscode.l10n.t('{0} is in no archive or folder', texture),
         );
         return;
       }
@@ -71,7 +71,7 @@ export const registerEditMappedImageRegion = (
         void offerOverride(
           archives,
           [source.uri],
-          `${block.image.name} is in a read-only archive; its box is shown but cannot be changed. Override the file in a folder to edit it.`,
+          vscode.l10n.t('{0} is in a read-only archive; its box is shown but cannot be changed. Override the file in a folder to edit it.', block.image.name),
         );
       }
       await openTextureRegion(

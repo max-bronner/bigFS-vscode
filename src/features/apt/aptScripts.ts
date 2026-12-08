@@ -71,7 +71,7 @@ export class AptScripts
     block: number,
     label: string,
   ): vscode.Uri {
-    const tab = label.replace(/[^\w #.@-]+/g, ' ').trim() || `block ${block}`;
+    const tab = label.replace(/[^\w #.@-]+/g, ' ').trim() || vscode.l10n.t('block {0}', block);
 
     return vscode.Uri.from({
       scheme: SCRIPT_SCHEME,
@@ -139,7 +139,7 @@ export class AptScripts
 
     if (!document || block === undefined || !Number.isInteger(block)) {
       throw vscode.FileSystemError.FileNotFound(
-        `${uri.path.slice(1)}: open its movie in the APT editor first`,
+        vscode.l10n.t('{0}: open its movie in the APT editor first', uri.path.slice(1)),
       );
     }
     return { document, block };
@@ -219,7 +219,7 @@ export class AptScripts
 
     if (this.decompileResolved({ document, block }).mode === 'listing') {
       throw vscode.FileSystemError.NoPermissions(
-        'This block only shows as a listing and cannot be compiled back',
+        vscode.l10n.t('This block only shows as a listing and cannot be compiled back'),
       );
     }
 
@@ -228,7 +228,7 @@ export class AptScripts
 
     if (problem) {
       throw vscode.FileSystemError.Unavailable(
-        `${problem.line ? `line ${problem.line}: ` : ''}${problem.message}`,
+        `${problem.line ? vscode.l10n.t('line {0}: ', problem.line) : ''}${problem.message}`,
       );
     }
     const saved = await this.host.save(document, block, text);
@@ -246,16 +246,16 @@ export class AptScripts
   }
 
   public createDirectory(): void {
-    throw vscode.FileSystemError.NoPermissions('Scripts live in their movie');
+    throw vscode.FileSystemError.NoPermissions(vscode.l10n.t('Scripts live in their movie'));
   }
 
   public delete(): void {
     throw vscode.FileSystemError.NoPermissions(
-      'Remove a script from the APT editor',
+      vscode.l10n.t('Remove a script from the APT editor'),
     );
   }
 
   public rename(): void {
-    throw vscode.FileSystemError.NoPermissions('Scripts live in their movie');
+    throw vscode.FileSystemError.NoPermissions(vscode.l10n.t('Scripts live in their movie'));
   }
 }

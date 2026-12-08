@@ -87,3 +87,8 @@ export interface ParticleDef {
   event?: { fx?: string; heightOffset: number; killAfterEvent: boolean };
   wind?: Wind;
 }
+
+export const isSmudgeSystem = ({ type, drawModule, particleName }: ParticleDef): boolean =>
+  type.toUpperCase() !== 'DRAWABLE' &&
+  drawModule?.toLowerCase() !== 'renderobjectdraw' &&
+  (type.toUpperCase() === 'SMUDGE' || /^smud/i.test(particleName ?? ''));

@@ -4,6 +4,7 @@ import {
   findUnencodableCharacters,
   fromCodeUnits,
 } from '../../core/windows1252';
+import { l10n } from '../../core/l10n';
 
 export interface CsfString {
   text: string;
@@ -34,7 +35,7 @@ export const describeCsfNameProblem = (name: string): string | undefined => {
   const missing = findUnencodableCharacters(name);
 
   return missing.length
-    ? `${missing.map((char) => JSON.stringify(char)).join(' ')} cannot be stored in a .csf, which writes labels and speech names in Windows-1252`
+    ? l10n.t('{0} cannot be stored in a .csf, which writes labels and speech names in Windows-1252', missing.map((char) => JSON.stringify(char)).join(' '))
     : undefined;
 };
 
@@ -45,14 +46,14 @@ export const keepLineBreaks = (previous: string, typed: string): string =>
 
 export const parseCsf = (bytes: Uint8Array): CsfFile => {
   if (bytes.length < HEADER_LENGTH || tag(bytes, 0) !== ' FSC') {
-    throw new Error('Not a CSF string table');
+    throw new Error(l10n.t('Not a CSF string table'));
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let at = HEADER_LENGTH;
   const need = (length: number, what: string) => {
     if (length > bytes.length - at) {
-      throw new Error(`The ${what} at ${at} runs past the end of the file`);
+      throw new Error(l10n.t('The {0} at {1} runs past the end of the file', what, at));
     }
   };
   const u32 = (what: string) => {
@@ -64,18 +65,18 @@ export const parseCsf = (bytes: Uint8Array): CsfFile => {
   const labels: CsfLabel[] = [];
 
   while (at < bytes.length) {
-    need(4, 'label tag');
+    need(4, l10n.t('label tag'));
 
     if (tag(bytes, at) !== ' LBL') {
       throw new Error(
-        `Expected a label at ${at}, found ${JSON.stringify(tag(bytes, at))}`,
+        l10n.t('Expected a label at {0}, found {1}', at, JSON.stringify(tag(bytes, at))),
       );
     }
 
     at += 4;
 
-    const count = u32('string count');
-    const nameLength = u32('label length');
+    const count = u32(l10n.t('string count'));
+    const nameLength = u32(l10n.t('label length'));
 
     need(nameLength, 'label');
 
@@ -85,19 +86,19 @@ export const parseCsf = (bytes: Uint8Array): CsfFile => {
     at += nameLength;
 
     for (let index = 0; index < count; index++) {
-      need(4, 'string tag');
+      need(4, l10n.t('string tag'));
 
       const kind = tag(bytes, at);
 
       if (kind !== ' RTS' && kind !== 'WRTS') {
         throw new Error(
-          `Expected a string at ${at}, found ${JSON.stringify(kind)}`,
+          l10n.t('Expected a string at {0}, found {1}', at, JSON.stringify(kind)),
         );
       }
 
       at += 4;
 
-      const length = u32('string length');
+      const length = u32(l10n.t('string length'));
 
       need(length * 2, 'string');
 
@@ -112,9 +113,9 @@ export const parseCsf = (bytes: Uint8Array): CsfFile => {
       const string: CsfString = { text: fromCodeUnits(units) };
 
       if (kind === 'WRTS') {
-        const speechLength = u32('speech length');
+        const speechLength = u32(l10n.t('speech length'));
 
-        need(speechLength, 'speech name');
+        need(speechLength, l10n.t('speech name'));
         string.speech = decodeWindows1252(
           bytes.subarray(at, at + speechLength),
         );

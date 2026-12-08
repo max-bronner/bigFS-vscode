@@ -17,7 +17,7 @@ import type {
 import { parseSageIni } from '../../formats/ini/sageIniParser';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
-import { readWorkspaceText } from '../../services/ini/workspaceText';
+import { readWorkspaceLines } from '../../services/ini/workspaceText';
 import { registerCommand } from '../../platform/commands';
 
 const REFRESH_DELAY = 300;
@@ -37,7 +37,7 @@ const createArmorTable = (
   }, REFRESH_DELAY);
   const panel = createSingletonPanel<FromArmorPage, ArmorTableMessage>({
     viewType: 'bigfs.armorTable',
-    title: 'Armor Table',
+    title: vscode.l10n.t('Armor Table'),
     column: vscode.ViewColumn.Active,
     options: {
       enableScripts: true,
@@ -67,7 +67,7 @@ td.low { background: color-mix(in srgb, var(--vscode-charts-green, #89d185) 25%,
 td.high { background: color-mix(in srgb, var(--vscode-charts-red, #f14c4c) 25%, transparent); }
 .muted { opacity: 0.7; }
 `,
-        body: `<input id="filter" placeholder="Filter armors"> <span id="summary" class="muted"></span><div class="wrap"><table id="table"></table></div>`,
+        body: `<input id="filter" placeholder="${vscode.l10n.t('Filter armors')}"> <span id="summary" class="muted"></span><div class="wrap"><table id="table"></table></div>`,
       });
       return [
         vscode.workspace.onDidChangeTextDocument((event) => {
@@ -99,7 +99,7 @@ td.high { background: color-mix(in srgb, var(--vscode-charts-red, #f14c4c) 25%, 
     const read: ArmorRow[] = [];
 
     for (const uri of files.values()) {
-      const lines = (await readWorkspaceText(uri)).split(/\r?\n/);
+      const lines = await readWorkspaceLines(uri);
 
       read.push(
         ...readArmorRows(parseSageIni(lines, schema), lines, uri.toString()),
@@ -121,7 +121,7 @@ td.high { background: color-mix(in srgb, var(--vscode-charts-red, #f14c4c) 25%, 
 
   const refreshStale = async (): Promise<void> => {
     void vscode.window.showErrorMessage(
-      'The file changed since the table was built; it has been refreshed',
+      vscode.l10n.t('The file changed since the table was built; it has been refreshed'),
     );
     await refresh();
   };
@@ -157,7 +157,7 @@ td.high { background: color-mix(in srgb, var(--vscode-charts-red, #f14c4c) 25%, 
 
     if (!value) {
       void vscode.window.showErrorMessage(
-        `${message.value} is not a percentage`,
+        vscode.l10n.t('{0} is not a percentage', message.value),
       );
       await refresh();
       return;

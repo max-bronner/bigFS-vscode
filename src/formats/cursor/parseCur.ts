@@ -1,5 +1,6 @@
 import type { CursorFrame, CursorParseOptions } from './cursorFrame';
 import { decodeDib, MAX_CURSOR_DIMENSION } from './decodeDib';
+import { l10n } from '../../core/l10n';
 
 const DIRECTORY_LENGTH = 6;
 const ENTRY_LENGTH = 16;
@@ -14,7 +15,7 @@ export const parseCur = (
   options: CursorParseOptions = {},
 ): CursorFrame[] => {
   if (bytes.length < DIRECTORY_LENGTH) {
-    throw new Error('Too short for a cursor header');
+    throw new Error(l10n.t('Too short for a cursor header'));
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -22,21 +23,21 @@ export const parseCur = (
   const count = view.getUint16(4, true);
 
   if (type !== TYPE_ICON && type !== TYPE_CURSOR) {
-    throw new Error(`Not a cursor or icon: type ${type}`);
+    throw new Error(l10n.t('Not a cursor or icon: type {0}', type));
   }
 
   if (!count) {
-    throw new Error('The cursor holds no images');
+    throw new Error(l10n.t('The cursor holds no images'));
   }
 
   if (count > MAX_ENTRIES) {
     throw new Error(
-      `The cursor claims ${count} images; at most ${MAX_ENTRIES} are read`,
+      l10n.t('The cursor claims {0} images; at most {1} are read', count, MAX_ENTRIES),
     );
   }
 
   if (DIRECTORY_LENGTH + count * ENTRY_LENGTH > bytes.length) {
-    throw new Error('The cursor directory runs past the end of the file');
+    throw new Error(l10n.t('The cursor directory runs past the end of the file'));
   }
 
   let stated = 0;
@@ -49,7 +50,7 @@ export const parseCur = (
   }
 
   if (stated > bytes.length) {
-    throw new Error('The cursor images claim more bytes than the file holds');
+    throw new Error(l10n.t('The cursor images claim more bytes than the file holds'));
   }
 
   return Array.from({ length: count }, (_, index) => {
@@ -58,7 +59,7 @@ export const parseCur = (
     const offset = view.getUint32(entry + 12, true);
 
     if (offset > bytes.length || length > bytes.length - offset) {
-      throw new Error(`Image ${index + 1} runs past the end of the file`);
+      throw new Error(l10n.t('Image {0} runs past the end of the file', index + 1));
     }
 
     const payload = bytes.subarray(offset, offset + length);
@@ -76,11 +77,11 @@ export const parseCur = (
 
 const decodePngPayload = (payload: Uint8Array, options: CursorParseOptions) => {
   if (!options.decodePng) {
-    throw new Error('A PNG-compressed image needs a PNG decoder');
+    throw new Error(l10n.t('A PNG-compressed image needs a PNG decoder'));
   }
 
   if (payload.length < PNG_SIZE_OFFSET + 8) {
-    throw new Error('The PNG image is cut short');
+    throw new Error(l10n.t('The PNG image is cut short'));
   }
 
   const view = new DataView(
@@ -93,7 +94,7 @@ const decodePngPayload = (payload: Uint8Array, options: CursorParseOptions) => {
 
   if (width > MAX_CURSOR_DIMENSION || height > MAX_CURSOR_DIMENSION) {
     throw new Error(
-      `Image size ${width}x${height} is outside 1 to ${MAX_CURSOR_DIMENSION}`,
+      l10n.t('Image size {0}x{1} is outside 1 to {2}', width, height, MAX_CURSOR_DIMENSION),
     );
   }
 

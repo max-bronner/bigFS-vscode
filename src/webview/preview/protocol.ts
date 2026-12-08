@@ -129,4 +129,6 @@ export type FromPreviewPage =
       textures?: TextureLayers;
     }
   | { kind: 'videoFrame'; index: number }
-  | { kind: 'saveCursorFrame'; index: number };
+  | { kind: 'saveCursorFrame'; index: number }
+  | { kind: 'editModel' }
+  | { kind: 'editImage' };

@@ -58,4 +58,13 @@ suite('Original copy of asset.dat', () => {
     assert.strictEqual(await read(catalogue), 'first');
     assert.strictEqual(await read(getOriginalPath(catalogue)), 'first');
   });
+
+  test('an empty or unreadable original is not restored', async () => {
+    await writeFile(getOriginalPath(catalogue), '');
+    await assert.rejects(restoreOriginal(catalogue), /empty or damaged/);
+
+    await writeFile(getOriginalPath(catalogue), 'cut short');
+    await assert.rejects(restoreOriginal(catalogue, () => false), /empty or damaged/);
+    assert.strictEqual(await read(catalogue), 'first');
+  });
 });

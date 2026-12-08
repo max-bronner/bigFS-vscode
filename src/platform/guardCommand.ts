@@ -1,5 +1,5 @@
 export interface CommandErrorSink {
-  showError: (message: string) => void;
+  showError: (message: string, error: unknown) => void;
   logError?: (id: string, error: unknown) => void;
 }
 
@@ -13,7 +13,7 @@ export const guardCommand = <Args extends unknown[], Result>(
     const { showError, logError } = sink();
 
     logError?.(id, error);
-    showError(describe(error));
+    showError(describe(error), error);
     return undefined;
   };
 

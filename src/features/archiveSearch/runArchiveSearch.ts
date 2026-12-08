@@ -1,6 +1,7 @@
 import { buildSearchPattern } from '../../core/buildSearchPattern';
 import { collectLineMatches } from '../../core/collectLineMatches';
 import { compilePathFilter } from '../../core/compilePathFilter';
+import { describeError } from '../../core/errors';
 import { decodeIniText } from '../../core/windows1252';
 import { looksBinary } from '../../core/looksBinary';
 import { createListScanner } from '../../node/createListScanner';
@@ -269,7 +270,7 @@ export const runArchiveSearch = async (
     post({
       kind: 'failed',
       id,
-      message: error instanceof Error ? error.message : String(error),
+      message: describeError(error),
     });
   }
 };

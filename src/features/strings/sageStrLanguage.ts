@@ -28,7 +28,7 @@ export const findStrProblems = (
       problems.push({
         ...at,
         message:
-          'A label cannot hold spaces or quotes; is a line missing before it?',
+          vscode.l10n.t('A label cannot hold spaces or quotes; is a line missing before it?'),
         isError: true,
       });
     }
@@ -36,7 +36,7 @@ export const findStrProblems = (
     if (first !== undefined) {
       problems.push({
         ...at,
-        message: `Duplicate of the label on line ${first + 1}; the game uses the first`,
+        message: vscode.l10n.t('Duplicate of the label on line {0}; the game uses the first', first + 1),
         isError: false,
       });
     } else {
@@ -46,7 +46,7 @@ export const findStrProblems = (
     if (!record.hasEnd) {
       problems.push({
         ...at,
-        message: 'This record has no END',
+        message: vscode.l10n.t('This record has no END'),
         isError: true,
       });
     }
@@ -54,14 +54,14 @@ export const findStrProblems = (
     if (record.text === undefined) {
       problems.push({
         ...at,
-        message: 'This record has no quoted text',
+        message: vscode.l10n.t('This record has no quoted text'),
         isError: false,
       });
     } else if (record.isUnclosed && record.textSpan) {
       problems.push({
         start: record.textSpan.start,
         end: record.textSpan.start + 1,
-        message: 'The text has no closing quote',
+        message: vscode.l10n.t('The text has no closing quote'),
         isError: true,
       });
     }

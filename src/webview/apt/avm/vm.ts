@@ -33,6 +33,7 @@ import type {
   Operation,
   VmState,
 } from './vmState';
+import { l10n } from '../../../core/l10n';
 
 const MAX_NESTING = 32;
 
@@ -91,7 +92,7 @@ export class Vm implements VmState, EngineVm {
       return;
     }
     this.settled(() =>
-      this.guard(`block ${block}`, () =>
+      this.guard(l10n.t('block {0}', block), () =>
         execute(this, code, createClipFrame(this, clip, owner.movie)),
       ),
     );
@@ -125,8 +126,8 @@ export class Vm implements VmState, EngineVm {
     } catch (error) {
       this.engine.log(
         error instanceof Halt
-          ? `script stopped in ${what}: ${error.message}`
-          : `script failed in ${what}: ${describeError(error)}`,
+          ? l10n.t('script stopped in {0}: {1}', what, error.message)
+          : l10n.t('script failed in {0}: {1}', what, describeError(error)),
       );
       return undefined;
     } finally {
@@ -150,13 +151,13 @@ export class Vm implements VmState, EngineVm {
 
   public callFromEngine(callee: Value, self: Value, args: Value[]): Value {
     return this.settled(() =>
-      this.guard('a call', () => this.call(callee, self, args, 'engine')),
+      this.guard(l10n.t('a call'), () => this.call(callee, self, args, 'engine')),
     ) as Value;
   }
 
   public readBound(clip: Instance, name: string): Value {
     return this.guard(
-      'a text field',
+      l10n.t('a text field'),
       () => getVariable(this, createClipFrame(this, clip), name, false).value,
     ) as Value;
   }
@@ -201,7 +202,11 @@ export class Vm implements VmState, EngineVm {
   }
 
   public string(value: Value): string {
-    return toAvmString(this, value);
+    return this.nesting
+      ? toAvmString(this, value)
+      : ((this.guard(l10n.t('a text'), () => toAvmString(this, value)) as
+          | string
+          | undefined) ?? '');
   }
 
   public join(array: AsObject, separator: string): string {
@@ -285,7 +290,7 @@ export class Vm implements VmState, EngineVm {
 
   public loadMovie(into: Instance | number, url: string): void {
     this.engine.log(
-      `${url ? `loadMovie ${JSON.stringify(url)}` : 'unloadMovie'} into ${
+      `${url ? l10n.t('loadMovie {0}', JSON.stringify(url)) : 'unloadMovie'} into ${
         typeof into === 'number' ? `_level${into}` : getTargetPath(into, '.')
       }`,
     );

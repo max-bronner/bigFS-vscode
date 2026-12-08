@@ -37,7 +37,7 @@ const createEffectiveContentProvider = (
           index,
           vscode.Uri.parse(query.get('uri') ?? ''),
           Number(query.get('line')),
-        )) ?? `; ${uri.path.slice(1)} is no longer where it was`
+        )) ?? vscode.l10n.t('; {0} is no longer where it was', uri.path.slice(1))
       );
     },
   };
@@ -69,7 +69,7 @@ const createEffectiveLensProvider = (): vscode.CodeLensProvider => ({
       if (header.parent) {
         lenses.push(
           new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
-            title: `Effective definition (inherits ${header.parent})`,
+            title: vscode.l10n.t('Effective definition (inherits {0})', header.parent),
             command: 'bigfs.showEffectiveObject',
             arguments: [document.uri, line],
           }),
@@ -129,7 +129,7 @@ export const registerEffectiveObjects = (
           }
           if (line < 0) {
             void vscode.window.showInformationMessage(
-              'Put the cursor inside an Object, ChildObject or ObjectReskin',
+              vscode.l10n.t('Put the cursor inside an Object, ChildObject or ObjectReskin'),
             );
             return undefined;
           }

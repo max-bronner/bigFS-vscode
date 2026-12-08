@@ -1,10 +1,5 @@
 import { stripComment, tokenize } from '../../formats/ini/sageIniParser';
-
-export interface LineEdit {
-  line: number;
-  remove: number;
-  insert: string[];
-}
+import type { LineEdit } from '../../core/lineEdit';
 
 export const readCommandSetName = (line: string): string | undefined =>
   /^\s*CommandSet\s+([^\s=;/]+)\s*(?:[;]|\/\/|$)/i.exec(line)?.[1];

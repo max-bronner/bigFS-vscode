@@ -1,6 +1,7 @@
 import type { AnimatedCursor, CursorParseOptions } from './cursorFrame';
 import { parseCur } from './parseCur';
 import { readRiffChunks } from './readRiffChunks';
+import { l10n } from '../../core/l10n';
 
 const FORM_LENGTH = 12;
 const ANIH_LENGTH = 36;
@@ -23,7 +24,7 @@ export const parseAni = (
     String.fromCharCode(...bytes.subarray(at, at + 4));
 
   if (bytes.length < FORM_LENGTH || tag(0) !== 'RIFF' || tag(8) !== 'ACON') {
-    throw new Error('Not an animated cursor (no RIFF ACON header)');
+    throw new Error(l10n.t('Not an animated cursor (no RIFF ACON header)'));
   }
 
   let stepCount: number | undefined;
@@ -35,7 +36,7 @@ export const parseAni = (
   for (const { id, data } of readRiffChunks(bytes, FORM_LENGTH, 'ani')) {
     if (id === 'anih') {
       if (data.length < ANIH_LENGTH) {
-        throw new Error('The animation header is cut short');
+        throw new Error(l10n.t('The animation header is cut short'));
       }
 
       const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -50,12 +51,12 @@ export const parseAni = (
       id === 'LIST' &&
       String.fromCharCode(...data.subarray(0, 4)) === 'fram'
     ) {
-      frames = readRiffChunks(data, 4, 'ani frames')
+      frames = readRiffChunks(data, 4, l10n.t('ani frames'))
         .filter((chunk) => chunk.id === 'icon')
         .map((chunk, index) => {
           if (index >= MAX_FRAMES) {
             throw new Error(
-              `The animation holds more than ${MAX_FRAMES} frames`,
+              l10n.t('The animation holds more than {0} frames', MAX_FRAMES),
             );
           }
 
@@ -65,7 +66,7 @@ export const parseAni = (
   }
 
   if (!frames.length) {
-    throw new Error('The animation holds no frames');
+    throw new Error(l10n.t('The animation holds no frames'));
   }
 
   const steps = Math.min(stepCount || frames.length, MAX_FRAMES);
@@ -80,7 +81,7 @@ export const parseAni = (
     steps: order.map((frame, step) => {
       if (frame >= frames.length) {
         throw new Error(
-          `Step ${step + 1} shows frame ${frame + 1} of ${frames.length}`,
+          l10n.t('Step {0} shows frame {1} of {2}', step + 1, frame + 1, frames.length),
         );
       }
 

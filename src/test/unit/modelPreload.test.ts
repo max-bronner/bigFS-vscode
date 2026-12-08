@@ -1,4 +1,5 @@
 import * as assert from 'assert';
+import { isDeepStrictEqual } from 'util';
 import { createToolRegistry } from '../../core/toolRegistry';
 import { decodeTgaTool } from '../../formats/texture/textureTools';
 import type { ModelScene } from '../../formats/w3d/w3dScene';
@@ -148,6 +149,10 @@ suite('Model preloading', () => {
     assert.deepStrictEqual(
       [...new Set(looks)].sort(),
       ['TK_D1', 'TK_SKN', 'TK_SKN TKeep_Snow.tga', 'TT_SKN'],
+    );
+    assert.ok(
+      !next.some((choice) => isDeepStrictEqual(choice, getChoice(controls, picks))),
+      'the look shown is not one press away, so it takes no place in the plan',
     );
     assert.deepStrictEqual(picks, createPicks(), 'what is picked is left as it was');
   });

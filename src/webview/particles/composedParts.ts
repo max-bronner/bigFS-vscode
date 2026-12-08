@@ -22,7 +22,7 @@ import { getPlacedBonePoint } from '../../game/objects/placeComposedParts';
 import type { ListedEffect } from '../../game/objects/listStateEffects';
 import { showPartEffects } from './effectsPanel';
 import { describeUpgrade, removeObjectPrefix } from '../../game/objects/appearanceControls';
-import { describeCondition } from '../../game/objects/objectEffects';
+import { describeConditionPhrase } from '../../game/objects/objectEffects';
 import type { PartRole } from '../../game/objects/partBindings';
 import {
   changeBoundAppearance,
@@ -42,6 +42,8 @@ import type { ViewerCamera } from '../shared/viewer/createViewer';
 import { getModelOrigin } from './emitterOrigin';
 import { findClip, findModel, getLookKey, loadClip, loadModel, onStoreChanged } from './modelStore';
 import { $, post, viewer } from './page';
+import { formatCount } from '../../core/messages';
+import { l10n } from '../../core/l10n';
 
 interface PartAnimation {
   animation: W3dAnimation;
@@ -60,9 +62,9 @@ const composition = {
 const statePicks = new Map<string, PartStateOption>();
 
 const ROLE_TITLES: readonly [PartRole, string][] = [
-  ['always', 'Always part of it'],
-  ['upgrade', 'Added by upgrades'],
-  ['state', 'Only in some states'],
+  ['always', l10n.t('Always part of it')],
+  ['upgrade', l10n.t('Added by upgrades')],
+  ['state', l10n.t('Only in some states')],
 ];
 
 const openGroups = new Set<string>();
@@ -307,7 +309,7 @@ const listPartEffects = (): ListedEffect[] =>
     (effects ?? []).map((effect) => ({
       ...effect,
       part: id,
-      detail: `${effect.detail}, of ${object ?? draw ?? 'a part'}`,
+      detail: l10n.t('{0}, of {1}', effect.detail, object ?? draw ?? l10n.t('a part')),
     })),
   );
 
@@ -444,15 +446,15 @@ const describePlacement = ({ placement }: ComposedPart) => {
   switch (placement.kind) {
     case 'passengerBone':
     case 'spawnPoint':
-      return `on ${placement.prefix}${String(placement.slot + 1).padStart(2, '0')}`;
+      return l10n.t('on {0}{1}', placement.prefix, String(placement.slot + 1).padStart(2, '0'));
     case 'slot':
-      return `in the slot at ${placement.x}, ${placement.y}`;
+      return l10n.t('in the slot at {0}, {1}', placement.x, placement.y);
     case 'attachBone':
-      return `on ${placement.bone}`;
+      return l10n.t('on {0}', placement.bone);
     case 'offset':
-      return `at ${placement.x}, ${placement.y}, ${placement.z}`;
+      return l10n.t('at {0}, {1}, {2}', placement.x, placement.y, placement.z);
     case 'origin':
-      return 'at the origin';
+      return l10n.t('at the origin');
   }
 };
 
@@ -461,13 +463,13 @@ const describeBinding = ({ binding }: ComposedPart, previewed: string) => {
   const nameUpgrade = (name: string) => removeObjectPrefix(describeUpgrade(name), previewed);
   const names = [
     ...(added?.give ?? []).map(nameUpgrade),
-    ...(added?.hold ?? []).map(describeCondition),
-    ...(added?.level === undefined ? [] : [`level ${added.level + 1}`]),
+    ...(added?.hold ?? []).map(describeConditionPhrase),
+    ...(added?.level === undefined ? [] : [l10n.t('level {0}', added.level + 1)]),
   ];
   const needs = (binding?.needs ?? []).map(nameUpgrade);
 
   return names.length
-    ? `with ${names.join(' and ')}${needs.length ? `, needs ${needs.join(' and ')}` : ''}`
+    ? l10n.t('with {0}{1}', names.join(' and '), needs.length ? l10n.t(', needs {0}', needs.join(' and ')) : '')
     : '';
 };
 
@@ -501,7 +503,7 @@ const renderSubObjects = (group: PartGroup) => {
     const isAsked = loaded === undefined && isPartOn(first);
 
     return [
-      element('div', isAsked ? 'Sub-objects: the model is loading' : '', 'muted'),
+      element('div', isAsked ? l10n.t('Sub-objects: the model is loading') : '', 'muted'),
     ];
   }
 
@@ -511,13 +513,13 @@ const renderSubObjects = (group: PartGroup) => {
 
   meshSwitches.set(switchKey, switches);
   return [
-    element('div', `Sub-objects of ${first.model}`, 'muted'),
+    element('div', l10n.t('Sub-objects of {0}', first.model), 'muted'),
     ...loaded.meshes.map((mesh, at) => {
       const row = element('div', undefined, 'row composition-sub');
 
       row.append(
         createToggle(
-          `${mesh.name}${hiding[at] ? ` (off by ${hiding[at]})` : ''}`,
+          `${mesh.name}${hiding[at] ? l10n.t(' (off by {0})', hiding[at]) : ''}`,
           switches.get(at) ?? !hiding[at],
           `${switchKey}#${at}`,
           (on) => {
@@ -572,7 +574,7 @@ const renderStatePicker = (group: PartGroup) => {
   const picked = statePicks.get(group.key);
 
   select.dataset.key = `${group.key}#state`;
-  select.append(new Option('As it stands', ''));
+  select.append(new Option(l10n.t('As it stands'), ''));
   options.forEach((option, at) => {
     let fold = folds.get(option.group);
 
@@ -598,8 +600,8 @@ const renderStatePicker = (group: PartGroup) => {
     }
     postStatePicks();
   };
-  row.title = 'The state its parts are shown in, held beside what they hold as they stand';
-  row.append('State ', select);
+  row.title = l10n.t('The state its parts are shown in, held beside what they hold as they stand');
+  row.append(l10n.t('State '), select);
   return [row];
 };
 
@@ -610,7 +612,7 @@ const renderGroup = (group: PartGroup, depth: number, previewed: string) => {
   const label = describePartGroup(group, previewed);
   const addedBy = [...new Set(group.parts.map((part) => describeBinding(part, previewed)))].filter(Boolean);
   const missing =
-    first.model && findModel(getPartModelKey(first)) === null ? ' (model not found)' : '';
+    first.model && findModel(getPartModelKey(first)) === null ? l10n.t(' (model not found)') : '';
   const title = `${count > 1 ? `${count} × ` : ''}${label.title}${missing}`;
   const { root, members, box } = createDisclosureRow({
     text: [
@@ -618,7 +620,7 @@ const renderGroup = (group: PartGroup, depth: number, previewed: string) => {
       ...(addedBy.length === 1 ? [element('span', addedBy[0], 'composition-binding')] : []),
       element('span', label.detail, 'muted composition-source'),
     ],
-    name: `Show the parts of ${title}`,
+    name: l10n.t('Show the parts of {0}', title),
     isOpen: openGroups.has(group.key),
     key: group.key,
     onToggleOpen: (isOpen) => {
@@ -700,7 +702,7 @@ const renderComposition = () => {
     ...(parts.length
       ? [
           createToggle(
-            `Draw the composition: ${parts.length} part${parts.length === 1 ? '' : 's'}`,
+            l10n.t('Draw the composition: {0}', formatCount(parts.length, l10n.t('part'), l10n.t('parts'))),
             composition.isShown,
             'all',
             (on) => {
@@ -773,7 +775,7 @@ const releaseUnused = (parts: readonly ComposedPart[]): void => {
       break;
     }
     if (!keys.has(key)) {
-      renderer.setModel(undefined);
+      renderer.dispose();
       renderers.delete(key);
       posedParts.delete(key);
       skinnedFrames.delete(key);

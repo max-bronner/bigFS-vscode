@@ -1,6 +1,7 @@
 import type { Character } from '../aptMovie';
 import type { CharacterChange } from './aptEdit';
 import { AptImage } from './aptImage';
+import { l10n } from '../../../core/l10n';
 
 const FIELD_OFFSETS: Record<
   string,
@@ -34,7 +35,7 @@ export const changeCharacter = (
   const field = FIELD_OFFSETS[character.type]?.[change.field];
 
   if (!field) {
-    throw new Error(`A ${character.type} has no field ${change.field}`);
+    throw new Error(l10n.t('A {0} has no field {1}', character.type, change.field));
   }
 
   const [delta, type] = field;
@@ -42,7 +43,7 @@ export const changeCharacter = (
 
   if (change.field === 'glyphs') {
     if (character.type !== 'font') {
-      throw new Error(`A ${character.type} has no field glyphs`);
+      throw new Error(l10n.t('A {0} has no field glyphs', character.type));
     }
     image.setU32(character.offset + 16, image.appendWords(change.value));
     image.setU32(character.offset + 12, change.value.length);

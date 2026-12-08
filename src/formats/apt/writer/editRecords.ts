@@ -1,4 +1,5 @@
 import { AptImage } from './aptImage';
+import { l10n } from '../../../core/l10n';
 
 export const editRecords = (
   image: AptImage,
@@ -27,7 +28,7 @@ export const editRecords = (
     change.index < 0 ||
     change.index >= count
   ) {
-    throw new Error(`There is no record ${change.index}`);
+    throw new Error(l10n.t('There is no record {0}', change.index));
   }
 
   const at = image.growArray(pointerAt, count * size, 0);
@@ -38,7 +39,7 @@ export const editRecords = (
       change.moveTo < 0 ||
       change.moveTo >= count
     ) {
-      throw new Error(`There is no record ${change.moveTo}`);
+      throw new Error(l10n.t('There is no record {0}', change.moveTo));
     }
 
     const records = Array.from({ length: count }, (_, index) =>

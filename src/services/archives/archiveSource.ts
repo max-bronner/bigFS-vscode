@@ -1,5 +1,5 @@
 import { readdir } from 'fs/promises';
-import { Uri, workspace } from 'vscode';
+import { Uri, workspace, l10n } from 'vscode';
 import {
   detectInstallKind,
   isInsideSource,
@@ -35,7 +35,7 @@ const toSuffix = (text: string): string => {
   return Math.abs(hash).toString(36).slice(0, 6);
 };
 
-const detectKind = async (folder: Uri): Promise<InstallKind> => {
+export const detectFolderKind = async (folder: Uri): Promise<InstallKind> => {
   if (folder.scheme !== 'file') {
     return 'mod';
   }
@@ -76,14 +76,14 @@ export const createSources = async (): Promise<ArchiveSource[]> => {
       id: unique(folder.name, folder.uri.fsPath),
       label: folder.name,
       baseUri: folder.uri,
-      kind: await detectKind(folder.uri),
+      kind: await detectFolderKind(folder.uri),
       base: baseFolders.some((base) => sameFolder(base, folder.uri)),
       external: false,
       game: readFolderGame(folder.uri),
     });
   }
 
-  const baseKinds = await Promise.all(baseFolders.map(detectKind));
+  const baseKinds = await Promise.all(baseFolders.map(detectFolderKind));
   const isForRotwk =
     baseKinds.includes('rotwk') ||
     sources.some((source) => source.kind === 'rotwk' || source.game === 'rotwk');
@@ -110,13 +110,13 @@ export const createSources = async (): Promise<ArchiveSource[]> => {
       continue;
     }
 
-    const name = folder.path.split('/').filter(Boolean).at(-1) ?? 'base game';
+    const name = folder.path.split('/').filter(Boolean).at(-1) ?? l10n.t('base game');
 
     sources.push({
       id: unique(`base-${name}`, folder.fsPath),
-      label: `Base game: ${name}`,
+      label: l10n.t('Base game: {0}', name),
       baseUri: folder,
-      kind: await detectKind(folder),
+      kind: await detectFolderKind(folder),
       base: true,
       external: true,
     });
@@ -129,10 +129,8 @@ export const findSourceFor = (
   sources: readonly ArchiveSource[],
   uri: Uri,
 ): ArchiveSource | undefined => {
-  const wanted = uri.fsPath.toLowerCase();
-
   return sources
-    .filter((source) => wanted.startsWith(source.baseUri.fsPath.toLowerCase()))
+    .filter((source) => isInsideSource(uri.fsPath, source.baseUri.fsPath))
     .sort((a, b) => b.baseUri.fsPath.length - a.baseUri.fsPath.length)
     .at(0);
 };
@@ -142,3 +140,6 @@ export const getPathInSource = (source: ArchiveSource, uri: Uri): string =>
     .slice(source.baseUri.fsPath.length)
     .replace(/\\/g, '/')
     .replace(/^\/+/, '');
+
+export const getInstallFolderKey = (sourceId: string, folder: string): string =>
+  `${sourceId}/${folder.toLowerCase()}`;

@@ -1,24 +1,11 @@
 import type { TreeView, Uri } from 'vscode';
-import { window } from 'vscode';
+import { window, l10n } from 'vscode';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import type { ExplorerRow } from '../../services/archives/explorerRow';
-import type {
-  GameViewModel,
-  GameViewNode,
-} from '../../services/archives/gameViewModel';
+import { findGameNode } from '../../game/install/gameView';
+import type { GameViewModel } from '../../services/archives/gameViewModel';
 import { isGameViewShown } from './treeDataProvider';
 
-const findGameNode = (
-  root: GameViewNode,
-  entryPath: string,
-): GameViewNode | undefined =>
-  entryPath
-    .toLowerCase()
-    .split('/')
-    .reduce<GameViewNode | undefined>(
-      (node, segment) => node?.children?.get(segment),
-      root,
-    );
 
 export const revealEntry = async (
   uri: Uri,
@@ -31,7 +18,7 @@ export const revealEntry = async (
 
   if (!node) {
     if (asked) {
-      void window.showWarningMessage('That entry is not in a BIG archive.');
+      void window.showWarningMessage(l10n.t('That entry is not in a BIG archive.'));
     }
     return;
   }

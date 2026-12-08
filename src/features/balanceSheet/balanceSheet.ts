@@ -22,8 +22,8 @@ import type { SageBlock, SageDocument } from '../../formats/ini/sageIniParser';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
 import {
+  createLineCache,
   createParseCache,
-  readWorkspaceText,
 } from '../../services/ini/workspaceText';
 import { registerCommand } from '../../platform/commands';
 import { describeError } from '../../core/errors';
@@ -54,7 +54,7 @@ const createBalanceSheet = (
   const scripts = vscode.Uri.joinPath(extensionUri, 'dist', 'webview');
   const panel = createSingletonPanel<FromSheetPage, ToSheetPage>({
     viewType: 'bigfs.balanceSheet',
-    title: 'Balance Sheet',
+    title: vscode.l10n.t('Balance Sheet'),
     column: vscode.ViewColumn.Active,
     options: {
       enableScripts: true,
@@ -124,10 +124,10 @@ const createBalanceSheet = (
     const cell = findRow(change.row)?.cells[change.column as StatColumn];
 
     if (!value || /\s/.test(value)) {
-      throw new Error('A value is one word or number');
+      throw new Error(vscode.l10n.t('A value is one word or number'));
     }
     if (cell?.uri === undefined || cell.line === undefined) {
-      throw new Error(`${change.row} has no ${change.column} written to edit`);
+      throw new Error(vscode.l10n.t('{0} has no {1} written to edit', change.row, change.column));
     }
 
     const uri = vscode.Uri.parse(cell.uri);
@@ -143,7 +143,7 @@ const createBalanceSheet = (
       parses.delete(uri);
       await refresh();
       throw new Error(
-        'The file changed since the table was built; it has been refreshed',
+        vscode.l10n.t('The file changed since the table was built; it has been refreshed'),
       );
     }
 
@@ -162,7 +162,7 @@ const createBalanceSheet = (
   const findBlockAt = async (
     uri: vscode.Uri,
     line: number,
-    texts: Map<string, Promise<string[]>>,
+    linesOf: (uri: vscode.Uri) => Promise<string[]>,
   ): Promise<
     { parsed: SageDocument; block: SageBlock; lines: string[] } | undefined
   > => {
@@ -182,27 +182,20 @@ const createBalanceSheet = (
       return undefined;
     }
 
-    const key = uri.toString();
-    let text = texts.get(key);
-
-    if (!text) {
-      text = readWorkspaceText(uri).then((all) => all.split(/\r?\n/));
-      texts.set(key, text);
-    }
-    return { parsed, block: found, lines: await text };
+    return { parsed, block: found, lines: await linesOf(uri) };
   };
 
   const build = async (): Promise<SheetRow[]> => {
     await index.whenReady();
 
     const objects = new Map<string, { stats: ObjectStats; uri: string }>();
-    const texts = new Map<string, Promise<string[]>>();
+    const linesOf = createLineCache();
     const lookupMacro = (name: string) => index.findMacro(name)?.value;
 
     for (const keyword of OBJECT_KEYWORDS) {
       for (const name of index.getNames(keyword)) {
         const [place] = index.findDefinitions(keyword, name);
-        const found = place && (await findBlockAt(place.uri, place.line, texts));
+        const found = place && (await findBlockAt(place.uri, place.line, linesOf));
 
         if (found && !objects.has(name.toLowerCase())) {
           objects.set(name.toLowerCase(), {
@@ -274,7 +267,7 @@ const createBalanceSheet = (
     }
     for (const [weapon, count] of users) {
       const [place] = index.findDefinitions('Weapon', weapon);
-      const found = place && (await findBlockAt(place.uri, place.line, texts));
+      const found = place && (await findBlockAt(place.uri, place.line, linesOf));
 
       if (!found) {
         continue;
@@ -302,7 +295,7 @@ const createBalanceSheet = (
         if (!stats.damage && stats.damageTotal) {
           row.cells.damage = {
             value: stats.damageTotal.value,
-            derived: `The sum of the weapon's ${stats.damageTotal.nuggets} damage nuggets; each is edited in the weapon`,
+            derived: vscode.l10n.t('The sum of the weapon\'s {0} damage nuggets; each is edited in the weapon', stats.damageTotal.nuggets),
           };
         }
       }
@@ -314,7 +307,7 @@ const createBalanceSheet = (
       if (damage > 0 && delay > 0) {
         row.cells.dps = {
           value: String(Math.round((damage * 10000) / delay) / 10),
-          derived: 'Damage × 1000 / Delay: one shot every Delay milliseconds',
+          derived: vscode.l10n.t('Damage × 1000 / Delay: one shot every Delay milliseconds'),
         };
       }
     }
@@ -368,11 +361,11 @@ const renderHtml = (webview: vscode.Webview, scripts: vscode.Uri): string => {
   .muted { opacity: 0.7; }
 `,
     body: `<div id="bar">
-  <input id="filter" placeholder="Filter by name, weapon or armor" size="30">
-  <select id="side"><option value="">All sides</option></select>
-  <label><input type="checkbox" id="selectable" checked> Units and buildings only</label>
-  <label><input type="checkbox" id="buildable"> With a cost only</label>
-  <button id="refresh">Refresh</button>
+  <input id="filter" placeholder="${vscode.l10n.t('Filter by name, weapon or armor')}" size="30">
+  <select id="side"><option value="">${vscode.l10n.t('All sides')}</option></select>
+  <label><input type="checkbox" id="selectable" checked> ${vscode.l10n.t('Units and buildings only')}</label>
+  <label><input type="checkbox" id="buildable"> ${vscode.l10n.t('With a cost only')}</label>
+  <button id="refresh">${vscode.l10n.t('Refresh')}</button>
   <span id="count" class="muted"></span>
   <span id="notice"></span>
 </div>

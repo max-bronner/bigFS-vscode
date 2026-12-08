@@ -12,6 +12,7 @@ import { ScriptError, parseScript } from './aptScriptParser';
 import { printStatements } from './aptScriptSyntax';
 import { AptImage } from './writer/aptImage';
 import { describeError } from '../../core/errors';
+import { l10n } from '../../core/l10n';
 
 export interface BlockScript {
   text: string;
@@ -48,9 +49,9 @@ export const decompileBlock = (
         return { text, mode, note };
       }
 
-      note = `The ${mode} form did not compile back to the same code`;
+      note = l10n.t('The {0} form did not compile back to the same code', mode);
     } catch (error) {
-      note = `The ${mode} form failed: ${describeError(error)}`;
+      note = l10n.t('The {0} form failed: {1}', mode, describeError(error));
     }
   }
 
@@ -118,7 +119,7 @@ export const replaceBlock = (
 
   if (!sites.length) {
     throw new Error(
-      `Nothing in the movie runs the block at 0x${block.toString(16)}`,
+      l10n.t('Nothing in the movie runs the block at 0x{0}', block.toString(16)),
     );
   }
 

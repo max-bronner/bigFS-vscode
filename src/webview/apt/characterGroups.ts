@@ -1,5 +1,7 @@
 import type { AptMovie, Character } from '../../formats/apt/aptMovie';
 import { TYPE_NAMES } from './describeCharacter';
+import { formatCount } from '../../core/messages';
+import { l10n } from '../../core/l10n';
 
 export const CHARACTER_KINDS = [
   'exports',
@@ -15,14 +17,14 @@ export const CHARACTER_KINDS = [
 export type CharacterKind = (typeof CHARACTER_KINDS)[number];
 
 export const KIND_TITLES: Record<CharacterKind, string> = {
-  exports: 'Exports',
-  imports: 'Imports',
-  sprites: 'Sprites',
-  buttons: 'Buttons',
-  shapes: 'Shapes',
-  text: 'Text',
-  images: 'Images',
-  other: 'Other',
+  exports: l10n.t('Exports'),
+  imports: l10n.t('Imports'),
+  sprites: l10n.t('Sprites'),
+  buttons: l10n.t('Buttons'),
+  shapes: l10n.t('Shapes'),
+  text: l10n.t('Text'),
+  images: l10n.t('Images'),
+  other: l10n.t('Other'),
 };
 
 export interface CharacterRow {
@@ -58,7 +60,7 @@ export const listCharacterRows = (
       .map((each) => each.name);
 
     if (character.type === 'movie') {
-      return { id, kind: 'exports', name: source.name ?? 'Movie', detail: 'movie' };
+      return { id, kind: 'exports', name: source.name ?? l10n.t('Movie'), detail: 'movie' };
     }
     if (exported.length) {
       return { id, kind: 'exports', name: exported.join(', '), detail: type };
@@ -69,9 +71,9 @@ export const listCharacterRows = (
       return {
         id,
         kind: 'imports',
-        name: imported?.name ?? 'Import',
+        name: imported?.name ?? l10n.t({ message: 'Import', comment: 'an APT import' }),
         detail: !isResolved(id)
-          ? `${imported?.movie ?? ''} (unresolved)`.trimStart()
+          ? l10n.t('{0} (unresolved)', imported?.movie ?? '').trimStart()
           : (imported?.movie ?? ''),
       };
     }
@@ -80,7 +82,7 @@ export const listCharacterRows = (
         id,
         kind: 'text',
         name: character.variable || character.text || 'EditText',
-        detail: 'edit text',
+        detail: l10n.t('edit text'),
       };
     }
     if (character.type === 'font') {
@@ -92,7 +94,7 @@ export const listCharacterRows = (
       name: TYPE_NAMES[character.type],
       detail:
         character.type === 'sprite'
-          ? `${character.frameCount} frame${character.frameCount === 1 ? '' : 's'}`
+          ? `${formatCount(character.frameCount, l10n.t('frame'), l10n.t('frames'))}`
           : '',
     };
   });

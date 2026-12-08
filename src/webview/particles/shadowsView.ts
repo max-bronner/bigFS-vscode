@@ -13,6 +13,7 @@ import type { ViewerCamera } from '../shared/viewer/createViewer';
 import { getPlacedParts } from './composedParts';
 import { getModelOrigin } from './emitterOrigin';
 import { pageSettings, post, viewer } from './page';
+import { l10n } from '../../core/l10n';
 
 const shadows = {
   isOn: pageSettings.values.shadows,
@@ -47,30 +48,30 @@ interface Caster {
   drawCast(matrix: Matrix4): void;
 }
 
-const button = element('button', 'Shadows');
+const button = element('button', l10n.t('Shadows'));
 const colour = element('input');
 
 colour.type = 'color';
 colour.id = 'groundColour';
 colour.hidden = true;
 colour.value = shadows.groundColour;
-colour.title = 'Ground colour under the shadows';
+colour.title = l10n.t('Ground colour under the shadows');
 colour.oninput = () => {
   shadows.groundColour = colour.value;
-  viewer.showStatus('ground colour');
+  viewer.showStatus(l10n.t('ground colour'));
 };
 colour.onchange = () => pageSettings.set('groundColour', colour.value);
 
 button.hidden = true;
 button.title =
-  "Draw a ground, the shadows cast on it and the stock blobs; an object's own shadow textures always show";
+  l10n.t('Draw a ground, the shadows cast on it and the stock blobs; an object\'s own shadow textures always show');
 button.setAttribute('aria-pressed', String(shadows.isOn));
 button.onclick = () => {
   shadows.isOn = !shadows.isOn;
   colour.hidden = !shadows.isOn;
   button.setAttribute('aria-pressed', String(shadows.isOn));
   pageSettings.set('shadows', shadows.isOn);
-  viewer.showStatus(`shadows ${shadows.isOn ? 'shown' : 'off'}`);
+  viewer.showStatus(l10n.t('shadows {0}', shadows.isOn ? 'shown' : 'off'));
 };
 viewer.toggles.append(button);
 viewer.viewBar.append(colour);

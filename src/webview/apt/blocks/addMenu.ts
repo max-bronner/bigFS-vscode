@@ -1,4 +1,5 @@
 import type { AddChoice } from './blockModel';
+import { l10n } from '../../../core/l10n';
 
 export const addMenu = (
   label: string,
@@ -13,7 +14,7 @@ export const addMenu = (
   trigger.className = 'bk-add-button';
   trigger.textContent = `＋ ${label}`;
   trigger.setAttribute('aria-haspopup', 'menu');
-  trigger.title = 'Add a block here';
+  trigger.title = l10n.t('Add a block here');
 
   const close = () => {
     menu?.remove();

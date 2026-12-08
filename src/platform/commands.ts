@@ -1,6 +1,7 @@
-import { commands, window } from 'vscode';
+import { commands } from 'vscode';
 import type { Disposable, LogOutputChannel } from 'vscode';
 import { describeError } from '../core/errors';
+import { showErrorWithActions } from './errorActions';
 import { guardCommand } from './guardCommand';
 
 let log: LogOutputChannel | undefined;
@@ -20,7 +21,7 @@ export const registerCommand = (
       id,
       handler,
       () => ({
-        showError: (message) => void window.showErrorMessage(message),
+        showError: (message, error) => void showErrorWithActions(message, error),
         logError: log && ((name, error) => log?.error(name, error)),
       }),
       describeError,

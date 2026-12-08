@@ -5,6 +5,7 @@ import { getEffectLength } from '../../formats/particles/fxEffects';
 import { STEP_HZ } from '../../formats/particles/particleSimulation';
 import { pageSoundPlayer } from '../shared/pageSoundPlayer';
 import { $, library, post, state, world } from './page';
+import { l10n } from '../../core/l10n';
 
 const container = $('timeline');
 const ROW = 20;
@@ -125,7 +126,7 @@ export const drawTimeline = (): void => {
     const at = x(second * STEP_HZ);
 
     ctx.fillRect(at, PAD, 1, rows * ROW);
-    ctx.fillText(`${second}s`, at + 2, height - 8);
+    ctx.fillText(l10n.t('{0}s', second), at + 2, height - 8);
   }
 
   const alive = new Map<string, number>();
@@ -153,7 +154,7 @@ export const drawTimeline = (): void => {
     );
     if (length === undefined) {
       ctx.fillStyle = '#f66';
-      ctx.fillText('not found', x(start) + 2, top + ROW / 2);
+      ctx.fillText(l10n.t('not found'), x(start) + 2, top + ROW / 2);
       return;
     }
     ctx.fillStyle = off
@@ -195,7 +196,7 @@ export const drawTimeline = (): void => {
 
     ctx.fillStyle = approximated ? '#ddd' : 'rgba(255,255,255,0.35)';
     ctx.fillText(
-      approximated ? effect.slot : `${effect.slot} (not previewed)`,
+      approximated ? effect.slot : l10n.t('{0} (not previewed)', effect.slot),
       4,
       top + ROW / 2,
       LABEL - 8,
@@ -294,10 +295,10 @@ export const renderTimeline = (restart: () => void): void => {
   view.className = 'curve';
   view.style.width = '100%';
   view.title =
-    'Click a name to mute it, click ▶ on a sound row to hear it, shift-click to play it alone; drag a bar to move its InitialDelay';
+    l10n.t('Click a name to mute it, click ▶ on a sound row to hear it, shift-click to play it alone; drag a bar to move its InitialDelay');
   heading.className = 'curve-heading';
-  heading.textContent = 'Timeline ';
-  clear.textContent = 'Play all';
+  heading.textContent = l10n.t('Timeline ');
+  clear.textContent = l10n.t('Play all');
   clear.onclick = () => {
     muted.clear();
     solo = undefined;
@@ -316,8 +317,8 @@ export const renderTimeline = (restart: () => void): void => {
     }
   };
   soundsLabel.title =
-    'Play each Sound nugget at its delay while the effect runs; off by default';
-  soundsLabel.append(sounds, ' Play sounds');
+    l10n.t('Play each Sound nugget at its delay while the effect runs; off by default');
+  soundsLabel.append(sounds, l10n.t(' Play sounds'));
   soundsBox = sounds;
   heading.append(' ', soundsLabel);
 

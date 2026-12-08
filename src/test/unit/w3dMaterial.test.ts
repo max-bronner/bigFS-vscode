@@ -309,6 +309,36 @@ suite('W3D materials', () => {
     assert.deepStrictEqual([lit.replacesLighting, lit.diffuse, lit.scale], [false, true, [1, 1, 1]]);
   });
 
+  test('a shader-material draw is effect lit, and a fixed-function gradient-one stage doubles only with the overbright', () => {
+    const converted = parseMesh(
+      vertexMaterials(0, [255, 255, 255], [255, 255, 255], [0, 0, 0], 1, 1),
+      buildChunk(0x029, shaderBytes({ primaryGradient: 1 })),
+      textureTable('A.tga'),
+      pass([0], [0]),
+    );
+    const fixed = parseMesh(
+      vertexMaterials(0, [255, 255, 255], [255, 255, 255], [0, 0, 0], 1, 2),
+      buildChunk(0x029, shaderBytes({ primaryGradient: 1 })),
+      textureTable('A.tga'),
+      pass([0], [0]),
+    );
+    const untextured = parseMesh(
+      vertexMaterials(0, [255, 255, 255], [255, 255, 255], [0, 0, 0], 1, 2),
+      buildChunk(0x029, shaderBytes({ primaryGradient: 1 })),
+      pass([], [0]),
+    );
+    const effect = parseMesh(
+      buildChunk(0x050, fxMaterial('NormalMapped.fx', [1, 'DiffuseTexture', fxText('A.tga')]), true),
+      buildChunk(0x038, buildChunk(0x03f, encodeUints(0)), true),
+    );
+    const flags = (mesh: typeof fixed) => [mesh.draws[0].surface.effectLit, mesh.draws[0].surface.modulate2xWithOverbright];
+
+    assert.deepStrictEqual(flags(converted), [true, false]);
+    assert.deepStrictEqual(flags(fixed), [false, true]);
+    assert.deepStrictEqual(flags(untextured), [false, false]);
+    assert.deepStrictEqual(flags(effect), [true, false]);
+  });
+
   test('on the effect path vertex colours multiply the result and stand for no colour', () => {
     const mesh = parseMesh(
       vertexMaterials(0, [255, 255, 255], [255, 255, 255], [0, 0, 0], 1, 1),

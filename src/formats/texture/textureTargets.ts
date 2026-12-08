@@ -1,6 +1,7 @@
 import { encodeDds, encodeTga } from './textureEncode';
 import type { DdsFormat } from './textureEncode';
 import type { RgbaImage } from './textureTools';
+import { l10n } from '../../core/l10n';
 
 export type TextureTarget = 'tga32' | 'tga24' | Extract<DdsFormat, 'DXT1' | 'DXT5'>;
 
@@ -9,10 +10,10 @@ export const TEXTURE_TARGETS: readonly {
   label: string;
   description: string;
 }[] = [
-  { target: 'tga32', label: 'TGA 32-bit', description: 'with alpha' },
-  { target: 'tga24', label: 'TGA 24-bit', description: 'no alpha' },
-  { target: 'DXT1', label: 'DDS DXT1', description: 'no or 1-bit alpha' },
-  { target: 'DXT5', label: 'DDS DXT5', description: 'smooth alpha' },
+  { target: 'tga32', label: l10n.t('TGA 32-bit'), description: l10n.t('with alpha') },
+  { target: 'tga24', label: l10n.t('TGA 24-bit'), description: l10n.t('no alpha') },
+  { target: 'DXT1', label: 'DDS DXT1', description: l10n.t('no or 1-bit alpha') },
+  { target: 'DXT5', label: 'DDS DXT5', description: l10n.t('smooth alpha') },
 ];
 
 export const isDdsTarget = (target: TextureTarget): target is Extract<TextureTarget, DdsFormat> =>

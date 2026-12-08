@@ -5,9 +5,15 @@ import {
   isDiskPathBelow,
   isPathBelow,
   movePath,
+  resolveRelativePath,
 } from '../../core/paths';
 
 suite('Path helpers', () => {
+  test('a relative path resolves against the folder of the file it is written in', () => {
+    assert.strictEqual(resolveRelativePath('data/ini/object/a.ini', '..\\Includes\\B.inc'), 'data/ini/Includes/B.inc');
+    assert.strictEqual(resolveRelativePath('/root/x.big/a.ini', '.\\b.inc'), 'root/x.big/b.inc');
+  });
+
   test('isPathBelow matches the path itself and its descendants only', () => {
     assert.ok(isPathBelow('data/a.ini', 'data/a.ini'));
     assert.ok(isPathBelow('data/sub/a.ini', 'data'));

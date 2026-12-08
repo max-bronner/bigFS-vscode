@@ -6,6 +6,8 @@ export interface SentTexture {
   image?: SceneTexture;
 }
 
+export type SentTextures<T extends Pick<ModelScene, "textures">> = Omit<T, "textures"> & { textures: SentTexture[] };
+
 export interface SentScene extends Omit<ModelScene, "textures"> {
   textures: SentTexture[];
 }
@@ -14,6 +16,7 @@ export const MAX_SENT_BYTES = 768 * 1024 * 1024;
 
 export interface SceneSender {
   send(scene: ModelScene): { scene: SentScene; startsOver: boolean };
+  send<T extends Pick<ModelScene, "textures">>(scene: T): { scene: SentTextures<T>; startsOver: boolean };
   reset(): void;
 }
 
@@ -32,7 +35,7 @@ export const createSceneSender = (
 
   return {
     reset,
-    send: (scene) => {
+    send: <T extends Pick<ModelScene, "textures">>(scene: T) => {
       const startsOver = sentBytes >= maxBytes;
 
       if (startsOver) {
@@ -54,13 +57,14 @@ export const createSceneSender = (
         return { id, image };
       });
 
-      return { scene: { ...scene, textures }, startsOver };
+      return { scene: { ...scene, textures } as unknown as SentTextures<T> & SentScene, startsOver };
     },
   };
 };
 
 export interface SceneReceiver {
   receive(scene: SentScene): ModelScene;
+  receive<T extends Pick<ModelScene, "textures">>(scene: SentTextures<T>): T;
   reset(): void;
 }
 
@@ -73,7 +77,7 @@ export const createSceneReceiver = (): SceneReceiver => {
     reset: () => {
       images = new Map();
     },
-    receive: (scene) => ({
+    receive: <T extends Pick<ModelScene, "textures">>(scene: SentTextures<T>) => ({
       ...scene,
       textures: scene.textures.map(({ id, image }) => {
         if (image && !images.has(id)) {
@@ -81,7 +85,7 @@ export const createSceneReceiver = (): SceneReceiver => {
         }
         return images.get(id) ?? BLANK;
       }),
-    }),
+    }) as unknown as T & ModelScene,
   };
 };
 

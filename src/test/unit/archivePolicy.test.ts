@@ -52,16 +52,16 @@ const log = {
 const uriOf = (path: string) => ({ path }) as unknown as Uri;
 
 const sourceOf = (id: string, external: boolean, kind = 'mod'): ArchiveSource =>
-  ({ id, label: id, external, base: external, kind }) as unknown as ArchiveSource;
+  ({ id, label: id, external, base: external, kind, baseUri: { scheme: 'file', fsPath: `/disk/${id}` } }) as unknown as ArchiveSource;
 
-const fakeArchive = (sourceId: string, entryPaths: string[]) => {
+const fakeArchive = (sourceId: string, entryPaths: string[], name = 'data.big') => {
   const applied: (readonly EntryChange[])[] = [];
-  const rootPath = `/${sourceId}/data.big`;
+  const rootPath = `/${sourceId}/${name}`;
   const archive = {
-    name: 'data.big',
+    name,
     sourceId,
-    pathInSource: 'data.big',
-    archivePath: `${sourceId}/data.big`,
+    pathInSource: name,
+    archivePath: `${sourceId}/${name}`,
     rootPath,
     rootKey: rootPath.toLowerCase(),
     isLoaded: true,
@@ -94,14 +94,8 @@ const childOf = (archive: Archive, entryPath: string): VirtualNode => {
 const recordPolicy = (inner: ArchivePolicy) => {
   const asked: string[] = [];
   const policy: ArchivePolicy = {
-    isReadOnly: (sourceId) => {
-      asked.push(sourceId);
-      return inner.isReadOnly(sourceId);
-    },
-    ensureWritable: (sourceId) => {
-      asked.push(sourceId);
-      inner.ensureWritable(sourceId);
-    },
+    isProtectedPath: (archivePath) => inner.isProtectedPath(archivePath),
+    isFileReadOnly: (uri, sources) => inner.isFileReadOnly(uri, sources),
     isArchiveReadOnly: (archive) => {
       asked.push(archive.sourceId);
       return inner.isArchiveReadOnly(archive);
@@ -121,12 +115,14 @@ const setUp = () => {
     discover: async () => undefined,
     retryLater: () => undefined,
   });
-  const base = fakeArchive('base', ['data/ini/a.ini', 'data/ini/b.ini']);
+  const base = fakeArchive('base', ['data/ini/a.ini', 'data/ini/b.ini'], 'INI.big');
+  const own = fakeArchive('base', ['data/ini/d.ini'], 'MyMod.big');
   const mod = fakeArchive('mod', ['data/ini/c.ini']);
 
-  registry.sources = [sourceOf('mod', false), sourceOf('base', true)];
+  registry.sources = [sourceOf('mod', false), sourceOf('base', true, 'bfme2')];
   registry.archives = new Map([
     [base.archive.rootKey, base.archive],
+    [own.archive.rootKey, own.archive],
     [mod.archive.rootKey, mod.archive],
   ]);
 
@@ -139,7 +135,7 @@ const setUp = () => {
     log,
   );
 
-  return { base, mod, operations, asked };
+  return { base, own, mod, operations, asked };
 };
 
 type Setup = ReturnType<typeof setUp>;
@@ -149,21 +145,21 @@ const WRITES_INTO_BASE: Record<
   (setup: Setup) => Promise<unknown>
 > = {
   writeFile: ({ operations }) =>
-    operations.writeFile(uriOf('/base/data.big/data/new.ini'), new Uint8Array()),
+    operations.writeFile(uriOf('/base/INI.big/data/new.ini'), new Uint8Array()),
   writeFiles: ({ operations }) =>
     operations.writeFiles([
-      { uri: uriOf('/base/data.big/data/new.ini'), content: new Uint8Array() },
+      { uri: uriOf('/base/INI.big/data/new.ini'), content: new Uint8Array() },
     ]),
   createDirectory: ({ operations }) =>
-    operations.createDirectory(uriOf('/base/data.big/data/new')),
+    operations.createDirectory(uriOf('/base/INI.big/data/new')),
   delete: ({ operations }) =>
-    operations.delete(uriOf('/base/data.big/data/ini/a.ini')),
+    operations.delete(uriOf('/base/INI.big/data/ini/a.ini')),
   deleteNodes: ({ operations, base }) =>
     operations.deleteNodes([childOf(base.archive, 'data/ini/a.ini')]),
   rename: ({ operations }) =>
     operations.rename(
-      uriOf('/base/data.big/data/ini/a.ini'),
-      uriOf('/base/data.big/data/ini/z.ini'),
+      uriOf('/base/INI.big/data/ini/a.ini'),
+      uriOf('/base/INI.big/data/ini/z.ini'),
     ),
   moveNodes: ({ operations, base }) =>
     operations.moveNodes(
@@ -189,26 +185,6 @@ const WRITES_INTO_BASE: Record<
 };
 
 suite('archive policy', () => {
-  test('a base game source is read-only and a workspace source is not', () => {
-    const policy = policies.createArchivePolicy(() => [
-      sourceOf('mod', false),
-      sourceOf('base', true),
-    ]);
-
-    assert.strictEqual(policy.isReadOnly('base'), true);
-    assert.strictEqual(policy.isReadOnly('mod'), false);
-    assert.strictEqual(policy.isReadOnly('unknown'), false);
-    assert.throws(
-      () => policy.ensureWritable('base'),
-      (error: unknown) =>
-        error instanceof FakeFileSystemError &&
-        error.code === 'NoPermissions' &&
-        error.message.includes('base is read-only'),
-    );
-    assert.doesNotThrow(() => policy.ensureWritable('mod'));
-    assert.doesNotThrow(() => policy.ensureWritable('unknown'));
-  });
-
   test("the game's own archives in an install of the workspace are read-only while protected", () => {
     let isProtecting = true;
     const policy = policies.createArchivePolicy(
@@ -219,8 +195,8 @@ suite('archive policy', () => {
     const mod = { sourceId: 'install', pathInSource: '___mymod.big', name: '___mymod.big' };
 
     assert.deepStrictEqual(
-      [policy.isArchiveReadOnly(game), policy.isArchiveReadOnly(mod), policy.isReadOnly('install')],
-      [true, false, false],
+      [policy.isArchiveReadOnly(game), policy.isArchiveReadOnly(mod)],
+      [true, false],
     );
     assert.throws(
       () => policy.ensureArchiveWritable(game),
@@ -236,8 +212,20 @@ suite('archive policy', () => {
     assert.doesNotThrow(() => policy.ensureArchiveWritable(game));
   });
 
+  test('an archive whose source a scan dropped is read-only', () => {
+    const policy = policies.createArchivePolicy(() => [sourceOf('mod', false)]);
+    const dropped = { sourceId: 'base', pathInSource: 'data.big', name: 'data.big' };
+
+    assert.strictEqual(policy.isArchiveReadOnly(dropped), true);
+    assert.throws(
+      () => policy.ensureArchiveWritable(dropped),
+      (error: unknown) =>
+        error instanceof FakeFileSystemError && error.code === 'NoPermissions',
+    );
+  });
+
   for (const [name, write] of Object.entries(WRITES_INTO_BASE)) {
-    test(`${name} asks the policy and leaves a base game archive untouched`, async () => {
+    test(`${name} asks the policy and leaves the game's own archive in a base game folder untouched`, async () => {
       const setup = setUp();
 
       await assert.rejects(
@@ -260,7 +248,7 @@ suite('archive policy', () => {
     );
   });
 
-  test('a move out of a base game archive copies and leaves the source in place', async () => {
+  test("a move out of the game's own archive copies and leaves the source in place", async () => {
     const { operations, base, mod, asked } = setUp();
 
     const result = await operations.transferNodes(
@@ -274,6 +262,19 @@ suite('archive policy', () => {
     assert.ok(asked.includes('base'));
     assert.deepStrictEqual(base.applied, []);
     assert.strictEqual(mod.applied.length, 1);
+  });
+
+  test('the same writes reach an archive of your own in a base game folder', async () => {
+    const { operations, own, asked } = setUp();
+
+    await operations.writeFile(uriOf('/base/MyMod.big/data/new.ini'), new Uint8Array());
+    await operations.addFiles(childOf(own.archive, 'data'), [
+      { name: 'more.ini', size: 0, content: new Uint8Array() },
+    ]);
+    await operations.deleteNodes([childOf(own.archive, 'data/ini/d.ini')]);
+
+    assert.deepStrictEqual(asked, ['base', 'base', 'base']);
+    assert.strictEqual(own.applied.length, 3);
   });
 
   test('the same writes reach an archive of the workspace', async () => {

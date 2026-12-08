@@ -179,6 +179,58 @@ suite('SAGE INI index tables', () => {
     assert.strictEqual(tables.strings.get('object:sword')?.[0].language, 'English');
   });
 
+  test('purging an archive of thousands of files reads each file path once and keeps the rest', () => {
+    const tables = createSageIniTables();
+    let pathReads = 0;
+    const countedUri = (path: string): Uri =>
+      ({
+        get path() {
+          pathReads += 1;
+          return path;
+        },
+      }) as unknown as Uri;
+    const fileCount = 3000;
+    const shared = entries({
+      definitions: [definition('Sword')],
+      references: [reference('Bow')],
+      constantUses: [{ key: 'speed', line: 0, start: 0, end: 5, field: 'Speed' }],
+      bodyTokens: [{ macro: 'speed', text: 'fast', line: 0, start: 0, end: 4 }],
+    });
+    const records = new Map([['object:sword', { label: 'OBJECT:Sword', text: 'Sword', line: 0 }]]);
+
+    for (let file = 0; file < fileCount; file++) {
+      tables.replaceFile(countedUri(`/rotwk/ini.big/data/ini/${file}.ini`), shared);
+      tables.replaceFile(countedUri(`/rotwk/patch.big/data/ini/${file}.ini`), shared);
+    }
+    tables.replaceStrings(countedUri('/rotwk/ini.big/data/lotr.str'), records);
+    tables.replaceStrings(countedUri('/rotwk/patch.big/data/lotr.str'), records);
+    pathReads = 0;
+    tables.purge('/rotwk/ini.big');
+
+    assert.ok(pathReads <= 2 * (fileCount + 1), `${pathReads} path reads`);
+    assert.strictEqual(tables.definitions.get('weapon')?.get('sword')?.length, fileCount);
+    assert.strictEqual(tables.references.get('weapon')?.get('bow')?.length, fileCount);
+    assert.strictEqual(tables.constantUses.get('speed')?.length, fileCount);
+    assert.strictEqual(tables.bodyTokens.get('fast')?.length, fileCount);
+    assert.deepStrictEqual(pathsOf(tables.strings.get('object:sword')), ['/rotwk/patch.big/data/lotr.str']);
+    assert.ok(
+      pathsOf(tables.definitions.get('weapon')?.get('sword')).every((path) => path.startsWith('/rotwk/patch.big/')),
+    );
+  });
+
+  test('reading a file again replaces only that file, not one whose path starts with its own', () => {
+    const tables = createSageIniTables();
+
+    tables.replaceFile(uriOf('/m/a.ini'), entries({ definitions: [definition('Sword')] }));
+    tables.replaceFile(uriOf('/m/a.ini.bak/b.ini'), entries({ definitions: [definition('Sword')] }));
+    tables.replaceFile(uriOf('/m/a.ini'), entries({ definitions: [definition('Sword')] }));
+
+    assert.deepStrictEqual(pathsOf(tables.definitions.get('weapon')?.get('sword')), [
+      '/m/a.ini.bak/b.ini',
+      '/m/a.ini',
+    ]);
+  });
+
   test('clear empties every table', () => {
     const tables = createSageIniTables();
 

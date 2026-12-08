@@ -1,6 +1,7 @@
 import type { AptMovie } from '../aptMovie';
 import type { AptEdit, EditResult } from './aptEdit';
 import { AptImage } from './aptImage';
+import { l10n } from '../../../core/l10n';
 
 export type ImportExportEdit = Extract<
   AptEdit,
@@ -27,7 +28,7 @@ export const applyImportExportEdit = (
       const at = record.exportsOffset + edit.index * 8;
 
       if (edit.index < 0 || edit.index >= record.exportCount) {
-        throw new Error(`No export ${edit.index}`);
+        throw new Error(l10n.t('No export {0}', edit.index));
       }
 
       if (edit.name !== undefined) {
@@ -51,7 +52,7 @@ export const applyImportExportEdit = (
     }
     case 'removeExport': {
       if (edit.index < 0 || edit.index >= record.exportCount) {
-        throw new Error(`No export ${edit.index}`);
+        throw new Error(l10n.t('No export {0}', edit.index));
       }
 
       for (let index = edit.index; index < record.exportCount - 1; index++) {
@@ -68,7 +69,7 @@ export const applyImportExportEdit = (
       const at = record.importsOffset + edit.index * 16;
 
       if (edit.index < 0 || edit.index >= record.importCount) {
-        throw new Error(`No import ${edit.index}`);
+        throw new Error(l10n.t('No import {0}', edit.index));
       }
 
       if (edit.movie !== undefined) {
@@ -102,7 +103,7 @@ export const applyImportExportEdit = (
     }
     case 'removeImport': {
       if (edit.index < 0 || edit.index >= record.importCount) {
-        throw new Error(`No import ${edit.index}`);
+        throw new Error(l10n.t('No import {0}', edit.index));
       }
 
       for (let index = edit.index; index < record.importCount - 1; index++) {

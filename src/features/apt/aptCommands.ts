@@ -23,7 +23,7 @@ const resolveTargetFolder = async (target: Target): Promise<vscode.Uri | undefin
     const picked = await vscode.window.showOpenDialog({
       canSelectFolders: true,
       canSelectFiles: false,
-      openLabel: 'Create Movie Here',
+      openLabel: vscode.l10n.t('Create Movie Here'),
     });
 
     return picked?.[0];
@@ -53,12 +53,12 @@ const NAME_PATTERN = /^[A-Za-z0-9_]+$/;
 
 const askOptions = async (): Promise<NewMovieOptions | undefined> => {
   const name = await vscode.window.showInputBox({
-    prompt: 'Movie name; root movies import its exports by this name',
-    placeHolder: 'MyExports',
+    prompt: vscode.l10n.t('Movie name; root movies import its exports by this name'),
+    placeHolder: vscode.l10n.t('MyExports'),
     validateInput: (value) =>
       NAME_PATTERN.test(value)
         ? undefined
-        : 'Letters, digits and underscores only',
+        : vscode.l10n.t('Letters, digits and underscores only'),
   });
 
   if (!name) {
@@ -66,10 +66,10 @@ const askOptions = async (): Promise<NewMovieOptions | undefined> => {
   }
 
   const size = await vscode.window.showInputBox({
-    prompt: 'Screen size',
+    prompt: vscode.l10n.t('Screen size'),
     value: '1024x768',
     validateInput: (value) =>
-      /^\d+x\d+$/.test(value) ? undefined : 'Width x height, e.g. 1024x768',
+      /^\d+x\d+$/.test(value) ? undefined : vscode.l10n.t('Width x height, e.g. 1024x768'),
   });
 
   if (!size) {
@@ -78,8 +78,8 @@ const askOptions = async (): Promise<NewMovieOptions | undefined> => {
 
   const exportList = await vscode.window.showInputBox({
     prompt:
-      'Exports to create, comma separated; each starts as an empty sprite',
-    placeHolder: 'MyButton, MyPanel',
+      vscode.l10n.t('Exports to create, comma separated; each starts as an empty sprite'),
+    placeHolder: vscode.l10n.t('MyButton, MyPanel'),
     value: '',
   });
 
@@ -116,7 +116,7 @@ const createMovie = async (
     return undefined;
   }
   if (!NAME_PATTERN.test(options.name)) {
-    throw new Error(`"${options.name}" is not a usable movie name`);
+    throw new Error(vscode.l10n.t('"{0}" is not a usable movie name', options.name));
   }
 
   const files = createAptMovie({
@@ -127,7 +127,7 @@ const createMovie = async (
   const aptUri = vscode.Uri.joinPath(folder, `${options.name}.apt`);
 
   if (await exists(aptUri)) {
-    throw new Error(`${options.name}.apt already exists there`);
+    throw new Error(vscode.l10n.t('{0}.apt already exists there', options.name));
   }
 
   await vscode.workspace.fs.writeFile(aptUri, files.apt);
@@ -154,7 +154,7 @@ const getOpenDocument = (
   const document = editor.findDocument(uri.toString());
 
   if (!document) {
-    throw new Error(`${uri.toString()} is not open in the APT editor`);
+    throw new Error(vscode.l10n.t('{0} is not open in the APT editor', uri.toString()));
   }
   return document;
 };
@@ -225,12 +225,12 @@ export const registerAptCommands = (
     ),
     registerCommand(
       'bigfs.aptOpenScript',
-      async (uri: vscode.Uri, block: number, label = `block ${block}`) =>
+      async (uri: vscode.Uri, block: number, label = vscode.l10n.t('block {0}', block)) =>
         editor.openScript(getOpenDocument(editor, uri), block, label),
     ),
     registerCommand(
       'bigfs.aptAddScript',
-      async (uri: vscode.Uri, site: ScriptSite, label = 'new script') => {
+      async (uri: vscode.Uri, site: ScriptSite, label = vscode.l10n.t('new script')) => {
         const document = getOpenDocument(editor, uri);
 
         return editor.openScript(

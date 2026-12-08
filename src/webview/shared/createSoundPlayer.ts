@@ -1,4 +1,5 @@
 import type { PlaySoundRequest, SoundReply } from '../../core/soundClip';
+import { l10n } from '../../core/l10n';
 
 export interface SoundState {
   phase: 'idle' | 'loading' | 'playing' | 'blocked';
@@ -108,7 +109,7 @@ export const createSoundPlayer = (backend: SoundBackend): SoundPlayer => {
         setState({
           phase: 'idle',
           name: reply.name,
-          error: reply.error ?? `${reply.name} names no sound`,
+          error: reply.error ?? l10n.t('{0} names no sound', reply.name),
         });
         return;
       }

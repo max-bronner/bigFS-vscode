@@ -19,7 +19,7 @@ import { readMovieTextures } from '../../services/apt/readMovieTextures';
 import type { EntryLocator } from '../../services/entryLocator';
 import { FILE_USES } from '../../formats/ini/sageIniEntries';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
-import { readWorkspaceText } from '../../services/ini/workspaceText';
+import { createLineCache } from '../../services/ini/workspaceText';
 import { getMappedImageRegionId } from './mappedImageRegionId';
 import { getRuRegionId } from './ruRegionId';
 
@@ -53,7 +53,7 @@ export const createRegionDiscovery = (
         getTextureCandidates(fileNameOf(texture))[0],
       )
       .filter((use) => use.field === 'texture');
-    const texts = new Map<string, Promise<string[]>>();
+    const linesOf = createLineCache({ isForgiving: true });
     const seen = new Set<string>();
     let batch: string[] = [];
 
@@ -62,19 +62,7 @@ export const createRegionDiscovery = (
         break;
       }
 
-      const key = use.uri.toString();
-
-      if (!texts.has(key)) {
-        texts.set(
-          key,
-          readWorkspaceText(use.uri).then(
-            (text) => text.split(/\r?\n/),
-            () => [],
-          ),
-        );
-      }
-
-      const lines = await texts.get(key)!;
+      const lines = await linesOf(use.uri);
       const header = findMappedImageHeader(lines, use.line);
       const name =
         header === undefined

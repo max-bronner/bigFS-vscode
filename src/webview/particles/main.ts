@@ -47,6 +47,7 @@ import type { ModelScene } from '../../formats/w3d/w3dScene';
 import type { ViewerCamera } from '../shared/viewer/createViewer';
 import type { ToPage } from './protocol';
 import { pushRing, estimateReach, pushVolumeLines } from './volume';
+import { l10n } from '../../core/l10n';
 
 const MAX_FRAME_STEPS = 8;
 const MAX_SEEK_STEPS = 1800;
@@ -62,7 +63,7 @@ const isChecked = (id: string) => $<HTMLInputElement>(id).checked;
 
 if (!hasGraphics) {
   hud.textContent =
-    'WebGL is not available here, so nothing is drawn; the simulation still runs.';
+    l10n.t('WebGL is not available here, so nothing is drawn; the simulation still runs.');
 }
 
 let attached: (Pick<Effect, 'bone' | 'part' | 'offset'> & { id: number })[] = [];
@@ -332,10 +333,10 @@ const onFrame = (now: number) => {
   drawTimeline();
   showStats(now);
   const status = [
-    ...(hasGraphics ? [] : ['WebGL is not available; nothing is drawn.']),
-    `${world.systems.length} systems · ${world.liveParticles} particles` +
-      (world.dropped ? ` · dropped ${world.dropped}` : ''),
-    ...(state.scene?.comparing ? ['showing the block as written (C)'] : []),
+    ...(hasGraphics ? [] : [l10n.t('WebGL is not available; nothing is drawn.')]),
+    l10n.t('{0} systems · {1} particles', world.systems.length, world.liveParticles) +
+      (world.dropped ? l10n.t(' · dropped {0}', world.dropped) : ''),
+    ...(state.scene?.comparing ? [l10n.t('showing the block as written (C)')] : []),
   ].join('\n');
 
   if (status !== hud.textContent) {
@@ -446,7 +447,7 @@ const showModel = (shown: { name: string; scene: ModelScene } | undefined) => {
   );
   bones.hidden = !shown || !!objectView.scene;
   attachment.bone = [0, 0, 0];
-  $('pickModel').textContent = shown ? shown.name : 'On a model…';
+  $('pickModel').textContent = shown ? shown.name : l10n.t('On a model…');
   if (objectView.scene) {
     refreshShownModel();
     return;
@@ -541,7 +542,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPage>) => {
   loadTextures(data.textures);
   if (data.root) {
     $('title').textContent =
-      (data.root.kind === 'fxList' ? 'FX list ' : '') + data.root.name;
+      (data.root.kind === 'fxList' ? l10n.t('FX list ') : '') + data.root.name;
   }
   $('notice').textContent = '';
   $('notes').replaceChildren(
@@ -555,8 +556,8 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPage>) => {
   renderFields(data);
   $('compare').classList.toggle('on', data.comparing);
   $('compare').textContent = data.comparing
-    ? 'A/B: as written (C)'
-    : 'A/B: with changes (C)';
+    ? l10n.t('A/B: as written (C)')
+    : l10n.t('A/B: with changes (C)');
   renderCurves();
   renderTimeline(viewer.restart);
   if (first && !viewer.getModel()) {

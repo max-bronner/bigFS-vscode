@@ -3,6 +3,7 @@ import type { TextureLayers } from '../../formats/w3d/w3dTextureSwaps';
 import type { TextureVariant } from '../../game/objects/objectAppearance';
 import { element } from '../shared/element';
 import { createSideRow } from './createSideRow';
+import { l10n } from '../../core/l10n';
 
 export interface TexturePicker {
   list: HTMLElement;
@@ -23,7 +24,7 @@ export const createTexturePicker = ({ onPick, onListed }: TexturePickerEvents): 
 
   list.id = 'modelTextures';
   list.title =
-    'Textures the INI puts on this model: snow, damage and upgrade skins and random skins, each with an object that uses it';
+    l10n.t('Textures the INI puts on this model: snow, damage and upgrade skins and random skins, each with an object that uses it');
 
   const render = () => {
     const changesShown = ({ model, layers }: TextureVariant) =>
@@ -33,7 +34,7 @@ export const createTexturePicker = ({ onPick, onListed }: TexturePickerEvents): 
       );
     const listed = variants.filter(changesShown);
     const rows = [
-      { label: "The model's own", layers: [] as TextureLayers },
+      { label: l10n.t('The model\'s own'), layers: [] as TextureLayers },
       ...listed,
     ].map(({ label, layers }, at) => {
       const row = createSideRow(label, undefined, () => {

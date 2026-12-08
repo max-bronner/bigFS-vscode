@@ -1,4 +1,4 @@
-import { open, rename, unlink } from 'fs/promises';
+import { lstat, open, rename, unlink } from 'fs/promises';
 import type { FileHandle } from 'fs/promises';
 import {
   HEADER_LENGTH,
@@ -9,8 +9,13 @@ import {
   serializeIndexTable,
 } from '../formats/big/bigFormat';
 import type { ArchiveLayout, BigFileEntry, ArchiveIndex } from '../formats/big/bigFormat';
+import { ensureCreatedFileChangeable } from './createdFileAccess';
+import { toWriteRefusedError } from './writeRefusedError';
+import { l10n } from '../core/l10n';
 
 const COPY_CHUNK_SIZE = 256 * 1024;
+
+export const MAX_INDEX_TABLE_LENGTH = 64 * 1024 * 1024;
 
 export const readArchiveIndexTable = async (
   archivePath: string,
@@ -27,7 +32,7 @@ export const readArchiveIndexTable = async (
     );
 
     if (headerBytesRead < HEADER_LENGTH) {
-      throw new NotAnArchiveError('File too small to hold a BIG header');
+      throw new NotAnArchiveError(l10n.t('File too small to hold a BIG header'));
     }
 
     const header = parseHeader(headerBuffer);
@@ -38,12 +43,18 @@ export const readArchiveIndexTable = async (
 
     if (hasInvalidDataOffset) {
       throw new Error(
-        `Entry data starts at ${header.dataOffset}, ` +
-          `outside the archive of ${fileSize} bytes`,
+        l10n.t('Entry data starts at {0}, outside the archive of {1} bytes', header.dataOffset, fileSize),
       );
     }
 
     const tableLength = header.dataOffset - HEADER_LENGTH;
+
+    if (tableLength > MAX_INDEX_TABLE_LENGTH) {
+      throw new Error(
+        l10n.t('Index table of {0} bytes is longer than the {1} bytes bigFS reads', tableLength, MAX_INDEX_TABLE_LENGTH),
+      );
+    }
+
     const table = Buffer.alloc(tableLength);
 
     if (tableLength) {
@@ -56,7 +67,7 @@ export const readArchiveIndexTable = async (
 
       if (tableBytesRead < tableLength) {
         throw new Error(
-          `Archive ends inside its index table, ${tableBytesRead} of ${tableLength} bytes`,
+          l10n.t('Archive ends inside its index table, {0} of {1} bytes', tableBytesRead, tableLength),
         );
       }
     }
@@ -66,8 +77,7 @@ export const readArchiveIndexTable = async (
     indexTable.entries.forEach((entry) => {
       if (entry.offset + entry.size > fileSize) {
         throw new Error(
-          `Entry '${entry.name}' spans ${entry.offset} to ` +
-            `${entry.offset + entry.size}, past the archive end at ${fileSize}`,
+          l10n.t('Entry \'{0}\' spans {1} to {2}, past the archive end at {3}', entry.name, entry.offset, entry.offset + entry.size, fileSize),
         );
       }
     });
@@ -112,8 +122,7 @@ export const openArchiveReader = async (
 
       if (bytesRead < entry.size) {
         throw new Error(
-          `Archive ends inside entry '${entry.name}', ` +
-            `${bytesRead} of ${entry.size} bytes`,
+          l10n.t('Archive ends inside entry \'{0}\', {1} of {2} bytes', entry.name, bytesRead, entry.size),
         );
       }
 
@@ -164,7 +173,7 @@ const copyEntryData = async (
     );
 
     if (!bytesRead) {
-      throw new Error('Unexpected end of archive while copying entry data');
+      throw new Error(l10n.t('Unexpected end of archive while copying entry data'));
     }
 
     await targetFile.write(buffer, 0, bytesRead, targetOffset + copied);
@@ -223,10 +232,12 @@ export const writeArchiveFile = async (
       await tempFile.close();
     }
 
+    await ensureCreatedFileChangeable(tempPath);
     await rename(tempPath, archivePath);
   } catch (error) {
+    await ensureCreatedFileChangeable(tempPath).catch(() => undefined);
     await unlink(tempPath).catch(() => undefined);
-    throw error;
+    throw await toWriteRefusedError(error, archivePath);
   }
 
   return layout;
@@ -239,7 +250,17 @@ export const writeEntryInPlace = async (
   entry: BigFileEntry,
   data: Uint8Array,
 ): Promise<boolean> => {
-  const archiveFile = await open(archivePath, 'r+');
+  const link = await lstat(archivePath);
+
+  if (link.isSymbolicLink() || link.nlink > 1) {
+    return false;
+  }
+
+  const archiveFile = await open(archivePath, 'r+').catch(
+    async (error: unknown) => {
+      throw await toWriteRefusedError(error, archivePath);
+    },
+  );
 
   try {
     const headerBuffer = Buffer.alloc(HEADER_LENGTH);

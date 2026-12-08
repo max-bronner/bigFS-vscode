@@ -52,6 +52,7 @@ import { showEffects } from './effectsPanel';
 import { showStates } from './statePicker';
 import { showVoices } from './voicesPanel';
 import { $, onClipPicked, post, viewer } from './page';
+import { l10n } from '../../core/l10n';
 
 export const objectView = {
   scene: undefined as ObjectScene | undefined,
@@ -83,7 +84,7 @@ const renderHiddenParts = () => {
   const conditional = scene ? listConditionalSubObjects(scene, state) : [];
 
   $('objectParts').textContent = conditional.length
-    ? `Parts left as they are, for the running game decides: ${conditional.join(', ')}`
+    ? l10n.t('Parts left as they are, for the running game decides: {0}', conditional.join(', '))
     : '';
 };
 
@@ -93,7 +94,7 @@ const refreshLookChips = () => {
   showLookChips([
     ...listChangedLooks(),
     ...(picked
-      ? [{ title: 'State', value: describeState(picked), fold: $<HTMLDetailsElement>('objectStatesSection') }]
+      ? [{ title: l10n.t('State'), value: describeState(picked), fold: $<HTMLDetailsElement>('objectStatesSection') }]
       : []),
   ]);
 };
@@ -112,7 +113,7 @@ const setLoadedAnimation = (
   if (animation) {
     viewer.playClip({ id: name, animation, skeleton });
   } else {
-    viewer.clearClip(`The animation ${name} was not found or holds no animation`);
+    viewer.clearClip(l10n.t('The animation {0} was not found or holds no animation', name));
   }
 };
 

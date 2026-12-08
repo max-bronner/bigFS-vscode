@@ -1,4 +1,4 @@
-import { commands, window, workspace } from 'vscode';
+import { commands, window, workspace, l10n } from 'vscode';
 import { formatCount } from '../../core/messages';
 import { getChildUri, getNodeUri } from '../../services/archives/nodeAddress';
 import { askForName } from '../../platform/dialogs';
@@ -30,7 +30,7 @@ const createFile = async (target: VirtualNode): Promise<void> => {
   }
 
   const name = await askForName({
-    title: 'New File',
+    title: l10n.t('New File'),
     takenNames: await readChildNames(directory),
   });
 
@@ -52,7 +52,7 @@ const createFolder = async (target: VirtualNode): Promise<void> => {
   }
 
   const name = await askForName({
-    title: 'New Folder',
+    title: l10n.t('New Folder'),
     takenNames: await readChildNames(directory),
   });
 
@@ -78,7 +78,7 @@ const renameNode = async (
   }
 
   const name = await askForName({
-    title: 'Rename',
+    title: l10n.t('Rename'),
     takenNames: await readChildNames(directory),
     currentName: target.name,
   });
@@ -104,7 +104,7 @@ const addFiles = async (
 
   const sourceUris = await window.showOpenDialog({
     canSelectMany: true,
-    openLabel: 'Add to Archive',
+    openLabel: l10n.t('Add to Archive'),
   });
 
   if (!sourceUris?.length) {
@@ -119,7 +119,7 @@ const addFiles = async (
 
   if (importedCount) {
     window.showInformationMessage(
-      `Added ${formatCount(importedCount, 'file')} to ${directory.name}.`,
+      l10n.t('Added {0} to {1}.', formatCount(importedCount, l10n.t('file'), l10n.t('files')), directory.name),
     );
   }
 };

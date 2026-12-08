@@ -1,6 +1,7 @@
-import { describeCondition } from './objectEffects';
+import { describeConditionPhrase } from './objectEffects';
 import { readStateConditions } from './objectScene';
 import type { SceneState } from './objectScene';
+import { l10n } from '../../core/l10n';
 
 export interface ListedState {
   at: number;
@@ -13,40 +14,40 @@ export interface StateGroup {
   states: ListedState[];
 }
 
-const MODEL_GROUP = 'Model states';
-const TRANSITION_GROUP = 'Transitions';
-const OTHER_GROUP = 'Other';
+const MODEL_GROUP = l10n.t('Model states');
+const TRANSITION_GROUP = l10n.t('Transitions');
+const OTHER_GROUP = l10n.t('Other');
 
 const PURPOSES: readonly [string, RegExp][] = [
-  ['Death', /^(DYING|DEATH_|DECAY|SPLATTED|BURNINGDEATH|FREEFALL)/],
+  [l10n.t('Death'), /^(DYING|DEATH_|DECAY|SPLATTED|BURNINGDEATH|FREEFALL)/],
   [
-    'Construction',
+    l10n.t('Construction'),
     /CONSTRUCT|^(JUST_BUILT|BUILD_PLACEMENT|SOLD|PHANTOM|BASE_BUILD)/,
   ],
   [
-    'Attack',
+    l10n.t('Attack'),
     /FIRING|ATTACK|RELOAD|^(USING_WEAPON|WEAPONSTATE|CHARGING)/,
   ],
-  ['Abilities', /^(SPECIAL_|USING_|RAISING|PACKING|UNPACKING|PREPARING|SWAPPING)|ABILITY/],
-  ['Doors and production', /^(DOOR_|COMING_OUT_OF|DEPLOY)/],
-  ['Movement', /^(MOVING|TURN_|BACKING|ACCELERATE|DECELERATE|CLIMBING|WADING|WANDER|RAPPELLING)/],
-  ['Damage', /DAMAGED|RUBBLE|COLLAPS|^(POST_|DESTROYED_|BURNED|AFLAME)/],
-  ['Reactions and emotions', /^(EMOTION|STUNNED|HIT_|SELECTED|ENGAGED|THROWN|BACK_AWAY|RUN_AWAY)/],
-  ['Riding and garrison', /^(PASSENGER|GARRISON|MOUNTED)/],
+  [l10n.t('Abilities'), /^(SPECIAL_|USING_|RAISING|PACKING|UNPACKING|PREPARING|SWAPPING)|ABILITY/],
+  [l10n.t('Doors and production'), /^(DOOR_|COMING_OUT_OF|DEPLOY)/],
+  [l10n.t('Movement'), /^(MOVING|TURN_|BACKING|ACCELERATE|DECELERATE|CLIMBING|WADING|WANDER|RAPPELLING)/],
+  [l10n.t('Damage'), /DAMAGED|RUBBLE|COLLAPS|^(POST_|DESTROYED_|BURNED|AFLAME)/],
+  [l10n.t('Reactions and emotions'), /^(EMOTION|STUNNED|HIT_|SELECTED|ENGAGED|THROWN|BACK_AWAY|RUN_AWAY)/],
+  [l10n.t('Riding and garrison'), /^(PASSENGER|GARRISON|MOUNTED)/],
 ];
 
-const IDLE_GROUP = 'Idle';
+const IDLE_GROUP = l10n.t('Idle');
 const LISTED = [
   IDLE_GROUP,
-  'Movement',
-  'Attack',
-  'Abilities',
-  'Reactions and emotions',
-  'Riding and garrison',
-  'Doors and production',
-  'Construction',
-  'Damage',
-  'Death',
+  l10n.t('Movement'),
+  l10n.t('Attack'),
+  l10n.t('Abilities'),
+  l10n.t('Reactions and emotions'),
+  l10n.t('Riding and garrison'),
+  l10n.t('Doors and production'),
+  l10n.t('Construction'),
+  l10n.t('Damage'),
+  l10n.t('Death'),
   OTHER_GROUP,
   MODEL_GROUP,
   TRANSITION_GROUP,
@@ -68,7 +69,7 @@ const getGroup = (state: SceneState, whileBuilding: ReadonlySet<string>) => {
     return IDLE_GROUP;
   }
   if (conditions.some((each) => whileBuilding.has(each))) {
-    return 'Construction';
+    return l10n.t('Construction');
   }
   return (
     PURPOSES.find(([, pattern]) => conditions.some((each) => pattern.test(each)))?.[0] ??
@@ -87,7 +88,7 @@ export const describeState = (state: SceneState): string => {
   const conditions = readStateConditions(state).filter((each) => each !== 'NONE');
 
   if (conditions.length) {
-    return conditions.map(describeCondition).join(', ');
+    return conditions.map(describeConditionPhrase).join(', ');
   }
   return state.kind === 'model' ? 'default' : 'idle';
 };

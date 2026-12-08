@@ -1,4 +1,4 @@
-import { CompletionItem, CompletionItemKind, Range } from 'vscode';
+import { CompletionItem, CompletionItemKind, Range, l10n } from 'vscode';
 import type { CompletionItemProvider, Position, TextDocument } from 'vscode';
 import type { SageIniDocuments } from '../../../services/ini/sageIniDocuments';
 import type { SageIniSchema } from '../../../formats/ini/sageIniSchema';
@@ -89,7 +89,7 @@ export const createSageIniCompletionProvider = (
             ? CompletionItemKind.Class
             : CompletionItemKind.Property,
           kind === 'block'
-            ? `block in ${schema.describeContext(context)}`
+            ? l10n.t('block in {0}', schema.describeContext(context))
             : describeField(schema, name, context),
           range,
         ),
@@ -102,7 +102,7 @@ export const createSageIniCompletionProvider = (
       return schema
         .getSlotTypes(keyword)
         .map((type) =>
-          toItem(type, CompletionItemKind.Class, `${keyword} module`, range),
+          toItem(type, CompletionItemKind.Class, l10n.t('{0} module', keyword), range),
         );
     }
 
@@ -145,10 +145,10 @@ const describeField = (
   const engineField = schema.getEngineField(name);
 
   if (!engineField) {
-    return `field in ${schema.describeContext(context)}`;
+    return l10n.t('field in {0}', schema.describeContext(context));
   }
 
   return engineField.used
     ? engineField.type
-    : `${engineField.type} — not read by the engine`;
+    : l10n.t('{0} — not read by the engine', engineField.type);
 };

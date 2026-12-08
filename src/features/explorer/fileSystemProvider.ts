@@ -2,6 +2,8 @@ import * as vscode from 'vscode';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import { SCHEME } from '../../constants';
 import type { VirtualNode } from '../../services/archives/virtualNode';
+import { WriteRefusedError } from '../../node/writeRefusedError';
+import { findErrorAction, showErrorWithActions } from '../../platform/errorActions';
 
 export class BigFileSystemProvider implements vscode.FileSystemProvider, vscode.Disposable {
   private onDidChangeFileEmitter = new vscode.EventEmitter<
@@ -149,7 +151,12 @@ export class BigFileSystemProvider implements vscode.FileSystemProvider, vscode.
       throw vscode.FileSystemError.FileExists(uri);
     }
 
-    await this.archiveModel.writeFile(uri, content);
+    try {
+      await this.archiveModel.writeFile(uri, content);
+    } catch (error) {
+      this.offerActionForRefusedSave(uri, error);
+      throw error;
+    }
 
     this.fireSoon({
       type: existingNode
@@ -157,6 +164,27 @@ export class BigFileSystemProvider implements vscode.FileSystemProvider, vscode.
         : vscode.FileChangeType.Created,
       uri,
     });
+  }
+
+  private offerActionForRefusedSave(uri: vscode.Uri, error: unknown): void {
+    const isSame = (other: vscode.Uri): boolean => other.toString() === uri.toString();
+    const isSaving =
+      vscode.workspace.textDocuments.some((document) => document.isDirty && isSame(document.uri)) ||
+      vscode.window.tabGroups.all.some((group) =>
+        group.tabs.some(
+          (tab) => tab.isDirty && tab.input instanceof vscode.TabInputCustom && isSame(tab.input.uri),
+        ),
+      );
+
+    if (!isSaving || !(error instanceof WriteRefusedError)) {
+      return;
+    }
+
+    const retry = () => vscode.workspace.save(uri);
+
+    if (findErrorAction(error, retry)) {
+      void showErrorWithActions(error.message, error, retry);
+    }
   }
 
   async delete(uri: vscode.Uri): Promise<void> {

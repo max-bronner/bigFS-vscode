@@ -36,6 +36,20 @@ export interface NewObjectRequest {
   mode: NewObjectMode;
   text: string;
   commandSet?: string;
+  folder?: string;
+  dryRun?: boolean;
+  quiet?: boolean;
+}
+
+export interface NewObjectFile {
+  uri: vscode.Uri;
+  change: 'create' | 'change';
+}
+
+export interface NewObjectResult {
+  name: string;
+  left: string[];
+  files: NewObjectFile[];
 }
 
 interface Located {
@@ -119,8 +133,8 @@ export const registerNewObjectWizard = (
     ].sort();
     const source = (
       await vscode.window.showQuickPick(names, {
-        title: 'New unit, hero or building (1/5): start from',
-        placeHolder: 'The object to start from',
+        title: vscode.l10n.t('New unit, hero or building (1/5): start from'),
+        placeHolder: vscode.l10n.t('The object to start from'),
       })
     )?.trim();
 
@@ -129,16 +143,16 @@ export const registerNewObjectWizard = (
     }
 
     const name = await vscode.window.showInputBox({
-      title: 'New unit, hero or building (2/5): name',
-      prompt: "The new object's name in the INI",
+      title: vscode.l10n.t('New unit, hero or building (2/5): name'),
+      prompt: vscode.l10n.t('The new object\'s name in the INI'),
       value: `${source}_New`,
       validateInput: (value) =>
         !NAME.test(value)
-          ? 'One word: letters, digits and _'
+          ? vscode.l10n.t('One word: letters, digits and _')
           : TEMPLATES.some(
                 (keyword) => index.findDefinitions(keyword, value).length,
               )
-            ? `${value} exists already`
+            ? vscode.l10n.t('{0} exists already', value)
             : undefined,
     });
 
@@ -149,17 +163,17 @@ export const registerNewObjectWizard = (
     const mode = await vscode.window.showQuickPick(
       [
         {
-          label: 'Inherit',
-          detail: `A ChildObject of ${source}: write only what differs, and it follows changes to ${source}`,
+          label: vscode.l10n.t('Inherit'),
+          detail: vscode.l10n.t('A ChildObject of {0}: write only what differs, and it follows changes to {1}', source, source),
           mode: 'inherit' as const,
         },
         {
-          label: 'Copy',
-          detail: `A full copy of ${source}'s definition, independent of it`,
+          label: vscode.l10n.t('Copy'),
+          detail: vscode.l10n.t('A full copy of {0}\'s definition, independent of it', source),
           mode: 'copy' as const,
         },
       ],
-      { title: 'New unit, hero or building (3/5): inherit or copy' },
+      { title: vscode.l10n.t('New unit, hero or building (3/5): inherit or copy') },
     );
 
     if (!mode) {
@@ -174,7 +188,7 @@ export const registerNewObjectWizard = (
         (tokens) => tokens[0]?.text.toLowerCase() === 'displayname',
       )?.[1]?.text;
     const text = await vscode.window.showInputBox({
-      title: 'New unit, hero or building (4/5): the name players see',
+      title: vscode.l10n.t('New unit, hero or building (4/5): the name players see'),
       value: label ? (index.findString(label)?.text ?? name) : name,
     });
 
@@ -187,12 +201,12 @@ export const registerNewObjectWizard = (
       [
         ...sets.map(({ button, set }) => ({
           label: set.name,
-          detail: `Where ${button.name} builds ${source}`,
+          detail: vscode.l10n.t('Where {0} builds {1}', button.name, source),
           set: set.name,
         })),
-        { label: 'No build button', detail: '', set: undefined },
+        { label: vscode.l10n.t('No build button'), detail: '', set: undefined },
       ],
-      { title: 'New unit, hero or building (5/5): built from' },
+      { title: vscode.l10n.t('New unit, hero or building (5/5): built from') },
     );
 
     if (!set) {
@@ -205,6 +219,7 @@ export const registerNewObjectWizard = (
     original: Located,
     name: string,
     left: string[],
+    given?: string,
   ): Promise<{ uri: vscode.Uri; sameFile: boolean } | undefined> => {
     const uri = original.uri;
 
@@ -232,14 +247,15 @@ export const registerNewObjectWizard = (
 
     const folder =
       (!isArchiveUri(uri) && vscode.workspace.getWorkspaceFolder(uri)?.uri) ||
+      (given && vscode.Uri.file(given)) ||
       (vscode.workspace.workspaceFolders?.length === 1
         ? vscode.workspace.workspaceFolders[0].uri
         : (
             await vscode.window.showOpenDialog({
               canSelectFiles: false,
               canSelectFolders: true,
-              openLabel: 'Write Here',
-              title: `Folder of the mod to write ${name} into`,
+              openLabel: vscode.l10n.t('Write Here'),
+              title: vscode.l10n.t('Folder of the mod to write {0} into', name),
             })
           )?.[0]);
 
@@ -248,7 +264,7 @@ export const registerNewObjectWizard = (
     }
     if (isArchiveUri(uri)) {
       left.push(
-        `${original.name} is in a base game archive, which is never changed: ${name} was written to ${chooseNewObjectEntryPath(undefined, name)} in ${folder.fsPath}`,
+        vscode.l10n.t('{0} is in a base game archive, which is never changed: {1} was written to {2} in {3}', original.name, name, chooseNewObjectEntryPath(undefined, name), folder.fsPath),
       );
     }
     return {
@@ -260,16 +276,22 @@ export const registerNewObjectWizard = (
     };
   };
 
-  const create = async (request: NewObjectRequest) => {
+  const create = async (request: NewObjectRequest): Promise<NewObjectResult | undefined> => {
     await index.whenReady();
 
     const original = await findTemplate(request.source);
 
     if (!original) {
-      throw new Error(`${request.source} is not defined anywhere indexed`);
+      throw new Error(vscode.l10n.t('{0} is not defined anywhere indexed', request.source));
     }
 
     const left: string[] = [];
+    const files = new Map<string, NewObjectFile>();
+    const touch = (uri: vscode.Uri, change: NewObjectFile['change'] = 'change') => {
+      if (!files.has(uri.toString())) {
+        files.set(uri.toString(), { uri, change });
+      }
+    };
     const edit = new vscode.WorkspaceEdit();
     const additions = new Map<string, EntryAdditions>();
     const getAdditions = (uri: vscode.Uri) => {
@@ -298,7 +320,7 @@ export const registerNewObjectWizard = (
 
       if (!builder) {
         throw new Error(
-          `No button in ${request.commandSet} builds ${request.source}`,
+          vscode.l10n.t('No button in {0} builds {1}', request.commandSet, request.source),
         );
       }
 
@@ -327,6 +349,7 @@ export const registerNewObjectWizard = (
         );
         const line = builder.set.block.startLine + slot.line;
 
+        touch(builder.set.uri);
         if (isArchiveUri(builder.set.uri)) {
           getAdditions(builder.set.uri).insertions.push({
             line,
@@ -341,7 +364,7 @@ export const registerNewObjectWizard = (
         }
       } else {
         left.push(
-          `add ${newButton} to ${builder.set.name}, which is in a base game archive (Override in Folder makes it editable)`,
+          vscode.l10n.t('add {0} to {1}, which is in a base game archive (Copy to Mod makes it editable)', newButton, builder.set.name),
         );
       }
     }
@@ -387,12 +410,16 @@ export const registerNewObjectWizard = (
         record.text.push(formatStrRecord(entry.to, entry.text, '\n'));
         records.set(key, record);
       } else {
-        left.push(`add ${entry.to} ("${entry.text}") to your string table`);
+        left.push(vscode.l10n.t('add {0} ("{1}") to your string table', entry.to, entry.text));
       }
     }
     for (const { uri, text } of records.values()) {
+      touch(uri);
       if (isArchiveUri(uri)) {
         getAdditions(uri).raw.push(...text);
+        continue;
+      }
+      if (request.dryRun) {
         continue;
       }
 
@@ -402,15 +429,29 @@ export const registerNewObjectWizard = (
       edit.insert(uri, end.range.end, (end.text ? '\n' : '') + text.join(''));
     }
 
-    const target = await chooseTarget(original, request.name, left);
+    const target = await chooseTarget(original, request.name, left, request.folder);
 
     if (!target) {
       return undefined;
+    }
+    if (request.dryRun) {
+      const exists =
+        target.sameFile ||
+        (isArchiveUri(target.uri)
+          ? !!archiveModel.getNode(target.uri)
+          : await vscode.workspace.fs.stat(target.uri).then(
+              () => true,
+              () => false,
+            ));
+
+      touch(target.uri, exists ? 'change' : 'create');
+      return { name: request.name, left, files: [...files.values()] };
     }
 
     const text = blocks.map((block) => block.lines.join('\n')).join('\n\n');
 
     if (isArchiveUri(target.uri)) {
+      touch(target.uri, target.sameFile || archiveModel.getNode(target.uri) ? 'change' : 'create');
       getAdditions(target.uri).insertions.push(
         target.sameFile
           ? {
@@ -420,6 +461,7 @@ export const registerNewObjectWizard = (
           : { lines: text.split('\n') },
       );
     } else if (target.sameFile) {
+      touch(target.uri);
       const document = await vscode.workspace.openTextDocument(target.uri);
 
       edit.insert(
@@ -435,6 +477,7 @@ export const registerNewObjectWizard = (
       } catch {
         exists = false;
       }
+      touch(target.uri, exists ? 'change' : 'create');
       if (exists) {
         const document = await vscode.workspace.openTextDocument(target.uri);
 
@@ -476,23 +519,15 @@ export const registerNewObjectWizard = (
     if (saves.length) {
       await saveEntryTexts(archiveModel, saves);
     }
-    if (!edit.size) {
-      if (left.length) {
-        void vscode.window.showWarningMessage(
-          `${request.name} created. Left to do: ${left.join('; ')}.`,
-        );
-      }
-      return { name: request.name, left };
+    if (edit.size && !(await vscode.workspace.applyEdit(edit))) {
+      throw new Error(vscode.l10n.t('{0} could not be written', request.name));
     }
-    if (!(await vscode.workspace.applyEdit(edit))) {
-      throw new Error(`${request.name} could not be written`);
-    }
-    if (left.length) {
+    if (left.length && !request.quiet) {
       void vscode.window.showWarningMessage(
-        `${request.name} created. Left to do: ${left.join('; ')}.`,
+        vscode.l10n.t('{0} created. Left to do: {1}.', request.name, left.join('; ')),
       );
     }
-    return { name: request.name, left };
+    return { name: request.name, left, files: [...files.values()] };
   };
 
   return registerCommand(
@@ -506,6 +541,9 @@ export const registerNewObjectWizard = (
       try {
         return await create(request);
       } catch (error) {
+        if (request.quiet) {
+          return { error: (error as Error).message };
+        }
         void vscode.window.showErrorMessage((error as Error).message);
         return undefined;
       }

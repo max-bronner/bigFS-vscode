@@ -143,30 +143,30 @@ const report = (
   undefinedStrings: UndefinedLabel[],
 ): string =>
   [
-    '# Translations',
+    vscode.l10n.t('# Translations'),
     '',
-    `${gaps.length} languages: ${gaps.map((gap) => `${gap.language} (${gap.missing.length} missing)`).join(', ')}.`,
+    vscode.l10n.t('{0} languages: {1}.', gaps.length, gaps.map((gap) => vscode.l10n.t('{0} ({1} missing)', gap.language, gap.missing.length)).join(', ')),
     '',
     ...gaps.flatMap((gap) => [
-      `## ${gap.language}: ${gap.missing.length} missing`,
+      vscode.l10n.t('## {0}: {1} missing', gap.language, gap.missing.length),
       '',
-      `Tables: ${gap.tables.map((table) => `\`${table}\``).join(', ')}`,
+      vscode.l10n.t('Tables: {0}', gap.tables.map((table) => `\`${table}\``).join(', ')),
       '',
       ...(gap.missing.length
         ? gap.missing.map(
             (entry) =>
-              `- \`${entry.label}\`: ${entry.from} has "${entry.text.replace(/\n/g, ' ')}"`,
+              vscode.l10n.t('- `{0}`: {1} has "{2}"', entry.label, entry.from, entry.text.replace(/\n/g, ' ')),
           )
-        : ['_nothing missing_']),
+        : [vscode.l10n.t('_nothing missing_')]),
       '',
     ]),
-    `## Used by INI, defined nowhere: ${undefinedStrings.length}`,
+    vscode.l10n.t('## Used by INI, defined nowhere: {0}', undefinedStrings.length),
     '',
     ...(undefinedStrings.length
       ? undefinedStrings.map(
-          (entry) => `- \`${entry.label}\`: first used in \`${entry.usedIn}\``,
+          (entry) => vscode.l10n.t('- `{0}`: first used in `{1}`', entry.label, entry.usedIn),
         )
-      : ['_nothing missing_']),
+      : [vscode.l10n.t('_nothing missing_')]),
     '',
   ].join('\n');
 
@@ -238,8 +238,8 @@ export const registerTranslationCheck = (
       if (gaps.length < 2) {
         void vscode.window.showInformationMessage(
           gaps.length
-            ? `Only ${gaps[0].language} string tables are in the workspace: nothing to compare.`
-            : 'No string tables are in the workspace.',
+            ? vscode.l10n.t('Only {0} string tables are in the workspace: nothing to compare.', gaps[0].language)
+            : vscode.l10n.t('No string tables are in the workspace.'),
         );
         return gaps;
       }
@@ -271,13 +271,13 @@ export const registerTranslationCheck = (
               await vscode.window.showQuickPick(
                 fillable.map((gap) => ({
                   label: gap.language,
-                  description: `${gap.missing.length} labels into ${findEditableTable(gap)}`,
+                  description: vscode.l10n.t('{0} labels into {1}', gap.missing.length, findEditableTable(gap) ?? ''),
                   gap,
                 })),
                 {
                   canPickMany: true,
                   title:
-                    "Add the missing labels, with another language's text standing in?",
+                    vscode.l10n.t('Add the missing labels, with another language\'s text standing in?'),
                 },
               )
             )?.map((item) => item.gap) ?? [];
@@ -299,7 +299,9 @@ export const registerTranslationCheck = (
         void offerOverride(
           archiveModel,
           readOnlyTables.flatMap((table) => located.get(table)?.uri ?? []),
-          `${readOnlyTables.length} string table${readOnlyTables.length === 1 ? ' lacks' : 's lack'} labels but ${readOnlyTables.length === 1 ? 'is' : 'are'} in base game archives, which are never changed.`,
+          readOnlyTables.length === 1
+            ? vscode.l10n.t('1 string table lacks labels but is in base game archives, which are never changed.')
+            : vscode.l10n.t('{0} string tables lack labels but are in base game archives, which are never changed.', readOnlyTables.length),
         );
       }
       return gaps;

@@ -1,8 +1,9 @@
 import { pageSoundPlayer } from '../shared/pageSoundPlayer';
 import { element } from '../shared/element';
-import { createScriptTree } from '../shared/scriptTree';
+import { createScriptTree, revealScriptPath } from '../shared/scriptTree';
 import { getVsCodeApi } from '../shared/vscodeApi';
 import type { FromScriptsPage, ToScriptsPage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromScriptsPage>();
 const root = document.getElementById('root')!;
@@ -27,8 +28,11 @@ window.addEventListener(
 
     tree.open = true;
     root.append(tree);
+    if (data.reveal && !revealScriptPath(tree, data.reveal)) {
+      root.prepend(element('p', l10n.t('That script is no longer in the map.'), 'problems'));
+    }
   } else {
-    root.append(element('p', 'This file holds no scripts.', 'muted'));
+    root.append(element('p', l10n.t('This file holds no scripts.'), 'muted'));
   }
   data.problems.forEach((problem) =>
     root.append(element('p', problem, 'problems')),

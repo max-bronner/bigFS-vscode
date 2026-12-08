@@ -13,6 +13,7 @@ import { apply, getImageTexture } from './scene';
 import type { Affine } from './scene';
 import { getInspectedInstance, render } from './stage';
 import { movie, state } from './state';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromPage>();
 
@@ -103,8 +104,8 @@ const draw = (shape: Target) => {
     ctx.fillStyle = 'gray';
     ctx.fillText(
       image === undefined
-        ? 'a solid fill: pick an image to texture it'
-        : 'texture not found',
+        ? l10n.t('a solid fill: pick an image to texture it')
+        : l10n.t('texture not found'),
       8,
       24,
     );
@@ -264,7 +265,7 @@ export const showAtlas = (): void => {
   }
 
   const runs = runsOf(shape);
-  const parts: HTMLElement[] = [createHeading('Texture')];
+  const parts: HTMLElement[] = [createHeading(l10n.t('Texture'))];
   const isOwn = shape.movie === state.movie;
 
   if (shape.character.type === 'shape') {
@@ -278,7 +279,7 @@ export const showAtlas = (): void => {
       runs.forEach((each, index) => {
         choose.add(
           new Option(
-            `run ${index} · ${each.style.kind}`,
+            l10n.t('run {0} · {1}', index, each.style.kind),
             String(index),
             false,
             index === shownRun,
@@ -289,7 +290,7 @@ export const showAtlas = (): void => {
         shownRun = Number(choose.value);
         showAtlas();
       };
-      parts.push(createRow('Run', choose));
+      parts.push(createRow(l10n.t({ message: 'Run', comment: 'a text run' }), choose));
     }
 
     if (run && run.style.kind !== 'line' && isOwn) {
@@ -299,15 +300,15 @@ export const showAtlas = (): void => {
       const pick = document.createElement('select');
       const file = document.createElement('input');
 
-      pick.add(new Option(run.style.kind === 'solid' ? 'solid fill' : '—', ''));
+      pick.add(new Option(run.style.kind === 'solid' ? l10n.t('solid fill') : '—', ''));
       for (const image of images) {
         const texture = state.textures.get(shape.movie.imageTextures[image.id]);
         const [l, t, r, b] = regionOf(shape.movie, image.id);
 
         pick.add(
           new Option(
-            `#${image.id} · ${(shape.movie.imageTextures[image.id] ?? 'no texture').split('/').pop()} · ${r - l}×${b - t}` +
-              (texture ? '' : ' (not found)'),
+            `#${image.id} · ${(shape.movie.imageTextures[image.id] ?? l10n.t('no texture')).split('/').pop()} · ${r - l}×${b - t}` +
+              (texture ? '' : l10n.t(' (not found)')),
             String(image.id),
             false,
             run.style.kind === 'texture' && run.style.character === image.id,
@@ -351,10 +352,10 @@ export const showAtlas = (): void => {
       };
 
       parts.push(
-        createRow('Image', pick),
+        createRow(l10n.t('Image'), pick),
         createRow(
           '',
-          createButton('Fit to image', () => {
+          createButton(l10n.t('Fit to image'), () => {
             if (run.style.kind === 'texture') {
               const next = structuredClone(runs);
 
@@ -366,7 +367,7 @@ export const showAtlas = (): void => {
               send(shape, next);
             }
           }),
-          createButton('Import image…', () => file.click()),
+          createButton(l10n.t('Import image…'), () => file.click()),
           file,
         ),
       );
@@ -374,7 +375,7 @@ export const showAtlas = (): void => {
       parts.push(
         createRow(
           '',
-          document.createTextNode(`From ${shape.movie.name}: edit it there`),
+          document.createTextNode(l10n.t('From {0}: edit it there', shape.movie.name)),
         ),
       );
     }

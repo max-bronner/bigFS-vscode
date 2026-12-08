@@ -2,21 +2,17 @@ import {
   FileType,
   ProgressLocation,
   Uri,
-  commands,
   window,
-  workspace,
+  workspace, l10n,
 } from 'vscode';
 import type { Disposable } from 'vscode';
 import path from 'path';
 import { writeArchiveFile } from '../../node/archiveFile';
 import type { BigFileEntry } from '../../formats/big/bigFormat';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
-import { getFileNodes } from '../../services/archives/virtualTree';
-import type { VirtualNode } from '../../services/archives/virtualNode';
 import { isSkippedFromPackage } from '../../node/modPackage';
 import { recordPackedArchive } from '../../services/archives/packagedOutputs';
 import { formatCount } from '../../core/messages';
-import type { RegisterNodeCommand } from '../../services/archives/nodeCommands';
 import { registerCommand } from '../../platform/commands';
 
 const BIG4_TRAILER = Uint8Array.from([0x4c, 0x32, 0x31, 0x39, 0, 0, 0, 0]);
@@ -45,36 +41,49 @@ export const listFiles = async (
   return files;
 };
 
-const packFolder = async (folder: Uri): Promise<void> => {
+const packFolder = async (
+  folder: Uri,
+  archiveModel: ArchiveModel,
+): Promise<void> => {
   if (folder.scheme !== 'file') {
-    throw new Error('Only a folder on disk can be packed');
+    throw new Error(l10n.t('Only a folder on disk can be packed'));
   }
 
   const target = await window.showSaveDialog({
     defaultUri: Uri.file(`${folder.fsPath}.big`),
     filters: { 'BIG archive': ['big'] },
-    saveLabel: 'Pack',
+    saveLabel: l10n.t('Pack'),
   });
 
   if (!target) {
     return;
   }
 
+  if (archiveModel.isReadOnlyUri(target)) {
+    window.showErrorMessage(
+      l10n.t('{0} was not packed: {1} is one of the game\'s own archives, which bigFS keeps read-only. Save it under another name or folder, or turn off the bigfs.protectGameArchives setting.', path.basename(target.fsPath), target.fsPath),
+    );
+
+    return;
+  }
+
   const count = await window.withProgress(
     {
       location: ProgressLocation.Notification,
-      title: `Packing ${path.basename(target.fsPath)}`,
+      title: l10n.t('Packing {0}', path.basename(target.fsPath)),
     },
     () => packFolderInto(folder, target, isSkippedFromPackage),
   );
 
+  archiveModel.getArchiveByPath(target.fsPath)?.forgetFileStamp();
+
   if (count) {
     window.showInformationMessage(
-      `Packed ${formatCount(count, 'file')} into ${path.basename(target.fsPath)}.`,
+      l10n.t('Packed {0} into {1}.', formatCount(count, l10n.t('file'), l10n.t('files')), path.basename(target.fsPath)),
     );
   } else {
     window.showWarningMessage(
-      `${path.basename(folder.fsPath)} holds no files.`,
+      l10n.t('{0} holds no files.', path.basename(folder.fsPath)),
     );
   }
 };
@@ -107,74 +116,8 @@ export const packFolderInto = async (
   return files.length;
 };
 
-const overrideInFolder = async (
-  archiveModel: ArchiveModel,
-  targets: VirtualNode[],
-): Promise<void> => {
-  const [folder] =
-    (await window.showOpenDialog({
-      canSelectFiles: false,
-      canSelectFolders: true,
-      defaultUri: workspace.workspaceFolders?.[0]?.uri,
-      openLabel: 'Copy Here',
-      title: 'Folder of the mod that overrides these files',
-    })) ?? [];
-
-  if (!folder) {
-    return;
-  }
-
-  const fileNodes = targets.flatMap((target) => getFileNodes(target));
-  const destinations = fileNodes.map((node) => ({
-    node,
-    uri: Uri.joinPath(folder, ...node.entryPath.split('/')),
-  }));
-  const existing: string[] = [];
-
-  for (const { node, uri } of destinations) {
-    try {
-      await workspace.fs.stat(uri);
-      existing.push(node.entryPath);
-    } catch {
-    }
-  }
-
-  if (existing.length) {
-    const answer = await window.showWarningMessage(
-      `${formatCount(existing.length, 'file')} already in the folder will be replaced.`,
-      { modal: true, detail: existing.slice(0, 10).join('\n') },
-      'Replace',
-    );
-
-    if (answer !== 'Replace') {
-      return;
-    }
-  }
-
-  await archiveModel.readFiles(destinations, async ({ uri }, content) => {
-    await workspace.fs.writeFile(uri, content);
-  });
-
-  window.showInformationMessage(
-    `Copied ${formatCount(destinations.length, 'file')} into ${path.basename(folder.fsPath)}.`,
-  );
-
-  if (destinations.length === 1) {
-    await commands.executeCommand('vscode.open', destinations[0].uri);
-  }
-};
-
-export const registerModCommands = (
-  register: RegisterNodeCommand,
-  archiveModel: ArchiveModel,
-): Disposable[] => {
-  register('bigfs.overrideInFolder', (targets) =>
-    overrideInFolder(archiveModel, targets),
-  );
-
-  return [
-    registerCommand('bigfs.packFolder', (folder?: Uri) =>
-      folder ? packFolder(folder) : undefined,
-    ),
-  ];
-};
+export const registerModCommands = (archiveModel: ArchiveModel): Disposable[] => [
+  registerCommand('bigfs.packFolder', (folder?: Uri) =>
+    folder ? packFolder(folder, archiveModel) : undefined,
+  ),
+];

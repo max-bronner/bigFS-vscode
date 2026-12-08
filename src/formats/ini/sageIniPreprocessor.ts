@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 const OPERATIONS: Record<string, (a: number, b: number) => number> = {
   ADD: (a, b) => a + b,
   SUBTRACT: (a, b) => a - b,
@@ -52,7 +54,7 @@ export const scanCalls = (content: string, line: number): SageCall[] => {
     }
 
     const error = !(operation in OPERATIONS)
-      ? `'#${match[1]}' is not an arithmetic call; the engine has #ADD, #SUBTRACT, #MULTIPLY and #DIVIDE`
+      ? l10n.t('\'#{0}\' is not an arithmetic call; the engine has #ADD, #SUBTRACT, #MULTIPLY and #DIVIDE', match[1])
       : close < 0
         ? `#${operation} is missing its closing ')'`
         : operands.length !== 2
@@ -92,13 +94,13 @@ const evaluateOperand = (
   const body = lookupMacro(text)?.trim();
 
   if (body === undefined) {
-    return { error: `'${text}' is neither a number nor a known macro` };
+    return { error: l10n.t('\'{0}\' is neither a number nor a known macro', text) };
   }
 
   const key = text.toLowerCase();
 
   if (chain.includes(key) || chain.length >= MAX_CHAIN) {
-    return { error: `'${text}' refers to itself through other macros` };
+    return { error: l10n.t('\'{0}\' refers to itself through other macros', text) };
   }
 
   const bodyNumber = parseNumber(body);
@@ -117,7 +119,7 @@ const evaluateOperand = (
     return evaluateOperand(body, lookupMacro, [...chain, key]);
   }
 
-  return { error: `'${text}' stands for '${body}', which is not a number` };
+  return { error: l10n.t('\'{0}\' stands for \'{1}\', which is not a number', text, body) };
 };
 
 export const evaluateCall = (

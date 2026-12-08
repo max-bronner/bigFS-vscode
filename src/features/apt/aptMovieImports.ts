@@ -15,6 +15,7 @@ import { toMovieKey } from './aptLibrary';
 import { describeError } from '../../core/errors';
 import { readEngineAnswers } from './aptEngineAnswers';
 import type { PreviewSettingsStore } from '../../platform/webview/createPreviewSettingsStore';
+import { l10n } from '../../core/l10n';
 
 const listCodeStrings = (code: readonly AptInstruction[]): string[] =>
   code.flatMap(({ operand }) => {
@@ -226,10 +227,10 @@ export const createAptMovieImports = ({
 
       if (reads.length) {
         walk.status?.(
-          `Reading imported movies: ${reads
+          l10n.t('Reading imported movies: {0}{1}…', reads
             .slice(0, 4)
             .map(([key]) => key)
-            .join(', ')}${reads.length > 4 ? ` and ${reads.length - 4} more` : ''}…`,
+            .join(', '), reads.length > 4 ? l10n.t(' and {0} more', reads.length - 4) : ''),
         );
       }
 
@@ -309,13 +310,13 @@ export const createAptMovieImports = ({
       const location = await library.locate(key, from);
 
       if (!location) {
-        return failed(`no install holds ${key}.apt`);
+        return failed(l10n.t('no install holds {0}.apt', key));
       }
 
       const source = await getImportedMovie(location);
 
       if (!source) {
-        return failed(`${key}.apt at ${location.origin} does not read`);
+        return failed(l10n.t('{0}.apt at {1} does not read', key, location.origin));
       }
 
       const walk = createWalk(sentTextures, sentMovies, from);
@@ -347,7 +348,7 @@ export const createAptMovieImports = ({
     sentMovies: Map<string, string>,
     progress?: MovieProgress,
   ): Promise<MovieMessage> => {
-    progress?.status(`Reading ${document.name}…`);
+    progress?.status(l10n.t('Reading {0}…', document.name));
 
     const root = await document.build();
     const walk = createWalk(sentTextures, sentMovies, document.uri);
@@ -380,9 +381,9 @@ export const createAptMovieImports = ({
     const { movies, library: sent, textures, unresolved, origins } = walk;
 
     const imports = attempted
-      ? `imports ${attempted - unresolved.length} of ${attempted} resolved across ${movies.size - 1} movies` +
+      ? l10n.t('imports {0} of {1} resolved across {2} movies', attempted - unresolved.length, attempted, movies.size - 1) +
         (unresolved.length
-          ? ` (unresolved: ${unresolved.slice(0, 6).join(', ')}${unresolved.length > 6 ? '…' : ''})`
+          ? l10n.t(' (unresolved: {0}{1})', unresolved.slice(0, 6).join(', '), unresolved.length > 6 ? '…' : '')
           : '')
       : '';
 

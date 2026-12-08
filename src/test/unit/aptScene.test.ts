@@ -253,6 +253,13 @@ suite('APT button picking', () => {
     assert.strictEqual(findPointerTargetAt(hits, [120, 50]), undefined);
   });
 
+  test('an empty mask over a button leaves it clickable, as it leaves it drawn', () => {
+    const [hit] = [hitArea('button', [1, 0, 0, 1, 100, 50])];
+
+    hit.leaf.masks = [[]];
+    assert.strictEqual(findPointerTargetAt([hit], [105, 52]), 'button');
+  });
+
   test('the placement scales the area', () => {
     const hits = [hitArea('button', [2, 0, 0, 2, 0, 0])];
 

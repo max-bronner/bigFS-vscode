@@ -1,3 +1,5 @@
+import { l10n } from './l10n';
+
 const HIGH_CONTROLS =
   '\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f' +
   '\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178';
@@ -70,12 +72,33 @@ export const encodeWindows1252 = (
 
     if (replacement === undefined) {
       throw new Error(
-        `${JSON.stringify(char)} cannot be written in Windows-1252`,
+        l10n.t('{0} cannot be written in Windows-1252', JSON.stringify(char)),
       );
     }
 
     return replacement;
   });
+
+export const encodeIniText = (text: string): Uint8Array =>
+  Uint8Array.from(Array.from(text), (char) => {
+    const code = char.charCodeAt(0);
+
+    return code < 0x100 ? code : (UPPER_HALF.get(char) ?? 0x3f);
+  });
+
+const LATIN1_CONTROLS = /[\x80-\x9f]/g;
+
+const HIGH_CHARACTERS = new RegExp(
+  `[${Array.from(HIGH_CONTROLS).filter((char) => char.charCodeAt(0) > 0xff).join('')}]`,
+  'g',
+);
+
+export const matchDocumentEncoding = (text: string, encoding: string): string =>
+  encoding === 'iso88591'
+    ? text.replace(HIGH_CHARACTERS, (char) => String.fromCharCode(UPPER_HALF.get(char)!))
+    : encoding === 'windows1252'
+      ? text.replace(LATIN1_CONTROLS, (char) => HIGH_CONTROLS[char.charCodeAt(0) - 0x80])
+      : text;
 
 export const findUnencodableCharacters = (text: string): string[] => [
   ...new Set(

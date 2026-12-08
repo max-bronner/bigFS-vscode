@@ -16,12 +16,27 @@ const pickId = (ids: readonly number[], at: number, tableLength: number): number
   return id < tableLength ? id : undefined;
 };
 
-export const groupTriangles = (
+export const pickTriangleGroup = (
   pass: W3dMaterialPass,
   { indices }: W3dMaterialGeometry,
+  { textures, shaders, fxMaterials, vertexMaterials }: W3dMeshMaterials,
+  triangle: number,
+): MaterialGroup => ({
+  texture: pickId(pass.stages[0]?.textureIds ?? [], triangle, textures.length),
+  detailTexture: pickId(pass.stages[1]?.textureIds ?? [], triangle, textures.length),
+  shader: pickId(pass.shaderIds, triangle, shaders.length),
+  fxMaterial: pickId(pass.fxMaterialIds, triangle, fxMaterials.length),
+  vertexMaterial: pickId(pass.vertexMaterialIds, indices[triangle * 3], vertexMaterials.length),
+  triangles: [triangle],
+});
+
+export const groupTriangles = (
+  pass: W3dMaterialPass,
+  geometry: W3dMaterialGeometry,
   materials: W3dMeshMaterials,
   isSplit: boolean,
 ): MaterialGroup[] => {
+  const { indices } = geometry;
   const textureIds = pass.stages[0]?.textureIds ?? [];
   const detailTextureIds = pass.stages[1]?.textureIds ?? [];
   const vertexMaterialIds = pass.vertexMaterialIds;
@@ -48,16 +63,12 @@ export const groupTriangles = (
   const groups = new Map<string, MaterialGroup>();
 
   for (let triangle = 0; triangle * 3 < indices.length; triangle++) {
-    const texture = pickId(textureIds, triangle, textures.length);
-    const detailTexture = pickId(detailTextureIds, triangle, textures.length);
-    const shader = pickId(pass.shaderIds, triangle, shaders.length);
-    const fxMaterial = pickId(pass.fxMaterialIds, triangle, fxMaterials.length);
-    const vertexMaterial = pickId(vertexMaterialIds, indices[triangle * 3], vertexMaterials.length);
-    const key = `${texture}|${detailTexture}|${shader}|${fxMaterial}|${vertexMaterial}`;
+    const found = pickTriangleGroup(pass, geometry, materials, triangle);
+    const key = `${found.texture}|${found.detailTexture}|${found.shader}|${found.fxMaterial}|${found.vertexMaterial}`;
     let group = groups.get(key);
 
     if (!group) {
-      group = { texture, detailTexture, shader, fxMaterial, vertexMaterial, triangles: [] };
+      group = { ...found, triangles: [] };
       groups.set(key, group);
     }
     group.triangles.push(triangle);

@@ -1,6 +1,7 @@
 import type { Uri, Webview } from 'vscode';
 import { getPageBundleOptions } from '../../platform/webview/pageBundle';
 import { renderWebviewPage } from '../../platform/webview/webviewPage';
+import { l10n } from '../../core/l10n';
 
 const STYLE = `
   body { padding: 0 10px 10px; color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vscode-font-family); }
@@ -50,29 +51,29 @@ const STYLE = `
 `;
 
 const BODY = `
-  <div class="mode" role="group" aria-label="Search in">
-    <button id="modeText" aria-pressed="true" title="Search the text of the INI, STR, WND and other text entries">Contents</button>
-    <button id="modeNames" aria-pressed="false" title="Search the paths of every entry, of any kind">File names</button>
+  <div class="mode" role="group" aria-label="${l10n.t('Search in')}">
+    <button id="modeText" aria-pressed="true" title="${l10n.t('Search the text of the INI, STR, WND and other text entries')}">${l10n.t('Contents')}</button>
+    <button id="modeNames" aria-pressed="false" title="${l10n.t('Search the paths of every entry, of any kind')}">${l10n.t('File names')}</button>
   </div>
   <div class="field">
-    <input id="query" placeholder="Search" aria-label="Search" spellcheck="false">
+    <input id="query" placeholder="${l10n.t('Search')}" aria-label="${l10n.t('Search')}" spellcheck="false">
     <span class="toggles">
-      <button id="case" title="Match Case" aria-pressed="false">Aa</button>
-      <button id="word" title="Match Whole Word" aria-pressed="false"><u>ab</u></button>
-      <button id="regex" title="Use Regular Expression" aria-pressed="false">.*</button>
+      <button id="case" title="${l10n.t('Match Case')}" aria-pressed="false">Aa</button>
+      <button id="word" title="${l10n.t('Match Whole Word')}" aria-pressed="false"><u>ab</u></button>
+      <button id="regex" title="${l10n.t('Use Regular Expression')}" aria-pressed="false">.*</button>
     </span>
   </div>
   <div class="details-bar">
-    <button id="cancel" hidden>Cancel</button>
-    <button id="detailsToggle" title="Toggle Search Details" aria-label="Toggle Search Details" aria-expanded="false" aria-controls="details">…</button>
+    <button id="cancel" hidden>${l10n.t('Cancel')}</button>
+    <button id="detailsToggle" title="${l10n.t('Toggle Search Details')}" aria-label="${l10n.t('Toggle Search Details')}" aria-expanded="false" aria-controls="details">…</button>
   </div>
   <div id="details" hidden>
-    <label for="include">files to include</label>
-    <input id="include" placeholder="e.g. *.ini, data/ini" spellcheck="false">
-    <label for="exclude">files to exclude</label>
-    <input id="exclude" placeholder="e.g. data/lang/**" spellcheck="false">
+    <label for="include">${l10n.t('files to include')}</label>
+    <input id="include" placeholder="${l10n.t('e.g. *.ini, data/ini')}" spellcheck="false">
+    <label for="exclude">${l10n.t('files to exclude')}</label>
+    <input id="exclude" placeholder="${l10n.t('e.g. data/lang/**')}" spellcheck="false">
     <div class="row" id="contextRow">
-      <label for="context" style="margin:0">Context lines</label>
+      <label for="context" style="margin:0">${l10n.t('Context lines')}</label>
       <input id="context" type="number" min="0" max="10" value="2">
     </div>
   </div>

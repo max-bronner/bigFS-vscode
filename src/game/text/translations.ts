@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 const LANGUAGES = [
   'english',
   'german',
@@ -54,7 +56,7 @@ export const detectTableLanguage = (path: string, csfLanguage?: number): string 
     return named;
   }
   if (csfLanguage !== undefined) {
-    return CSF_LANGUAGES[csfLanguage] ?? `language ${csfLanguage}`;
+    return CSF_LANGUAGES[csfLanguage] ?? l10n.t('language {0}', csfLanguage);
   }
   return 'unknown';
 };

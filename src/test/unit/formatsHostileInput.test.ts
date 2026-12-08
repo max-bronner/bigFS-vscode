@@ -17,7 +17,12 @@ import { Vp6Movie, parseVp6 } from '../../formats/vp6/container';
 import { skin } from '../../formats/w3d/w3dPose';
 import type { Pose } from '../../formats/w3d/w3dPose';
 import type { SceneMesh } from '../../formats/w3d/w3dScene';
-import { buildMap } from './mapSynth';
+import {
+  buildBlendTilePayload,
+  buildMap,
+  buildStandingWaterPayload,
+  buildTerrainMap,
+} from './mapSynth';
 import { loadSageIniSchema } from './loadSageIniSchema';
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -333,6 +338,54 @@ suite('Hostile input to the format parsers', () => {
       };
 
       assert.strictEqual(parseCsf(writeCsf(file)).labels[0].strings[0].text, text);
+    });
+  });
+
+  suite('map terrain chunks', () => {
+    const expectProblem = (name: string, version: number, payload: Uint8Array, message: RegExp) => {
+      const bytes = buildTerrainMap(2, 2, [], [{ name, version, payload }]);
+      const map = parseMap(bytes);
+
+      assert.match(map.problems.join('\n'), message);
+      assert.strictEqual(map.blendTiles, undefined);
+      assert.strictEqual(map.standingWater, undefined);
+      assert.deepStrictEqual(map.body, bytes);
+    };
+    const blendTiles = (patch?: (view: DataView) => void, extra: number[] = []) => {
+      const payload = Uint8Array.from([
+        ...buildBlendTilePayload(8, {
+          width: 2,
+          height: 2,
+          classes: [{ firstTile: 0, tileCount: 4, width: 2, name: 'Grass' }],
+          blendRecords: [{ tile: 0, horizontal: true }],
+        }),
+        ...extra,
+      ]);
+
+      patch?.(new DataView(payload.buffer));
+      return payload;
+    };
+    const CLASS_COUNT_AT = 4 + 4 * 8 + 2 + 12;
+
+    test('BlendTileData counts past the bytes present fail with a message before allocating', () => {
+      expectProblem('BlendTileData', 8, blendTiles((view) => view.setInt32(CLASS_COUNT_AT - 8, 0x7fffffff, true)), /blend records need/);
+      expectProblem('BlendTileData', 8, blendTiles((view) => view.setInt32(CLASS_COUNT_AT, 0x7fffffff, true)), /texture classes need/);
+      expectProblem('BlendTileData', 8, blendTiles((view) => view.setInt32(CLASS_COUNT_AT, -1, true)), /negative texture classes/);
+      expectProblem('BlendTileData', 8, blendTiles((view) => view.setUint32(0, 0xffffffff, true)), /4294967295 cells for 2×2/);
+    });
+
+    test('BlendTileData with a wrong marker, bytes left over or cut short fails with a message', () => {
+      expectProblem('BlendTileData', 8, blendTiles((view) => view.setUint32(view.byteLength - 4, 0xdeadbeef, true)), /lacks its marker/);
+      expectProblem('BlendTileData', 8, blendTiles(undefined, [0]), /1 bytes left/);
+      expectProblem('BlendTileData', 8, blendTiles().subarray(0, 30), /cells need 32 bytes, 26 remain/);
+    });
+
+    test('StandingWaterAreas counts past the bytes present fail with a message', () => {
+      const area = { name: 'Lake', height: 5, points: [[0, 0], [1, 0], [1, 1]] as [number, number][] };
+
+      expectProblem('StandingWaterAreas', 2, buildStandingWaterPayload([area], 0xffffffff), /areas cannot fit/);
+      expectProblem('StandingWaterAreas', 2, buildStandingWaterPayload([{ ...area, pointCount: 0xffffffff }]), /points cannot fit/);
+      expectProblem('StandingWaterAreas', 2, buildStandingWaterPayload([{ ...area, flag: 7 }]), /additive blend byte 7/);
     });
   });
 

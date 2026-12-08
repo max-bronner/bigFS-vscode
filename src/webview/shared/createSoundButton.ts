@@ -1,6 +1,7 @@
 import type { PlaySoundRequest } from '../../core/soundClip';
 import { element } from './element';
 import { pageSoundPlayer } from './pageSoundPlayer';
+import { l10n } from '../../core/l10n';
 
 const getOpenKeyName = (): string =>
   /mac|iphone|ipad/i.test(navigator.platform) ? 'Cmd' : 'Ctrl';
@@ -52,7 +53,7 @@ export const createSoundButton = (
     live.textContent = active ? '■' : '▶';
     live.title = failed
       ? error
-      : `${active ? 'Stop' : 'Play'} ${name}. ${getOpenKeyName()}+click opens the file.`;
+      : l10n.t('{0} {1}. {2}+click opens the file.', active ? l10n.t('Stop') : l10n.t('Play'), name, getOpenKeyName());
   };
 
   button.onclick = (event) => pageSoundPlayer.press(name, event, post);

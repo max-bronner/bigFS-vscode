@@ -13,6 +13,7 @@ import {
   isNameTokenAt,
   getScopedNamespaces,
 } from './sageReferenceFields';
+import { l10n } from '../../core/l10n';
 
 export type KeywordKind = 'block' | 'field';
 
@@ -118,7 +119,7 @@ export const createSageIniSchema = (
 
   if (file?.version !== 4) {
     throw new Error(
-      `Unsupported SAGE INI schema version: ${String(file?.version)}`,
+      l10n.t('Unsupported SAGE INI schema version: {0}', String(file?.version)),
     );
   }
 

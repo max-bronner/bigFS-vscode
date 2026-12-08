@@ -11,6 +11,7 @@ interface RendererModule {
     setModel(scene: ModelScene | undefined): void;
     setPose(pose: Pose | undefined): void;
     draw(viewProjection: number[], options: unknown): void;
+    dispose(): void;
   };
 }
 
@@ -140,6 +141,21 @@ const DRAW_OPTIONS = { light: [0, 0, 1], showBones: false };
 suite('Model renderer', () => {
   const { createModelRenderer } = loadRenderer();
 
+  test('a disposed renderer frees its bone and box buffers, which clearing its model leaves', () => {
+    const { gl, calls } = createLoggingContext();
+    const renderer = createModelRenderer(gl);
+
+    renderer.setModel(buildScene([unbound(4)]));
+    renderer.setModel(undefined);
+
+    const freedWithModel = callsTo(calls, 'deleteBuffer').length;
+
+    renderer.dispose();
+
+    assert.ok(freedWithModel > 0);
+    assert.strictEqual(callsTo(calls, 'deleteBuffer').length, freedWithModel + 2);
+  });
+
   test('a mesh too large to draw does not shift the pose onto its neighbours', () => {
     const { gl, updates } = createRecordingContext(false);
     const renderer = createModelRenderer(gl);
@@ -169,7 +185,7 @@ suite('Model renderer', () => {
     assert.deepStrictEqual(draws, [skinned.indices.length]);
   });
 
-  test('each draw of a mesh draws once, blended ones last and by sort level', () => {
+  test('each draw of a mesh draws once, blended ones last and the higher sort level first', () => {
     const { gl, draws } = createRecordingContext(true);
     const renderer = createModelRenderer(gl);
     const drawOf = (count: number, surface: Partial<typeof DEFAULT_SURFACE>) => ({
@@ -193,7 +209,22 @@ suite('Model renderer', () => {
     );
     renderer.draw([], DRAW_OPTIONS);
 
-    assert.deepStrictEqual(draws, [9, 6, 3]);
+    assert.deepStrictEqual(draws, [9, 3, 6]);
+  });
+
+  test('blended meshes of no sort level draw the farthest from the eye first', () => {
+    const { gl, draws } = createRecordingContext(true);
+    const renderer = createModelRenderer(gl);
+    const at = (z: number, count: number): SceneMesh => ({
+      ...unbound(3),
+      positions: Float32Array.of(0, 0, z, 1, 0, z, 0, 1, z),
+      draws: [{ pass: 0, indices: new Uint32Array(count), surface: { ...DEFAULT_SURFACE, blend: 'alpha' }, textured: false }],
+    });
+
+    renderer.setModel(buildScene([at(50, 3), at(-50, 6)]));
+    renderer.draw([], DRAW_OPTIONS);
+
+    assert.deepStrictEqual(draws, [6, 3]);
   });
 
   test('a faded rigid mesh draws at its opacity after the opaque ones', () => {

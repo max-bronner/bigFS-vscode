@@ -1,5 +1,6 @@
 import { execFile } from 'child_process';
 import { readdir, readFile } from 'fs/promises';
+import { homedir } from 'os';
 import * as path from 'path';
 
 export type GameId = 'bfme' | 'bfme2' | 'rotwk';
@@ -342,3 +343,33 @@ export const findInstalls = async (
     )
     .map(({ install }) => install);
 };
+
+export interface InstallLookupOptions {
+  fresh?: boolean;
+}
+
+export const createInstallLookup = (
+  find: () => Promise<FoundInstall[]>,
+): ((options?: InstallLookupOptions) => Promise<FoundInstall[]>) => {
+  let lookup: Promise<FoundInstall[]> | undefined;
+
+  return ({ fresh = false } = {}) => {
+    if (fresh || !lookup) {
+      const started: Promise<FoundInstall[]> = find().catch((error: unknown) => {
+        if (lookup === started) {
+          lookup = undefined;
+        }
+        throw error;
+      });
+
+      lookup = started;
+    }
+    return lookup;
+  };
+};
+
+export const findMachineInstalls = createInstallLookup(() =>
+  findInstalls(
+    createSystemHost({ platform: process.platform, env: process.env, home: homedir() }),
+  ),
+);

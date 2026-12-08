@@ -6,9 +6,10 @@ import type { FxListDef } from '../formats/particles/particleIni';
 import type { IniDefinition } from '../formats/particles/particleDefinitions';
 import type { ParticleDef } from '../formats/particles/particleDef';
 import { encodePng } from '../node/png';
-import { decodeDds, decodeTga } from '../formats/texture/textureTools';
+import { decodeTexture } from '../formats/texture/textureTools';
 import type { SageIniIndex } from './ini/sageIniIndex';
 import { readWorkspaceText } from './ini/workspaceText';
+import { l10n } from '../core/l10n';
 
 const MAX_REFERENCES = 64;
 
@@ -114,7 +115,7 @@ export class EffectLibrary {
 
       if (!found) {
         notes.add(
-          `${next.list ? 'FX list' : 'Particle system'} ${next.name} was not found`,
+          l10n.t('{0} {1} was not found', next.list ? l10n.t('FX list') : l10n.t('Particle system'), next.name),
         );
         continue;
       }
@@ -194,9 +195,7 @@ export class EffectLibrary {
           const bytes = await this.locator.read(candidate, this.near);
 
           if (bytes) {
-            const image = (
-              /\.dds$/i.test(candidate) ? decodeDds(bytes) : decodeTga(bytes)
-            ).levels[0];
+            const image = decodeTexture(candidate, bytes).levels[0];
 
             return `data:image/png;base64,${Buffer.from(encodePng(image)).toString('base64')}`;
           }

@@ -1,5 +1,6 @@
 import { getVsCodeApi } from '../shared/vscodeApi';
 import type { FromVideoPage, ToVideoPage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromVideoPage>();
 const video = document.getElementById('video') as HTMLVideoElement;
@@ -19,7 +20,7 @@ const postError = () =>
   vscode.postMessage({
     kind: 'error',
     message:
-      'This video cannot be read here; install FFmpeg, or convert it to WebM first',
+      l10n.t('This video cannot be read here; install FFmpeg, or convert it to WebM first'),
   });
 
 if (video.error) {
@@ -50,7 +51,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToVideoPage>) => {
             data.height,
           ).data;
 
-          status.textContent = `Frame ${data.index + 1}`;
+          status.textContent = l10n.t('Frame {0}', data.index + 1);
           vscode.postMessage({
             kind: 'frame',
             index: data.index,

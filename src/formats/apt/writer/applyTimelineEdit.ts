@@ -7,6 +7,7 @@ import type { AptEdit, EditResult } from './aptEdit';
 import { AptImage } from './aptImage';
 import { getTimelineFields } from './frameItems';
 import { encodePlaceSpec } from './placeObjectWords';
+import { l10n } from '../../../core/l10n';
 
 export type TimelineEdit = Extract<
   AptEdit,
@@ -89,7 +90,7 @@ export const applyTimelineEdit = (
       });
 
       if (!edit.frames.length) {
-        throw new Error('A timeline keeps at least one frame');
+        throw new Error(l10n.t('A timeline keeps at least one frame'));
       }
       image.setU32(pointerAt, image.appendWords(words));
       image.setU32(countAt, edit.frames.length);

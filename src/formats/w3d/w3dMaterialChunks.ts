@@ -34,6 +34,7 @@ export type W3dFxValue = string | number | boolean | number[];
 
 export interface W3dFxMaterial {
   shaderName: string;
+  technique?: number;
   properties: Map<string, W3dFxValue>;
 }
 
@@ -204,11 +205,13 @@ const readFxProperty = (
 
 const readFxMaterial = (payload: Uint8Array): W3dFxMaterial => {
   let shaderName = "";
+  let technique: number | undefined;
   const properties = new Map<string, W3dFxValue>();
 
   for (const { type, payload: part } of readChunks(payload)) {
     if (type === CHUNK.SHADER_MATERIAL_HEADER && part.length >= SHADER_MATERIAL_HEADER_SIZE) {
       shaderName = readName(part, 1, 32);
+      technique = new DataView(part.buffer, part.byteOffset, part.byteLength).getUint32(33, true);
     } else if (type === CHUNK.SHADER_MATERIAL_PROPERTY) {
       const property = readFxProperty(part);
 
@@ -218,7 +221,7 @@ const readFxMaterial = (payload: Uint8Array): W3dFxMaterial => {
     }
   }
 
-  return { shaderName, properties };
+  return technique === undefined ? { shaderName, properties } : { shaderName, technique, properties };
 };
 
 const readStage = (payload: Uint8Array): W3dTextureStage => {

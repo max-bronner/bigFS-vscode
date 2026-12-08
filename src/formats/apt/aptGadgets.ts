@@ -1,3 +1,5 @@
+import { l10n } from '../../core/l10n';
+
 export type GadgetKind =
   | 'slider'
   | 'checkbox'
@@ -71,7 +73,7 @@ export const classifySurface = (vars: SurfaceVars): GadgetInfo | undefined => {
     kind,
     label:
       kind === 'unknown'
-        ? `[engine surface: ${type}]`
+        ? l10n.t('[engine surface: {0}]', type)
         : `[${kind}${image && kind === 'image' ? `: ${image}` : ''}]`,
   };
 };
@@ -125,15 +127,6 @@ export const getRange = (min: unknown, max: unknown): [number, number] => {
 
 export const clamp = (value: number, [low, high]: [number, number]): number =>
   Math.min(high, Math.max(low, value));
-
-export const valueAt = (
-  x: number,
-  width: number,
-  range: [number, number],
-): number =>
-  width > 0
-    ? Math.round(range[0] + clamp(x / width, [0, 1]) * (range[1] - range[0]))
-    : range[0];
 
 export const getFillFraction = (value: number, range: [number, number]): number =>
   range[1] > range[0] ? clamp((value - range[0]) / (range[1] - range[0]), [0, 1]) : 0;

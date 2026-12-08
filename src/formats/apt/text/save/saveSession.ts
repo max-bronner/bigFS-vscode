@@ -13,6 +13,7 @@ import { movieToText } from '../fromMovie';
 import type { MovieText, ScriptText } from '../textModel';
 import { TextSaveError } from './textSaveError';
 import { describeError } from '../../../../core/errors';
+import { l10n } from '../../../../core/l10n';
 
 export interface ScriptSite {
   block: number;
@@ -138,7 +139,7 @@ export const createSaveSession = (
     compile(script, line) {
       if (script.mode === 'listing') {
         throw new TextSaveError(
-          'A listing cannot be compiled; write the script in an ```as fence',
+          l10n.t('A listing cannot be compiled; write the script in an ```as fence'),
           script.line ?? line,
         );
       }
@@ -153,7 +154,7 @@ export const createSaveSession = (
         return start;
       } catch (error) {
         throw new TextSaveError(
-          `The script does not compile: ${describeError(error)}`,
+          l10n.t('The script does not compile: {0}', describeError(error)),
           script.line ?? line,
         );
       }

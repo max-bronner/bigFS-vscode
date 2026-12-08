@@ -1,4 +1,4 @@
-import { ConfigurationTarget, window, workspace } from 'vscode';
+import { ConfigurationTarget, window, workspace, l10n } from 'vscode';
 import type { ExtensionContext, Uri } from 'vscode';
 import { followActiveTab } from './followActiveTab';
 import { revealEntry } from './revealEntry';
@@ -45,6 +45,7 @@ export const registerExplorer = (
   void setContextKey('gameView', isGameViewShown());
   context.subscriptions.push(
     fileSystemProvider,
+    treeDataProvider,
     registerCommand('bigfs.showGameView', () => showView(true)),
     registerCommand('bigfs.showArchiveView', () => showView(false)),
     onDidChangeSetting([settings.explorerView], () => {
@@ -96,7 +97,7 @@ export const registerExplorer = (
     workspace.onDidSaveTextDocument(async (document) => {
       if (document.uri.scheme === SCHEME) {
         window.setStatusBarMessage(
-          `BIG archive updated: ${document.uri.path}`,
+          l10n.t('BIG archive updated: {0}', document.uri.path),
           4000,
         );
       }

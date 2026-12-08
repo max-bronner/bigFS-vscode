@@ -1,8 +1,9 @@
 import * as assert from 'assert';
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
+import { link, mkdtemp, open, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import path from 'path';
 import {
+  MAX_INDEX_TABLE_LENGTH,
   readArchiveIndexTable,
   readEntryData,
   writeArchiveFile,
@@ -218,6 +219,40 @@ suite('Archive rewrites', () => {
 
     assert.strictEqual(fits, false);
     assert.deepStrictEqual(await readFile(archivePath), original);
+  });
+
+  test('never writes in place through a hard link, whose other name may be a game archive', async () => {
+    const archivePath = path.join(directory, 'large.big');
+    const original = buildShippedArchive([
+      [Buffer.from('a.ini'), 'Object A'],
+      [Buffer.from('b.ini'), 'next'],
+    ]);
+
+    await writeFile(archivePath, original);
+    await link(archivePath, path.join(directory, 'INI.big'));
+
+    const { entries } = await readArchiveIndexTable(archivePath);
+    const fits = await writeEntryInPlace(archivePath, entries[0], Buffer.from('Object Z'));
+
+    assert.strictEqual(fits, false);
+    assert.deepStrictEqual(await readFile(path.join(directory, 'INI.big')), original);
+  });
+
+  test('refuses an index table longer than it reads, before allocating it', async () => {
+    const archivePath = path.join(directory, 'crafted.big');
+    const header = Buffer.alloc(16);
+    const dataOffset = 16 + MAX_INDEX_TABLE_LENGTH + 1;
+
+    header.write('BIGF', 0, 'latin1');
+    header.writeUInt32BE(dataOffset, 12);
+
+    const file = await open(archivePath, 'w');
+
+    await file.write(header, 0, header.length, 0);
+    await file.truncate(dataOffset);
+    await file.close();
+
+    await assert.rejects(readArchiveIndexTable(archivePath), /Index table of \d+ bytes is longer/);
   });
 
   test('grows the last entry, and the header size with it', async () => {

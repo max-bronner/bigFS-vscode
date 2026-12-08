@@ -1,5 +1,6 @@
 import { CONVERTER_FILE_TYPES } from './converterFileTypes';
 import type { ConverterKind } from './converterFileTypes';
+import { l10n } from './l10n';
 
 export interface GivenConverterFile<T> {
   file: T;
@@ -41,7 +42,7 @@ export const assignConverterFiles = <T>(
       if (folder !== undefined) {
         skippedInFolder.set(folder, (skippedInFolder.get(folder) ?? 0) + 1);
       } else {
-        skipped.push(takers.length ? `${name} (more than one converter takes it)` : name);
+        skipped.push(takers.length ? l10n.t('{0} (more than one converter takes it)', name) : name);
       }
       continue;
     }
@@ -62,7 +63,7 @@ export const assignConverterFiles = <T>(
   }
 
   for (const [folder, count] of skippedInFolder) {
-    skipped.push(`${count} other ${count === 1 ? 'file' : 'files'} in ${folder}`);
+    skipped.push(l10n.t('{0} other {1} in {2}', count, count === 1 ? l10n.t('file') : l10n.t('files'), folder));
   }
   return { added, skipped, duplicates };
 };

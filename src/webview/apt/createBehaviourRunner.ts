@@ -5,6 +5,8 @@ import type {
 import type { StageHost } from './avm/value';
 import { isTimeline } from './instance';
 import type { Instance } from './instance';
+import { formatCount } from '../../core/messages';
+import { l10n } from '../../core/l10n';
 
 const MAX_CHAIN = 16;
 
@@ -15,7 +17,7 @@ export type BehaviourRunner = (
 ) => void;
 
 const describeCommand = (command: TimelineCommand): string => {
-  const on = command.target.length ? ` on ${command.target.join('.')}` : '';
+  const on = command.target.length ? l10n.t(' on {0}', command.target.join('.')) : '';
 
   if (command.op !== 'goto') {
     return command.op + on;
@@ -24,7 +26,7 @@ const describeCommand = (command: TimelineCommand): string => {
   const where =
     command.label !== undefined
       ? `"${command.label}"`
-      : `frame ${command.frame}`;
+      : l10n.t('frame {0}', command.frame);
 
   return `${command.play ? 'gotoAndPlay' : 'gotoAndStop'} ${where}${on}`;
 };
@@ -106,15 +108,15 @@ export const createBehaviourRunner = (
           done.push(describeCommand(command));
         } else {
           done.push(
-            `${describeCommand(command)} (no ${command.target.join('.')})`,
+            l10n.t('{0} (no {1})', describeCommand(command), command.target.join('.')),
           );
         }
       }
       if (why !== 'frame') {
         log(
-          `${why}: ${done.join(', ') || 'nothing to run'}` +
+          `${why}: ${done.join(', ') || l10n.t('nothing to run')}` +
             (behaviour.skipped
-              ? ` · ${behaviour.skipped} statement${behaviour.skipped === 1 ? '' : 's'} not run${behaviour.conditional ? ' (conditional)' : ''}`
+              ? l10n.t(' · {0} not run{1}', formatCount(behaviour.skipped, l10n.t('statement'), l10n.t('statements')), behaviour.conditional ? l10n.t(' (conditional)') : '')
               : ''),
         );
       }

@@ -227,4 +227,17 @@ suite('VP6 encoder', () => {
   test('an empty file says so', () => {
     assert.throws(() => new Vp6Movie(new Uint8Array(0)), /empty/);
   });
+
+  test('a movie of more frames than a call takes arguments is still written', () => {
+    const colour = Uint8Array.from([1, 2, 3, 4, 5]);
+    const bytes = writeVp6({
+      width: 16,
+      height: 16,
+      rateNumerator: 30,
+      rateDenominator: 1,
+      frames: Array.from({ length: 200000 }, () => ({ colour, isKey: false })),
+    });
+
+    assert.strictEqual(new DataView(bytes.buffer).getUint32(20, true), 16);
+  });
 });

@@ -32,6 +32,8 @@ export interface W3dSurface {
   opacity: number;
   unlit: boolean;
   modulate2x: boolean;
+  modulate2xWithOverbright: boolean;
+  effectLit: boolean;
   vertexColour?: W3dVertexColourUse;
   detailColor: number;
   detailAlpha: number;
@@ -75,6 +77,8 @@ export const DEFAULT_SURFACE: W3dSurface = {
   opacity: 1,
   unlit: false,
   modulate2x: false,
+  modulate2xWithOverbright: false,
+  effectLit: false,
   detailColor: 0,
   detailAlpha: 0,
   bumpOffset: false,

@@ -117,9 +117,7 @@ export const setMember = (
     if (name.toLowerCase() === 'length') {
       const length = Math.max(0, Math.trunc(toNumber(value)) || 0);
 
-      for (let at = length; at < toInt32(object.get('length')); at++) {
-        object.delete(String(at));
-      }
+      object.deleteIndexesFrom(length);
       object.define('length', length);
       return;
     }

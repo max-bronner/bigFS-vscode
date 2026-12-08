@@ -3,6 +3,7 @@ import { mergeGameText } from './gameText';
 import type { FromPage, PageMovie, ToPage, TexturePixels } from './protocol';
 import { toMovieKey, findMovieNamed } from './resolve';
 import { state } from './state';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromPage>();
 
@@ -67,7 +68,7 @@ export const movieArrived = (
   }
 
   const movie = data.error ? undefined : findMovieNamed(data.name);
-  const result = movie ?? data.error ?? 'the editor sent nothing';
+  const result = movie ?? data.error ?? l10n.t('the editor sent nothing');
 
   callers.forEach((done) => done(result));
 };

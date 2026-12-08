@@ -1,4 +1,4 @@
-import { Position, Range, WorkspaceEdit } from 'vscode';
+import { Position, Range, WorkspaceEdit, l10n } from 'vscode';
 import type { RenameProvider, TextDocument } from 'vscode';
 import type { SageIniDocuments } from '../../../services/ini/sageIniDocuments';
 import type { SageIniIndex } from '../../../services/ini/sageIniIndex';
@@ -63,7 +63,7 @@ export const createSageIniRenameProvider = (
       (!symbol.namespaces.length && !index.findMacro(symbol.name))
     ) {
       throw new Error(
-        'Only a definition, a reference or a macro can be renamed',
+        l10n.t('Only a definition, a reference or a macro can be renamed'),
       );
     }
 
@@ -72,7 +72,7 @@ export const createSageIniRenameProvider = (
 
   async provideRenameEdits(document, position, newName) {
     if (!NAME_PATTERN.test(newName)) {
-      throw new Error(`'${newName}' cannot be a name: it would split the line`);
+      throw new Error(l10n.t('\'{0}\' cannot be a name: it would split the line', newName));
     }
 
     const symbol = await findSymbol(documents, document, position);

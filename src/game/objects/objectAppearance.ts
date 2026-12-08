@@ -3,6 +3,7 @@ import type { TextureLayers, TextureSwap } from '../../formats/w3d/w3dTextureSwa
 import { readStateConditions } from './objectScene';
 import type { ObjectScene, SceneState, SceneUpgrade } from './objectScene';
 import { walkUpgrades } from './walkUpgrades';
+import { l10n } from '../../core/l10n';
 
 export interface AppearanceChoice {
   isSnowy?: boolean;
@@ -54,6 +55,11 @@ export const pickModelState = (
   }
   return fallback;
 };
+
+export const pickWornModelState = (
+  states: readonly SceneState[],
+  held: ReadonlySet<string>,
+): SceneState | undefined => pickModelState(states, held) ?? states.find(isModelState);
 
 const getWeaponSetCondition = (flag: string): string | undefined => {
   const name = flag.toUpperCase();
@@ -254,7 +260,7 @@ export const listTextureVariants = (
     }
     for (const state of states) {
       const conditions = getModelConditions(state).join(' ');
-      const label = conditions === SNOW_CONDITION ? 'Snow' : conditions || 'Default state';
+      const label = conditions === SNOW_CONDITION ? 'Snow' : conditions || l10n.t('Default state');
 
       add(state.model!, `${label} (${scene.name})`, state.textures ?? []);
     }

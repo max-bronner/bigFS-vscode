@@ -187,11 +187,10 @@ export class AptEditorProvider
     await document.save();
   }
 
-  public async saveCustomDocumentAs(
-    document: AptDocument,
-    destination: vscode.Uri,
-  ): Promise<void> {
-    await document.save(destination);
+  public async saveCustomDocumentAs(document: AptDocument): Promise<void> {
+    throw new Error(
+      vscode.l10n.t('Save As is not available for a movie: the files beside {0}.apt are named after it. Save it, then copy its files.', document.name),
+    );
   }
 
   public async revertCustomDocument(document: AptDocument): Promise<void> {
@@ -227,6 +226,8 @@ export class AptEditorProvider
       document.restore(before);
       throw error;
     }
+
+    document.version++;
 
     const after = document.snapshot();
     const redraw = async () => {
@@ -306,7 +307,7 @@ export class AptEditorProvider
         async (character) => void (await post({ kind: 'select', character })),
       );
       if (isFirst) {
-        say('Checking the movie…');
+        say(vscode.l10n.t('Checking the movie…'));
       }
 
       const problems = await checkAptDocument(

@@ -289,6 +289,25 @@ suite('Object appearance', () => {
     assert.strictEqual(source[0].draws[0].texture?.name, 'art\\THUT_A.dds');
   });
 
+  test('a replacement held only as a PNG is missing where no PNG can be decoded', async () => {
+    const mesh = {
+      container: 'TH_SKN',
+      name: 'WALL',
+      draws: [{ texture: { name: 'TWall.tga', clampU: false, clampV: false } }],
+    } as unknown as W3dMesh;
+    const { meshes, missing } = await swapTextures(
+      [mesh],
+      [[{ from: 'TWall.tga', to: 'TWall_White.tga' }]],
+      async (name) => (name === 'twall_white.png' ? Buffer.from([1]) : undefined),
+      isSubObjectNamed,
+      undefined,
+      false,
+    );
+
+    assert.strictEqual(meshes[0].draws[0].texture?.name, 'TWall.tga');
+    assert.deepStrictEqual(missing, ['TWall_White.tga']);
+  });
+
   test('an upgrade that only shows or hides sub-objects the models lack is not offered', async () => {
     const lines = [
       'Object TestCatapult',

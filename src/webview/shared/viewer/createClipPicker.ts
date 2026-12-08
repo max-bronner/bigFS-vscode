@@ -1,3 +1,4 @@
+import { l10n } from '../../../core/l10n';
 export interface ClipChoice {
   id: string;
   label: string;
@@ -19,11 +20,11 @@ export const createClipPicker = (
   onPick: (id: string | undefined) => void,
 ): ClipPicker => {
   const select = document.createElement('select');
-  const none = new Option('No skeleton', '');
+  const none = new Option(l10n.t('No skeleton'), '');
   let hasChoices = false;
   let hasBones = false;
 
-  select.title = 'Animation';
+  select.title = l10n.t('Animation');
   select.className = 'viewer-clips';
   select.append(none);
   select.disabled = true;
@@ -31,7 +32,7 @@ export const createClipPicker = (
   select.onchange = () => onPick(select.value || undefined);
 
   const refresh = () => {
-    none.textContent = hasBones || hasChoices ? 'Bind pose' : 'No skeleton';
+    none.textContent = hasBones || hasChoices ? l10n.t('Bind pose') : l10n.t('No skeleton');
     select.disabled = !hasBones && !hasChoices;
     select.hidden = select.disabled;
   };
@@ -43,7 +44,7 @@ export const createClipPicker = (
       const group = document.createElement('optgroup');
       const picked = select.value;
 
-      group.label = 'Made for other skeletons';
+      group.label = l10n.t('Made for other skeletons');
       group.append(...foreign.map(toOption));
       select.replaceChildren(
         none,

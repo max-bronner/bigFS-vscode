@@ -39,7 +39,7 @@ export const registerParticleTemplates = (): vscode.Disposable =>
               detail: template.detail,
               template,
             })),
-            { placeHolder: 'Start a particle system from…' },
+            { placeHolder: vscode.l10n.t('Start a particle system from…') },
           );
 
       if (!choice) {

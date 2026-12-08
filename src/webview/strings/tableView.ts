@@ -1,6 +1,7 @@
 import { editCell } from './cellEditor';
 import type { FromStringsPage, StringRow } from './protocol';
 import { ROWS_PER_PAGE, describeCount, filterRows } from './rowFilter';
+import { l10n } from '../../core/l10n';
 
 export interface TableState {
   rows: StringRow[];
@@ -56,11 +57,11 @@ export const renderTable = (
         );
       const textCell = createCell(
         row.text,
-        `text${row.hasText === false ? ' missing' : ''}`,
+        `text${row.hasText === false ? l10n.t(' missing') : ''}`,
       );
 
       if (row.extra) {
-        textCell.title = `${row.extra} more string(s) under this label, which the game does not read`;
+        textCell.title = l10n.t('{0} more string(s) under this label, which the game does not read', row.extra);
       }
       textCell.ondblclick = () =>
         editCell(
@@ -91,14 +92,14 @@ export const renderTable = (
         const reveal = document.createElement('button');
 
         reveal.textContent = '↗';
-        reveal.title = 'Show in the text';
+        reveal.title = l10n.t('Show in the text');
         reveal.onclick = () => post({ kind: 'reveal', id: row.id });
         actions.append(reveal);
       }
       const remove = document.createElement('button');
 
       remove.textContent = '×';
-      remove.title = 'Remove this label';
+      remove.title = l10n.t('Remove this label');
       remove.onclick = () =>
         post({ kind: 'remove', id: row.id, label: row.label });
       actions.append(remove);

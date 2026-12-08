@@ -1,4 +1,5 @@
 import type { Tool } from '../../core/toolRegistry';
+import { l10n } from '../../core/l10n';
 
 export interface AudioInfo {
   format: string;
@@ -46,7 +47,7 @@ const readChunks = (
     String.fromCharCode(...bytes.subarray(at, at + 4));
 
   if (bytes.length < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') {
-    throw new Error('Not a RIFF/WAVE file');
+    throw new Error(l10n.t('Not a RIFF/WAVE file'));
   }
 
   let format: WaveFormat | undefined;
@@ -80,11 +81,11 @@ const readChunks = (
   }
 
   if (!format || !data) {
-    throw new Error('WAVE file without a fmt or data chunk');
+    throw new Error(l10n.t('WAVE file without a fmt or data chunk'));
   }
 
   if (!format.channels || !format.sampleRate) {
-    throw new Error('WAVE format with no channels or no sample rate');
+    throw new Error(l10n.t('WAVE format with no channels or no sample rate'));
   }
 
   return { format, data };
@@ -95,7 +96,7 @@ const decodeImaAdpcm = (data: Uint8Array, format: WaveFormat): Int16Array => {
   const headerBytes = 4 * channels;
 
   if (blockAlign <= headerBytes || format.bitsPerSample !== 4) {
-    throw new Error('IMA ADPCM block layout this decoder does not read');
+    throw new Error(l10n.t('IMA ADPCM block layout this decoder does not read'));
   }
 
   const samplesPerBlock = ((blockAlign - headerBytes) * 2) / channels + 1;
@@ -160,7 +161,7 @@ const decodeLinear = (data: Uint8Array, format: WaveFormat): Int16Array => {
     isFloat ? sampleBytes !== 4 && sampleBytes !== 8 : sampleBytes < 1 || sampleBytes > 4
   ) {
     throw new Error(
-      `${isFloat ? 'IEEE float' : 'PCM'} of ${bitsPerSample} bits is not supported`,
+      l10n.t('{0} of {1} bits is not supported', isFloat ? l10n.t('IEEE float') : 'PCM', bitsPerSample),
     );
   }
 
@@ -233,7 +234,7 @@ const encodePcmWav = (
 
 const CODEC_NAMES: Record<number, string> = {
   [FORMAT_PCM]: 'PCM',
-  [FORMAT_IEEE_FLOAT]: 'IEEE float',
+  [FORMAT_IEEE_FLOAT]: l10n.t('IEEE float'),
   [FORMAT_IMA_ADPCM]: 'IMA ADPCM',
 };
 
@@ -243,7 +244,7 @@ export const toPlayableAudio = (bytes: Uint8Array): PlayableAudio => {
   const codec = CODEC_NAMES[format.tag];
 
   if (!codec) {
-    throw new Error(`WAVE codec ${format.tag} is not supported`);
+    throw new Error(l10n.t('WAVE codec {0} is not supported', format.tag));
   }
 
   const samples =

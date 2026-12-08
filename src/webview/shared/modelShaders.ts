@@ -74,6 +74,7 @@ uniform vec4 bumpMatrix;
 uniform sampler2D houseMaskTex;
 uniform bool hasHouseMask;
 uniform vec3 houseColour;
+uniform vec3 tint;
 uniform sampler2D normalTex;
 uniform bool hasNormalMap;
 uniform float bumpScale;
@@ -163,8 +164,8 @@ vec3 shade(vec3 vertexColour, vec3 unit) {
   );
 }
 void main() {
+  if (clipsBelowGround && vHeight < 0.0) discard;
   if (useSolid) {
-    if (clipsBelowGround && vHeight < 0.0) discard;
     gl_FragColor = solid;
     return;
   }
@@ -197,6 +198,7 @@ void main() {
     vec4 mask = texture2D(houseMaskTex, vUv);
     shaded = mix(shaded, mask.r * houseColour, mask.a);
   }
+  shaded *= tint;
   if (writesOpaque) gl_FragColor = vec4(shaded, 1.0);
   else if (fadesColour) gl_FragColor = vec4(shaded * opacity, base.a);
   else gl_FragColor = vec4(shaded, base.a * opacity);

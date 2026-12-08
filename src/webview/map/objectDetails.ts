@@ -1,41 +1,57 @@
 import { element } from '../shared/element';
+import { showNotice } from '../shared/noticeBar';
 import type { MapActions } from './actions';
 import { createDictTable } from './dictionary';
 import { objectDetails } from './elements';
 import {
+  getObjectName,
   getWaypointId,
+  splitOwner,
   isWaypoint,
+  describeValueType,
   parseValue,
   formatWaypointLabel,
   waypointsById,
 } from './mapModel';
+import { labelRemoveProperty, labelSetField } from './editLabels';
+import { formatCount, getLastSelected, listSelected } from './mapSelection';
 import { sendEdit } from './messaging';
 import type { ObjectView } from './protocol';
-import { ROTATE_STEP, deleteSelected, rotateBy, toggleLink } from './objectEdits';
+import { deleteSelected, runSelectKey, sendBatch, toggleLink } from './objectEdits';
+import { createSearchPicker } from '../shared/createSearchPicker';
+import {
+  buildFieldBatch,
+  buildPropertyBatch,
+  buildTemplateSwap,
+  listPlayers,
+  listTeamsOf,
+  pickTeamName,
+  summarizeObjects,
+} from './selectionEdits';
+import type { LabelledEdits, ObjectSummary, SharedValue } from './selectionEdits';
 import { state } from './state';
 import type { DictValue } from '../../formats/map/mapFile';
+import { OBJECT_PROPERTY_TYPES } from '../../formats/map/objectPropertyTypes';
+import type { ScriptNameKind } from '../../formats/map/mapScriptRefs';
+import { createRenameField } from './renameField';
+import { listTeamFieldsNaming } from './renameEdits';
+import { createScriptReferences } from './scriptReferences';
+import { l10n } from '../../core/l10n';
 
-const createNumberField = (
-  label: string,
-  value: number,
-  onCommit: (value: number) => void,
-): HTMLDivElement => {
-  const row = element('div', undefined, 'field');
-  const field = element('input');
+const listNamesOf = (object: ObjectView): { kind: ScriptNameKind; name: string }[] =>
+  object.properties.flatMap(({ key, value }) => {
+    const name = value.type === 'string' ? value.value : '';
+    const kind: ScriptNameKind | undefined =
+      key === 'waypointName' ? 'waypoint' : key === 'objectName' ? 'unit' : /^waypointPathLabel[123]$/.test(key) ? 'path' : undefined;
 
-  field.value = String(Math.round(value * 1000) / 1000);
-  field.disabled = state.readOnly;
-  field.onchange = () => {
-    const number = Number(field.value);
+    return kind && name ? [{ kind, name }] : [];
+  });
 
-    if (!Number.isFinite(number)) {
-      field.classList.add('invalid');
-      return;
-    }
-    onCommit(number);
-  };
-  row.append(element('label', label), field);
-  return row;
+const nameObject = (object: ObjectView): string => getObjectName(object) || object.template;
+
+const refuseEntry = (field: HTMLInputElement, label: string, type: DictValue['type']) => {
+  field.classList.add('invalid');
+  showNotice(l10n.t('{0} takes {1}', label, describeValueType(type)));
 };
 
 const createPropertyField = (
@@ -53,22 +69,24 @@ const createPropertyField = (
     field.setAttribute('list', list);
   }
   field.value = entry ? String(entry.value.value) : '';
-  field.placeholder = entry ? '' : 'not set';
+  field.placeholder = entry ? '' : l10n.t('not set');
   field.disabled = state.readOnly;
   field.onchange = () => {
     const owner = { object: object.index };
 
     if (field.value.trim() === '') {
-      sendEdit({ kind: 'property', owner, key, value: null });
+      field.classList.remove('invalid');
+      sendEdit({ kind: 'property', owner, key, value: null, label: labelRemoveProperty(key, nameObject(object)) });
       return;
     }
     const value = parseValue(entry ? entry.value.type : type, field.value);
 
     if (!value) {
-      field.classList.add('invalid');
+      refuseEntry(field, label, entry ? entry.value.type : type);
       return;
     }
-    sendEdit({ kind: 'property', owner, key, value });
+    field.classList.remove('invalid');
+    sendEdit({ kind: 'property', owner, key, value, label: labelSetField(key, nameObject(object)) });
   };
   row.append(element('label', label), field);
   return row;
@@ -79,22 +97,35 @@ const createAddPropertyRow = (object: ObjectView): HTMLDivElement => {
   const key = element('input');
 
   key.setAttribute('list', 'propertyKeys');
-  key.placeholder = 'property';
+  key.placeholder = l10n.t('property');
   const type = element('select');
 
   for (const name of ['string', 'int', 'real', 'bool', 'wide']) {
     type.append(element('option', name));
   }
+  key.oninput = () => {
+    const known = OBJECT_PROPERTY_TYPES.get(key.value.trim());
+
+    if (known) {
+      type.value = known;
+    }
+  };
   const value = element('input');
 
-  value.placeholder = 'value';
-  const add = element('button', 'Add');
+  value.placeholder = l10n.t('value');
+  const add = element('button', l10n.t('Add'));
 
   add.onclick = () => {
     const parsed = parseValue(type.value as DictValue['type'], value.value);
 
-    if (!key.value.trim() || !parsed) {
-      (parsed ? key : value).classList.add('invalid');
+    key.classList.remove('invalid');
+    value.classList.remove('invalid');
+    if (!key.value.trim()) {
+      key.classList.add('invalid');
+      return;
+    }
+    if (!parsed) {
+      refuseEntry(value, key.value.trim(), type.value as DictValue['type']);
       return;
     }
     sendEdit({
@@ -102,6 +133,7 @@ const createAddPropertyRow = (object: ObjectView): HTMLDivElement => {
       owner: { object: object.index },
       key: key.value.trim(),
       value: parsed,
+      label: labelSetField(key.value.trim(), nameObject(object)),
     });
   };
   row.append(key, type, value, add);
@@ -117,7 +149,7 @@ const createWaypointLinkSection = (object: ObjectView, actions: MapActions): HTM
   }
   const ids = waypointsById(state.map.objects);
 
-  section.append(element('h3', 'Links'));
+  section.append(element('h3', l10n.t('Links')));
   const links = state.map.waypointLinks;
   const rows = [
     ...links
@@ -131,7 +163,7 @@ const createWaypointLinkSection = (object: ObjectView, actions: MapActions): HTM
   for (const { link, arrow, other, otherId } of rows) {
     const line = element(
       'div',
-      `${arrow} ${other ? formatWaypointLabel(other) : `missing #${otherId}`}`,
+      `${arrow} ${other ? formatWaypointLabel(other) : l10n.t('missing #{0}', otherId)}`,
       'object',
     );
 
@@ -141,7 +173,7 @@ const createWaypointLinkSection = (object: ObjectView, actions: MapActions): HTM
     if (!state.readOnly) {
       const remove = element('button', '×', 'icon');
 
-      remove.title = 'Remove this link';
+      remove.title = l10n.t('Remove this link');
       remove.onclick = (event) => {
         event.stopPropagation();
         toggleLink(link.from, link.to, false);
@@ -151,7 +183,7 @@ const createWaypointLinkSection = (object: ObjectView, actions: MapActions): HTM
     section.append(line);
   }
   if (!rows.length) {
-    section.append(element('p', 'No links', 'muted'));
+    section.append(element('p', l10n.t('No links'), 'muted'));
   }
   if (!state.readOnly) {
     const target = element('select');
@@ -165,10 +197,10 @@ const createWaypointLinkSection = (object: ObjectView, actions: MapActions): HTM
         );
       }
     }
-    const add = element('button', 'Link to');
+    const add = element('button', l10n.t('Link to'));
 
     add.title =
-      'Alt-click a waypoint on the map does the same, and removes a link that is there';
+      l10n.t('Alt-click a waypoint on the map does the same, and removes a link that is there');
     add.onclick = () => {
       if (target.value !== '') {
         toggleLink(id, Number(target.value), true);
@@ -182,78 +214,234 @@ const createWaypointLinkSection = (object: ObjectView, actions: MapActions): HTM
   return section;
 };
 
+let templateNames: readonly string[] = [];
+
+export const setTemplateNames = (names: readonly string[]): void => {
+  templateNames = names;
+};
+
+const sendIfAny = (batch: LabelledEdits) => {
+  if (batch.edits.length) {
+    sendBatch(batch);
+  }
+};
+
+const showShared = (field: HTMLInputElement, value: SharedValue<unknown>, format = (shown: unknown) => String(shown)) => {
+  field.value = value.kind === 'same' && value.value !== undefined ? format(value.value) : '';
+  field.placeholder = value.kind === 'mixed' ? l10n.t('Mixed') : '';
+};
+
+const createSharedNumber = (label: string, value: SharedValue<number | undefined>, onCommit: (value: number) => void): HTMLDivElement => {
+  const row = element('div', undefined, 'field');
+  const field = element('input');
+
+  field.type = 'number';
+  field.step = 'any';
+  showShared(field, value, (shown) => String(Math.round((shown as number) * 1000) / 1000));
+  field.disabled = state.readOnly;
+  field.setAttribute('aria-label', label);
+  field.onchange = () => {
+    const number = Number(field.value);
+
+    if (field.value.trim() === '' || !Number.isFinite(number)) {
+      refuseEntry(field, label, 'real');
+      return;
+    }
+    field.classList.remove('invalid');
+    onCommit(number);
+  };
+  row.append(element('label', label), field);
+  return row;
+};
+
+const createTemplatePicker = (summary: ObjectSummary, indexes: readonly number[]): HTMLDivElement => {
+  const row = element('div', undefined, 'field');
+  const picker = createSearchPicker({
+    placeholder: summary.template.kind === 'mixed' ? l10n.t('Mixed') : l10n.t('Template'),
+    label: l10n.t('Template'),
+    onPick: (name) => {
+      const known = templateNames.find((each) => each.toLowerCase() === name.toLowerCase());
+
+      if (templateNames.length && !known) {
+        showNotice(l10n.t('No template is called {0}', name));
+        return;
+      }
+      sendIfAny(buildTemplateSwap(state.map.objects, indexes, known ?? name));
+    },
+  });
+  const input = picker.element.querySelector('input')!;
+
+  picker.setChoices(templateNames);
+  picker.setValue(summary.template.kind === 'same' ? summary.template.value : '');
+  input.disabled = state.readOnly;
+  input.addEventListener('focus', () => input.select());
+  picker.element.id = 'inspectorTemplate';
+  row.append(element('label', l10n.t('Template')), picker.element);
+  return row;
+};
+
+const MIXED_OWNER = 'mixed:';
+const NEW_TEAM = 'new:';
+
+const createOwnerFields = (summary: ObjectSummary, indexes: readonly number[]): HTMLDivElement[] => {
+  const ownerRow = element('div', undefined, 'field');
+  const teamRow = element('div', undefined, 'field');
+  const owner = element('select');
+  const team = element('select');
+  const shared = summary.owner.kind === 'same' ? splitOwner(summary.owner.value) : undefined;
+  const players = listPlayers(state.map.sides);
+
+  owner.setAttribute('aria-label', l10n.t('Owner'));
+  team.setAttribute('aria-label', l10n.t('Team'));
+  owner.disabled = state.readOnly;
+  if (!shared) {
+    owner.append(Object.assign(element('option', l10n.t('Mixed')), { value: MIXED_OWNER, disabled: true }));
+  }
+  owner.append(...players.map((player) => Object.assign(element('option', player.name || l10n.t('Neutral')), { value: player.name })));
+  owner.value = shared ? shared.player : MIXED_OWNER;
+
+  const fillTeams = (selected?: string) => {
+    const names = listTeamsOf(state.map.teams, owner.value);
+
+    team.disabled = state.readOnly || owner.value === MIXED_OWNER;
+    team.replaceChildren(
+      ...(selected === undefined ? [Object.assign(element('option', l10n.t('Choose a team')), { value: '', disabled: true })] : []),
+      ...names.map((name) => Object.assign(element('option', name), { value: name })),
+      Object.assign(element('option', l10n.t('New team…')), { value: NEW_TEAM }),
+    );
+    team.value = selected !== undefined && names.includes(selected) ? selected : '';
+  };
+
+  fillTeams(shared?.team);
+  owner.onchange = () => {
+    fillTeams();
+    team.focus();
+  };
+  team.onchange = () => {
+    const player = owner.value;
+
+    if (player === MIXED_OWNER) {
+      return;
+    }
+    if (team.value === NEW_TEAM) {
+      const name = pickTeamName(state.map.teams, player);
+      const batch = buildPropertyBatch(state.map.objects, indexes, 'originalOwner', { type: 'string', value: `${player}/${name}` });
+
+      sendBatch({ edits: [{ kind: 'teamAdd', name, owner: player }, ...batch.edits], label: batch.label });
+    } else if (team.value) {
+      sendIfAny(buildPropertyBatch(state.map.objects, indexes, 'originalOwner', { type: 'string', value: `${player}/${team.value}` }));
+    }
+  };
+  ownerRow.append(element('label', l10n.t('Owner')), owner);
+  teamRow.append(element('label', l10n.t('Team')), team);
+  return [ownerRow, teamRow];
+};
+
+const createSharedProperties = (summary: ObjectSummary, indexes: readonly number[]): HTMLTableElement => {
+  const table = element('table', undefined, 'dict');
+
+  for (const property of summary.properties) {
+    const row = element('tr');
+    const cell = element('td');
+    const field = element('input');
+
+    if (property.type === 'bool') {
+      field.type = 'checkbox';
+      field.checked = property.value.kind === 'same' && property.value.value === true;
+      field.indeterminate = property.value.kind === 'mixed';
+      field.onchange = () => sendIfAny(buildPropertyBatch(state.map.objects, indexes, property.key, { type: 'bool', value: field.checked }));
+    } else {
+      showShared(field, property.value);
+      field.onchange = () => {
+        const value = parseValue(property.type, field.value);
+
+        if (!value) {
+          refuseEntry(field, property.key, property.type);
+          return;
+        }
+        field.classList.remove('invalid');
+        sendIfAny(buildPropertyBatch(state.map.objects, indexes, property.key, value));
+      };
+    }
+    field.disabled = state.readOnly;
+    field.setAttribute('aria-label', property.key);
+    cell.append(field);
+    row.append(element('td', property.key, 'key'), cell);
+    table.append(row);
+  }
+  return table;
+};
+
+const createActionBar = (actions: MapActions): HTMLDivElement => {
+  const bar = element('div', undefined, 'toolbar');
+  const goTo = element('button', l10n.t('Go to'));
+  const duplicate = element('button', l10n.t('Duplicate'), 'edit-only');
+  const remove = element('button', l10n.t('Delete'), 'edit-only');
+
+  goTo.title = l10n.t('Show the selection in the 3D view (.)');
+  goTo.onclick = () => actions.frameSelection();
+  duplicate.title = l10n.t('Copy the selection 10, 10 away (Insert)');
+  duplicate.onclick = () => runSelectKey({ kind: 'duplicate' }, () => {});
+  remove.title = l10n.t('Delete key');
+  remove.onclick = deleteSelected;
+  bar.append(goTo, duplicate, remove);
+  return bar;
+};
+
 export const showObject = (actions: MapActions): void => {
-  const object =
-    state.selected === undefined ? undefined : state.map.objects[state.selected];
+  const indexes = listSelected(state.selection, 'object').filter((index) => state.map.objects[index]);
+  const last = getLastSelected(state.selection, 'object');
+  const object = last === undefined ? undefined : state.map.objects[last];
 
   objectDetails.replaceChildren();
   if (!object) {
     return;
   }
-  const waypoint = isWaypoint(object);
+
+  const summary = summarizeObjects(indexes.map((index) => state.map.objects[index]));
+  const isOne = indexes.length === 1;
+  const waypoint = isOne && isWaypoint(object);
 
   objectDetails.append(
-    element('h3', `${waypoint ? 'Waypoint ' : 'Object '}${object.index}`),
+    element('h3', isOne ? (waypoint ? l10n.t('Waypoint {0}', object.index) : l10n.t('Object {0}', object.index)) : l10n.t('{0} selected', formatCount(indexes.length, 'object'))),
+    createActionBar(actions),
+    createTemplatePicker(summary, indexes),
   );
-  if (!state.readOnly) {
-    const bar = element('div', undefined, 'toolbar');
-    const left = element('button', '⟲ 15°');
-
-    left.onclick = () => rotateBy(object, ROTATE_STEP);
-    const right = element('button', '⟳ 15°');
-
-    right.onclick = () => rotateBy(object, -ROTATE_STEP);
-    const remove = element('button', 'Delete');
-
-    remove.title = 'Delete key';
-    remove.onclick = deleteSelected;
-    bar.append(left, right, remove);
-    objectDetails.append(bar);
+  objectDetails.append(
+    createSharedNumber('X', summary.x, (value) => sendIfAny(buildFieldBatch(state.map.objects, indexes, 'x', value))),
+    createSharedNumber('Y', summary.y, (value) => sendIfAny(buildFieldBatch(state.map.objects, indexes, 'y', value))),
+    ...createOwnerFields(summary, indexes),
+    createSharedNumber(l10n.t('Angle °'), summary.angle, (value) => sendIfAny(buildFieldBatch(state.map.objects, indexes, 'angle', value))),
+    createSharedNumber(l10n.t('Z offset'), summary.z, (value) => sendIfAny(buildFieldBatch(state.map.objects, indexes, 'z', value))),
+    createSharedNumber(l10n.t('Health %'), summary.health, (value) =>
+      sendIfAny(buildPropertyBatch(state.map.objects, indexes, 'objectInitialHealth', { type: 'int', value: Math.round(value) })),
+    ),
+  );
+  if (isOne) {
+    objectDetails.append(
+      waypoint
+        ? createRenameField(l10n.t('Waypoint name'), { kind: 'waypoint', index: object.index })
+        : createPropertyField(object, l10n.t('Name'), 'objectName', 'string'),
+    );
   }
-  const template = element('div', undefined, 'field');
-  const templateField = element('input');
-
-  templateField.setAttribute('list', 'templates');
-  templateField.value = object.template;
-  templateField.disabled = state.readOnly;
-  templateField.onchange = () =>
-    sendEdit({ kind: 'object', index: object.index, template: templateField.value });
-  template.append(element('label', 'Template'), templateField);
-  objectDetails.append(
-    template,
-    createNumberField('X', object.x, (value) =>
-      sendEdit({ kind: 'object', index: object.index, x: value }),
-    ),
-    createNumberField('Y', object.y, (value) =>
-      sendEdit({ kind: 'object', index: object.index, y: value }),
-    ),
-    createNumberField('Z offset', object.z, (value) =>
-      sendEdit({ kind: 'object', index: object.index, z: value }),
-    ),
-    createNumberField('Angle °', (object.angle * 180) / Math.PI, (value) =>
-      sendEdit({
-        kind: 'object',
-        index: object.index,
-        angle: (value * Math.PI) / 180,
-      }),
-    ),
-    createPropertyField(object, 'Owner / team', 'originalOwner', 'string', 'owners'),
-    createPropertyField(object, 'Health %', 'objectInitialHealth', 'int'),
-    createPropertyField(
-      object,
-      waypoint ? 'Waypoint name' : 'Name',
-      waypoint ? 'waypointName' : 'objectName',
-      'string',
-    ),
-  );
   if (waypoint) {
     objectDetails.append(createWaypointLinkSection(object, actions));
   }
-  objectDetails.append(
-    element('h3', 'Properties'),
-    createDictTable(object.properties, { object: object.index }, true),
-  );
-  if (!state.readOnly) {
-    objectDetails.append(createAddPropertyRow(object));
+  if (isOne) {
+    objectDetails.append(createScriptReferences(listNamesOf(object), waypoint ? listTeamFieldsNaming(state.map, getObjectName(object)) : []));
   }
+
+  const properties = element('details');
+
+  properties.append(element('summary', isOne ? l10n.t('Properties') : l10n.t('Properties (shared keys only)')));
+  properties.open = isOne;
+  if (isOne) {
+    properties.append(createDictTable(object.properties, { object: object.index }, true));
+    if (!state.readOnly) {
+      properties.append(createAddPropertyRow(object));
+    }
+  } else {
+    properties.append(createSharedProperties(summary, indexes));
+  }
+  objectDetails.append(properties);
 };

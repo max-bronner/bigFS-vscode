@@ -1,6 +1,7 @@
 import { parseConst } from '../aptMovie';
 import type { ConstItemChange } from './aptEdit';
 import { AptImage } from './aptImage';
+import { l10n } from '../../../core/l10n';
 
 export const changeConstItem = (
   bytes: Uint8Array,
@@ -13,7 +14,7 @@ export const changeConstItem = (
     change.index < 0 ||
     change.index >= parsed.items.length
   ) {
-    throw new Error(`The .const has no item ${change.index}`);
+    throw new Error(l10n.t('The .const has no item {0}', change.index));
   }
 
   const image = new AptImage(bytes);
@@ -24,7 +25,7 @@ export const changeConstItem = (
     image.setU32(at, 1);
   } else {
     if (!Number.isInteger(change.value)) {
-      throw new Error('A .const number is a whole 32-bit word');
+      throw new Error(l10n.t('A .const number is a whole 32-bit word'));
     }
     image.setU32(at + 4, change.value);
     image.setU32(at, 4);

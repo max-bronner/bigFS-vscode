@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { formatCount } from '../../core/messages';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
 import { AUDIO_NAMESPACES, EVA_NAMESPACES } from '../../formats/ini/sageAudioFields';
 import { isModFile, isReportableKind } from '../../game/ini-tools/unusedPolicy';
@@ -47,7 +48,7 @@ export const registerUnusedDefinitions = (
           definition.line,
           definition.end,
         ),
-        `${definition.keyword} '${definition.name}' is not referenced by any INI file`,
+        vscode.l10n.t('{0} \'{1}\' is not referenced by any INI file', definition.keyword, definition.name),
         vscode.DiagnosticSeverity.Information,
       );
 
@@ -76,12 +77,15 @@ export const registerUnusedDefinitions = (
 
       if (count) {
         void vscode.window.showInformationMessage(
-          `${count} definition${count === 1 ? '' : 's'} in the workspace that no INI file references; see the Problems panel. Maps, scripts and the engine may still use some by name.`,
+          vscode.l10n.t(
+            '{0} in the workspace that no INI file references; see the Problems panel. Maps, scripts and the engine may still use some by name.',
+            formatCount(count, vscode.l10n.t('definition'), vscode.l10n.t('definitions')),
+          ),
         );
         await vscode.commands.executeCommand('workbench.actions.view.problems');
       } else {
         void vscode.window.showInformationMessage(
-          'Every definition in the workspace is referenced.',
+          vscode.l10n.t('Every definition in the workspace is referenced.'),
         );
       }
       return count;

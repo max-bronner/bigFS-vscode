@@ -5,6 +5,7 @@ import {
 } from '../../formats/cursor/jiffies';
 import { drawCursorFrame, pickCursorScale } from '../shared/drawCursorFrame';
 import { element } from '../shared/element';
+import { l10n } from '../../core/l10n';
 
 export interface FrameRow extends AnimationRow {
   name: string;
@@ -66,7 +67,7 @@ const createFrameRow = (
     60000,
     (milliseconds) => {
       row.jiffies = millisecondsToJiffies(milliseconds);
-      jiffies.textContent = `${row.jiffies} jiffies`;
+      jiffies.textContent = l10n.t('{0} jiffies', row.jiffies);
       actions.change();
     },
   );
@@ -76,7 +77,7 @@ const createFrameRow = (
 
   redraw();
   stage.append(thumbnail);
-  jiffies.textContent = `${row.jiffies} jiffies`;
+  jiffies.textContent = l10n.t('{0} jiffies', row.jiffies);
   name.style.flex = '1';
 
   const hotspotX = createNumberInput(
@@ -101,16 +102,16 @@ const createFrameRow = (
   line.append(
     stage,
     name,
-    element('label', 'hotspot'),
+    element('label', l10n.t('hotspot')),
     hotspotX,
     hotspotY,
-    element('label', 'ms'),
+    element('label', l10n.t('ms')),
     duration,
     jiffies,
-    createButton('↑', 'Move earlier', () => actions.move(index, -1)),
-    createButton('↓', 'Move later', () => actions.move(index, 1)),
-    createButton('⧉', 'Duplicate', () => actions.duplicate(index)),
-    createButton('✕', 'Remove', () => actions.remove(index)),
+    createButton('↑', l10n.t('Move earlier'), () => actions.move(index, -1)),
+    createButton('↓', l10n.t('Move later'), () => actions.move(index, 1)),
+    createButton('⧉', l10n.t('Duplicate'), () => actions.duplicate(index)),
+    createButton('✕', l10n.t('Remove'), () => actions.remove(index)),
   );
   line.querySelectorAll('button').forEach((button, which) => {
     button.disabled =

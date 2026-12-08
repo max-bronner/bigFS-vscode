@@ -1,6 +1,8 @@
 import type { NumericField } from '../../formats/particles/particleValueEdits';
 import { $, post } from './page';
 import type { SceneMessage } from './protocol';
+import { formatCount } from '../../core/messages';
+import { l10n } from '../../core/l10n';
 
 const sliderSpan = (field: NumericField): [number, number, number] => {
   const key = field.keyword.toLowerCase();
@@ -44,13 +46,13 @@ const createFieldRow = (field: NumericField, scene: SceneMessage): HTMLElement =
 
     range.value = String(value);
     number.value = String(value);
-    row.classList.add('changed');
+    row.classList.toggle('changed', value !== field.value);
     post({ kind: 'set', id: field.id, value });
   };
 
-  row.className = 'field' + (pending !== undefined ? ' changed' : '');
+  row.className = 'field' + (pending !== undefined ? l10n.t(' changed') : '');
   label.textContent = field.keyword + (field.part ? ' ' + field.part : '');
-  label.title = `Line ${field.line + 1}, written ${field.value}. Click to show it in the file.`;
+  label.title = l10n.t('Line {0}, written {1}. Click to show it in the file.', field.line + 1, field.value);
   label.onclick = () => post({ kind: 'reveal', line: field.line });
   range.type = 'range';
   range.min = String(Math.min(min, current));
@@ -76,10 +78,10 @@ export const renderFields = (scene: SceneMessage): void => {
 
   $<HTMLButtonElement>('apply').disabled = !changed;
   $<HTMLButtonElement>('reset').disabled = !changed;
-  $('apply').textContent = changed ? `Apply ${pending} to INI` : 'Apply to INI';
+  $('apply').textContent = changed ? l10n.t('Apply {0} to INI', pending) : l10n.t('Apply to INI');
   $('pendingCount').textContent = changed
-    ? `${pending} value${pending === 1 ? '' : 's'} changed, previewed only`
-    : 'No change yet';
+    ? l10n.t('{0} changed, previewed only', formatCount(pending, l10n.t('value'), l10n.t('values')))
+    : l10n.t('No change yet');
   for (const field of scene.fields) {
     const group = field.module || scene.root?.name || '';
 

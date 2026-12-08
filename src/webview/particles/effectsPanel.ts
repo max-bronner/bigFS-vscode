@@ -6,6 +6,7 @@ import { createEffectSwitches } from './effectSwitches';
 import { groupEffects } from './groupEffects';
 import type { EffectGroup } from './groupEffects';
 import { $, viewer } from './page';
+import { l10n } from '../../core/l10n';
 
 export interface Effect {
   kind: 'fxList' | 'system';
@@ -58,7 +59,7 @@ const createGroupRow = ({ effects, detail }: EffectGroup) => {
   const text = element('span', undefined, 'effect-text');
   const { root, members, box } = createDisclosureRow({
     text: [text],
-    name: `Show ${first.name} on each of its ${effects.length} bones`,
+    name: l10n.t('Show {0} on each of its {1} bones', first.name, effects.length),
     isOpen: opened.has(key),
     key,
     onToggleOpen: (isOpen) => (isOpen ? opened.add(key) : opened.delete(key)),
@@ -66,12 +67,12 @@ const createGroupRow = ({ effects, detail }: EffectGroup) => {
   });
 
   Object.assign(box, getGroupCheckState(effects.filter(switches.isOn).length, effects.length));
-  box.title = `Switch it on all ${effects.length} bones; the arrow shows each bone`;
+  box.title = l10n.t('Switch it on all {0} bones; the arrow shows each bone', effects.length);
   name.append(element('span', `× ${effects.length}`, 'effect-count'));
   text.append(name, element('span', detail, 'effect-detail'));
   root.classList.add('effect-group');
   members.append(
-    ...effects.map((effect) => createRow(effect, effect.bone ? `on ${effect.bone}` : effect.detail)),
+    ...effects.map((effect) => createRow(effect, effect.bone ? l10n.t('on {0}', effect.bone) : effect.detail)),
   );
   return root;
 };
@@ -116,7 +117,7 @@ const renderEffects = () => {
   rest.open = opened.has('') || others.some(({ effects }) => effects.some(switches.isOn));
   rest.ontoggle = () => (rest.open ? opened.add('') : opened.delete(''));
   rest.append(
-    element('summary', `On other occasions (${waiting})`),
+    element('summary', l10n.t('On other occasions ({0})', waiting)),
     ...others.map(({ title, effects }) => {
       const group = element('details', undefined, 'effect-occasion');
 
@@ -133,11 +134,11 @@ const renderEffects = () => {
   const onCount = switches.getOn().length;
 
   $('objectEffectsSection').hidden = !playing.length && !others.length;
-  $('objectEffectsCount').textContent = onCount ? `${onCount} on` : '';
+  $('objectEffectsCount').textContent = onCount ? l10n.t('{0} on', onCount) : '';
   list.replaceChildren(
     ...(playing.length
       ? groupEffects(playing).map(createGroupRow)
-      : [element('div', 'No effect plays in this state', 'muted')]),
+      : [element('div', l10n.t('No effect plays in this state'), 'muted')]),
     ...(others.length ? [rest] : []),
   );
   if (focused !== undefined) {

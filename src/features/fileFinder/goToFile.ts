@@ -1,4 +1,4 @@
-import { ThemeIcon, Uri, commands, window } from 'vscode';
+import { ThemeIcon, Uri, commands, window, l10n } from 'vscode';
 import type { ExtensionContext, QuickPickItem } from 'vscode';
 import { formatCount } from '../../core/messages';
 import { rankFiles } from '../../core/rankFiles';
@@ -29,7 +29,7 @@ const RECENT_STATE_KEY = 'bigfs.recentFiles';
 
 const REVEAL_BUTTON = {
   iconPath: new ThemeIcon('list-tree'),
-  tooltip: 'Reveal in BIG Archives',
+  tooltip: l10n.t('Reveal in BIG Archives'),
 };
 
 const indexes = new WeakMap<GameViewNode, FinderFile[]>();
@@ -64,8 +64,8 @@ const toItem = (file: FinderFile): FinderItem => {
     copy.copies < 2
       ? undefined
       : copy.isLoaded
-        ? '$(check) The game loads this copy'
-        : `$(circle-slash) Ignored by the game: ${copy.loadedFrom} loads it instead`;
+        ? l10n.t('$(check) The game loads this copy')
+        : l10n.t('$(circle-slash) Ignored by the game: {0} loads it instead', copy.loadedFrom ?? '');
 
   return {
     label: copy.name,
@@ -95,7 +95,7 @@ export const goToFile = async (
 
   pick.matchOnDescription = true;
   (pick as { sortByLabel?: boolean }).sortByLabel = false;
-  pick.placeholder = 'Loading the files of every archive...';
+  pick.placeholder = l10n.t('Loading the files of every archive...');
   pick.busy = true;
   pick.onDidChangeValue(refresh);
   pick.onDidTriggerItemButton(({ item }) => {
@@ -129,7 +129,7 @@ export const goToFile = async (
 
   try {
     files = getFinderFiles(await gameView.getRoot());
-    pick.placeholder = `Type a file name or path (${formatCount(files.length, 'file')})`;
+    pick.placeholder = l10n.t('Type a file name or path ({0})', formatCount(files.length, l10n.t('file'), l10n.t('files')));
     refresh();
   } finally {
     pick.busy = false;

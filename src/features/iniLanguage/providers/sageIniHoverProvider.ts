@@ -1,4 +1,4 @@
-import { Hover, MarkdownString, Range } from 'vscode';
+import { Hover, MarkdownString, Range, l10n } from 'vscode';
 import type { HoverProvider, Position, TextDocument, Uri } from 'vscode';
 import type { SageIniDocuments } from '../../../services/ini/sageIniDocuments';
 import type { SageIniSchema } from '../../../formats/ini/sageIniSchema';
@@ -17,21 +17,22 @@ import {
   formatColorSwatch,
 } from '../../../formats/ini/sageIniColors';
 import type { SageIniIndex } from '../../../services/ini/sageIniIndex';
+import { getFileName } from '../../../core/paths';
 import type { SageDefinition } from '../../../services/ini/sageIniTables';
 
 const TYPE_NOTES: Record<string, string> = {
-  AssetPath: 'a file path, loaded from another archive',
-  BitFlags: 'a space separated set of flags',
-  Bool: '`Yes` or `No`',
-  Color: 'keyed channels, `R:255 G:255 B:255 A:255`',
-  Coord3D: 'keyed components, `X:0.0 Y:0.0 Z:0.0`',
-  Enum: 'one of a fixed set the engine closes',
-  Int: 'a whole number',
-  NumPair: 'a pair of numbers',
-  Percent: 'a percentage, written with a trailing `%`',
-  Real: 'a decimal number',
-  Ref: 'a name defined elsewhere',
-  RefList: 'names defined elsewhere',
+  AssetPath: l10n.t('a file path, loaded from another archive'),
+  BitFlags: l10n.t('a space separated set of flags'),
+  Bool: l10n.t('`Yes` or `No`'),
+  Color: l10n.t('keyed channels, `R:255 G:255 B:255 A:255`'),
+  Coord3D: l10n.t('keyed components, `X:0.0 Y:0.0 Z:0.0`'),
+  Enum: l10n.t('one of a fixed set the engine closes'),
+  Int: l10n.t('a whole number'),
+  NumPair: l10n.t('a pair of numbers'),
+  Percent: l10n.t('a percentage, written with a trailing `%`'),
+  Real: l10n.t('a decimal number'),
+  Ref: l10n.t('a name defined elsewhere'),
+  RefList: l10n.t('names defined elsewhere'),
 };
 
 const findStatementAt = (
@@ -58,15 +59,15 @@ const describeKeyword = (
     text.appendMarkdown(`**${name}** — block`);
     text.appendMarkdown(
       engine
-        ? '\n\nDispatched by the engine at file scope.'
-        : '\n\nObserved in the shipped data. The engine does not dispatch on this name at file scope, so it is nested.',
+        ? l10n.t('\n\nDispatched by the engine at file scope.')
+        : l10n.t('\n\nObserved in the shipped data. The engine does not dispatch on this name at file scope, so it is nested.'),
     );
 
     if (statement.block.moduleType) {
       text.appendMarkdown(
-        `\n\nModule slot. The type \`${statement.block.moduleType}\` decides which fields are legal below it` +
+        l10n.t('\n\nModule slot. The type `{0}` decides which fields are legal below it', statement.block.moduleType) +
           (statement.block.moduleTag
-            ? `, and the tag \`${statement.block.moduleTag}\` must be unique within its Object.`
+            ? l10n.t(', and the tag `{0}` must be unique within its Object.', statement.block.moduleTag)
             : '.'),
       );
     }
@@ -80,7 +81,7 @@ const describeKeyword = (
 
   if (!engineField) {
     text.appendMarkdown(
-      '\n\nNot in the engine dump. That is not an error: the dump covers the tables it could recover, and the engine accepts more than the shipped data uses.',
+      l10n.t('\n\nNot in the engine dump. That is not an error: the dump covers the tables it could recover, and the engine accepts more than the shipped data uses.'),
     );
 
     return text;
@@ -89,12 +90,12 @@ const describeKeyword = (
   const note = TYPE_NOTES[engineField.type];
 
   text.appendMarkdown(
-    `\n\nEngine defined, read as \`${engineField.type}\`${note ? ` — ${note}` : ''}.`,
+    l10n.t('\n\nEngine defined, read as `{0}`{1}.', engineField.type, note ? ` — ${note}` : ''),
   );
 
   if (!engineField.used) {
     text.appendMarkdown(
-      '\n\n⚠️ No engine table still reads this field. It parses, but setting it has no effect.',
+      l10n.t('\n\n⚠️ No engine table still reads this field. It parses, but setting it has no effect.'),
     );
   }
 
@@ -117,7 +118,7 @@ const describeValue = (
 
   const text = new MarkdownString();
 
-  text.appendMarkdown(`\`${value}\` — reference`);
+  text.appendMarkdown(l10n.t('`{0}` — reference', value));
   text.appendMarkdown(
     namespaces.length === 1
       ? `\n\nResolves to a **${namespaces[0]}** definition.`
@@ -172,7 +173,7 @@ export const createSageIniHoverProvider = (
       text.appendMarkdown(
         'value' in result
           ? `\`#${call.operation}\` = **${formatValue(result.value)}**${operands}`
-          : `\`#${call.operation}\` cannot be evaluated: ${result.error}`,
+          : l10n.t('`#{0}` cannot be evaluated: {1}', call.operation, result.error),
       );
 
       return new Hover(
@@ -228,7 +229,7 @@ export const createSageIniHoverProvider = (
       );
       const text = new MarkdownString();
 
-      text.appendMarkdown(`\`${token.text}\` expands to \`${expanded}\``);
+      text.appendMarkdown(l10n.t('`{0}` expands to `{1}`', token.text, expanded));
 
       return new Hover(text, range);
     }
@@ -240,7 +241,7 @@ export const createSageIniHoverProvider = (
     if (macro) {
       const text = new MarkdownString();
 
-      text.appendMarkdown(`\`${macro.name}\` — macro`);
+      text.appendMarkdown(l10n.t('`{0}` — macro', macro.name));
       text.appendCodeblock(`#define ${macro.name} ${macro.value}`, 'sage-ini');
 
       const evaluated = evaluateMacroBody(macro.value, lookupMacro);
@@ -249,7 +250,7 @@ export const createSageIniHoverProvider = (
         text.appendMarkdown(
           'value' in evaluated
             ? `= **${formatValue(evaluated.value)}**`
-            : `Cannot be evaluated: ${evaluated.error}`,
+            : l10n.t('Cannot be evaluated: {0}', evaluated.error),
         );
       }
 
@@ -261,7 +262,7 @@ export const createSageIniHoverProvider = (
     if (string) {
       const text = new MarkdownString();
 
-      text.appendMarkdown(`\`${string.label}\` — game text\n\n`);
+      text.appendMarkdown(l10n.t('`{0}` — game text\n\n', string.label));
       text.appendText(string.text);
 
       return new Hover(text, range);
@@ -279,6 +280,23 @@ export const createSageIniHoverProvider = (
     }
 
     const contents = describeValue(statement, schema, token.text);
+    const definitions = contents
+      ? schema
+          .getReferenceNamespaces(statement.keyword.text, statement.context)
+          .flatMap((namespace) => index.findDefinitions(namespace, token.text, document.uri))
+      : [];
+    const [definition] = definitions;
+
+    if (
+      contents &&
+      definition &&
+      definitions.every((each) => index.isNeverLoaded(each.uri, document.uri))
+    ) {
+      contents.appendMarkdown(
+        l10n.t('\n\nDefined only in `{0}`, a file the game never loads.', getFileName(definition.uri.path)),
+      );
+    }
+
     const sound = await describeSound?.(
       parsed,
       statement.line,
@@ -297,7 +315,7 @@ export const createSageIniHoverProvider = (
 
     if (picture) {
       const text =
-        contents ?? new MarkdownString(`\`${token.text}\` — MappedImage`);
+        contents ?? new MarkdownString(l10n.t('`{0}` — MappedImage', token.text));
 
       text.appendMarkdown(`\n\n${picture}`);
 

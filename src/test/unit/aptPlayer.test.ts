@@ -172,4 +172,43 @@ suite('APT player', () => {
       'a branch stops the reading',
     );
   });
+
+  test('a sprite placing itself over and over stops at the instance limit', () => {
+    const self = {
+      name: 'Self',
+      record: { screenWidth: 100, screenHeight: 100 },
+      characters: [
+        { id: 0, offset: 0, type: 'movie' },
+        { id: 1, offset: 0, type: 'sprite' },
+      ],
+      imports: [],
+      exports: [],
+      frames: [{ items: [place(1, 1)] }],
+      spriteFrames: { 1: [{ items: [place(1, 1), place(2, 1), place(3, 1)] }] },
+      shapes: {},
+      imageTextures: {},
+      behaviours: {},
+      code: {},
+      consts: [],
+    } as unknown as PageMovie;
+    const lines: string[] = [];
+    const player = new Player(self, 0, {
+      resolve: (from, id) =>
+        from.characters[id] && { movie: from, id, character: from.characters[id] },
+      scripts: false,
+      rootScripts: false,
+      log: (line) => lines.push(line),
+    });
+    let count = 0;
+    const visit = (instance: typeof player.root) => {
+      count++;
+      instance.children.forEach(visit);
+    };
+
+    visit(player.root);
+    assert.ok(count <= 100_000 + 3 * 12, `${count} instances`);
+    assert.deepStrictEqual(lines, [
+      'more than 100000 instances; the rest are not played',
+    ]);
+  });
 });

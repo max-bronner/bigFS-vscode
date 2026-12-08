@@ -1,3 +1,5 @@
+import { l10n } from '../../../core/l10n';
+
 export class AptImage {
   private data: Uint8Array;
   private view: DataView;
@@ -40,7 +42,7 @@ export class AptImage {
   private check(offset: number, length: number): void {
     if (offset < 0 || offset + length > this.size) {
       throw new Error(
-        `Write of ${length} bytes at ${offset} is outside the movie`,
+        l10n.t('Write of {0} bytes at {1} is outside the movie', length, offset),
       );
     }
   }
@@ -68,7 +70,7 @@ export class AptImage {
   public appendString(text: string): number {
     if (/[^\x00-\xff]/.test(text) || text.includes('\0')) {
       throw new Error(
-        'A movie string holds Latin-1 characters only, without NUL',
+        l10n.t('A movie string holds Latin-1 characters only, without NUL'),
       );
     }
 

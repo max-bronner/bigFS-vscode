@@ -1,4 +1,4 @@
-import type { SageDocument } from '../../formats/ini/sageIniParser';
+import type { SageBlock, SageDocument } from '../../formats/ini/sageIniParser';
 import { readBlockFields } from './readBlockFields';
 
 export interface LevelRung {
@@ -51,12 +51,13 @@ const readNumber = (
 export const readLevelTables = (
   documents: readonly SageDocument[],
   resolveMacro?: (name: string) => string | undefined,
+  isUsed: (parsed: SageDocument, block: SageBlock) => boolean = () => true,
 ): Map<string, LevelRung[]> => {
   const tables = new Map<string, LevelRung[]>();
 
   for (const parsed of documents) {
     for (const block of parsed.blocks) {
-      if (block.keyword.toLowerCase() !== 'experiencelevel') {
+      if (block.keyword.toLowerCase() !== 'experiencelevel' || !isUsed(parsed, block)) {
         continue;
       }
 

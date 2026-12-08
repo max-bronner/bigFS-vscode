@@ -5,6 +5,7 @@ import type {
 } from '../../../formats/apt/aptMovie';
 import { PLACE_FLAGS } from '../../../formats/apt/aptMovie';
 import { CLIP_EVENTS, formatBitNames } from '../scriptSites';
+import { l10n } from '../../../core/l10n';
 
 export type BlockKind =
   | 'movie'
@@ -69,29 +70,29 @@ export interface AddChoice {
 
 const CHOICES: Record<AddSpot, AddChoice[]> = {
   movie: [
-    { id: 'editText', label: 'Text field', icon: BLOCK_ICONS.editText },
-    { id: 'sprite', label: 'Sprite', icon: BLOCK_ICONS.sprite },
-    { id: 'shape', label: 'Shape', icon: BLOCK_ICONS.shape },
-    { id: 'image', label: 'Image', icon: BLOCK_ICONS.image },
-    { id: 'button', label: 'Button', icon: BLOCK_ICONS.button },
-    { id: 'export', label: 'Export', icon: BLOCK_ICONS.export },
-    { id: 'import', label: 'Import', icon: BLOCK_ICONS.import },
+    { id: 'editText', label: l10n.t('Text field'), icon: BLOCK_ICONS.editText },
+    { id: 'sprite', label: l10n.t('Sprite'), icon: BLOCK_ICONS.sprite },
+    { id: 'shape', label: l10n.t('Shape'), icon: BLOCK_ICONS.shape },
+    { id: 'image', label: l10n.t('Image'), icon: BLOCK_ICONS.image },
+    { id: 'button', label: l10n.t('Button'), icon: BLOCK_ICONS.button },
+    { id: 'export', label: l10n.t({ message: 'Export', comment: 'an APT export' }), icon: BLOCK_ICONS.export },
+    { id: 'import', label: l10n.t({ message: 'Import', comment: 'an APT import' }), icon: BLOCK_ICONS.import },
   ],
   frame: [
-    { id: 'placement', label: 'Placement', icon: BLOCK_ICONS.placement },
-    { id: 'frameLabel', label: 'Frame label', icon: BLOCK_ICONS.frameLabel },
-    { id: 'background', label: 'Background', icon: BLOCK_ICONS.background },
-    { id: 'script', label: 'Frame script', icon: BLOCK_ICONS.script },
+    { id: 'placement', label: l10n.t('Placement'), icon: BLOCK_ICONS.placement },
+    { id: 'frameLabel', label: l10n.t('Frame label'), icon: BLOCK_ICONS.frameLabel },
+    { id: 'background', label: l10n.t('Background'), icon: BLOCK_ICONS.background },
+    { id: 'script', label: l10n.t('Frame script'), icon: BLOCK_ICONS.script },
   ],
   button: [
     {
       id: 'buttonRecord',
-      label: 'State record',
+      label: l10n.t('State record'),
       icon: BLOCK_ICONS.buttonRecord,
     },
-    { id: 'script', label: 'Button script', icon: BLOCK_ICONS.script },
+    { id: 'script', label: l10n.t('Button script'), icon: BLOCK_ICONS.script },
   ],
-  text: [{ id: 'textRun', label: 'Text run', icon: BLOCK_ICONS.textRun }],
+  text: [{ id: 'textRun', label: l10n.t('Text run'), icon: BLOCK_ICONS.textRun }],
 };
 
 export const addChoices = (spot: AddSpot): AddChoice[] => CHOICES[spot];
@@ -106,19 +107,19 @@ export const kindOfCharacter = (character: Character): BlockKind =>
 export const getItemTitle = (item: FrameItem): string => {
   switch (item.type) {
     case 'placeObject':
-      return `Place @${item.depth}`;
+      return l10n.t('Place @{0}', item.depth);
     case 'frameLabel':
-      return 'Frame label';
+      return l10n.t('Frame label');
     case 'removeObject':
-      return `Remove @${item.depth}`;
+      return l10n.t('Remove @{0}', item.depth);
     case 'backgroundColor':
-      return 'Background';
+      return l10n.t('Background');
     case 'action':
-      return 'Frame script';
+      return l10n.t('Frame script');
     case 'initAction':
-      return `Init action #${item.sprite}`;
+      return l10n.t('Init action #{0}', item.sprite);
     default:
-      return `Item type ${item.itemType}`;
+      return l10n.t('Item type {0}', item.itemType);
   }
 };
 
@@ -153,7 +154,7 @@ export const summarizeItem = (item: FrameItem): string => {
         parts.push(`"${item.name}"`);
       }
       if (item.translate) {
-        parts.push(`at ${item.translate[0]}, ${item.translate[1]}`);
+        parts.push(l10n.t('at {0}, {1}', item.translate[0], item.translate[1]));
       }
       if (item.flags & PLACE_FLAGS.move) {
         parts.push('move');
@@ -190,7 +191,7 @@ export const summarizeButtonRecord = (record: ButtonRecord): string => {
     .filter(([, bit]) => record.flags & bit)
     .map(([name]) => name);
 
-  return `#${record.character} @${record.depth} · ${states.join(' ') || 'no state'}`;
+  return `#${record.character} @${record.depth} · ${states.join(' ') || l10n.t('no state')}`;
 };
 
 export const moveTarget = (length: number, from: number, to: number): number =>

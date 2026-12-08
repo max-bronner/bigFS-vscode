@@ -209,7 +209,7 @@ const createWndPreview = (
   const scripts = vscode.Uri.joinPath(extensionUri, 'dist', 'webview');
   const panel = createSingletonPanel<FromWndPage, ToWndPage>({
     viewType: 'bigfs.wndPreview',
-    title: `Layout: ${document.uri.path.slice(document.uri.path.lastIndexOf('/') + 1)}`,
+    title: vscode.l10n.t('Layout: {0}', document.uri.path.slice(document.uri.path.lastIndexOf('/') + 1)),
     column: { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
     options: { enableScripts: true, localResourceRoots: [scripts] },
     render: ({ webview }) => {
@@ -370,7 +370,7 @@ export const renderPreviewHtml = (
     scriptFiles: [
       webview.asWebviewUri(vscode.Uri.joinPath(scripts, 'wnd.js')).toString(),
     ],
-    body: `<div id="bar"><label>State <select id="state"><option value="enabled">Enabled</option><option value="hilite">Hilite</option><option value="disabled">Disabled</option></select></label><label><input type="checkbox" id="checked"> Checked</label><label><input type="checkbox" id="outlines" checked> Outlines</label><label><input type="checkbox" id="hidden"> Show hidden</label><span id="status" class="muted"></span></div>
+    body: `<div id="bar"><label>${vscode.l10n.t('State')} <select id="state"><option value="enabled">${vscode.l10n.t('Enabled')}</option><option value="hilite">${vscode.l10n.t('Hilite')}</option><option value="disabled">${vscode.l10n.t('Disabled')}</option></select></label><label><input type="checkbox" id="checked"> ${vscode.l10n.t('Checked')}</label><label><input type="checkbox" id="outlines" checked> ${vscode.l10n.t('Outlines')}</label><label><input type="checkbox" id="hidden"> ${vscode.l10n.t('Show hidden')}</label><span id="status" class="muted"></span></div>
 <canvas id="screen" width="800" height="600"></canvas>`,
   });
 };

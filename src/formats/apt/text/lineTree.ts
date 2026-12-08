@@ -1,6 +1,7 @@
 import type { TextProblem } from './textModel';
 import { ParseError, tokenize } from './tokenizer';
 import type { Token } from './tokenizer';
+import { l10n } from '../../../core/l10n';
 
 export interface LineNode {
   line: number;
@@ -39,7 +40,7 @@ export const buildTree = (
         line: index,
         column: 0,
         endColumn: indent,
-        message: 'Indent with spaces, not tabs',
+        message: l10n.t('Indent with spaces, not tabs'),
       });
       continue;
     }
@@ -55,7 +56,7 @@ export const buildTree = (
         line: index,
         column: 0,
         endColumn: line.length,
-        message: 'This line is indented deeper than any block nests',
+        message: l10n.t('This line is indented deeper than any block nests'),
       });
       continue;
     }
@@ -79,7 +80,7 @@ export const buildTree = (
             line: end,
             column: 0,
             endColumn: each.length,
-            message: 'A script line is indented less than its fence',
+            message: l10n.t('A script line is indented less than its fence'),
           });
         }
         body.push(
@@ -92,7 +93,7 @@ export const buildTree = (
           line: index,
           column: indent,
           endColumn: line.length,
-          message: 'This fence is never closed with ```',
+          message: l10n.t('This fence is never closed with ```'),
         });
       }
 
@@ -137,7 +138,10 @@ export const buildTree = (
   }
 
   const close = (node: LineNode): number => {
-    node.endLine = Math.max(node.endLine, ...node.children.map(close));
+    node.endLine = node.children.reduce(
+      (end, child) => Math.max(end, close(child)),
+      node.endLine,
+    );
     return node.endLine;
   };
 

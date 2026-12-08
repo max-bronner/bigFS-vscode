@@ -9,10 +9,14 @@ export const findAssetCatalogue = async (
     return undefined;
   }
 
-  const uri = Uri.joinPath(source.baseUri, ASSET_CATALOGUE_NAME);
-
   try {
-    return (await workspace.fs.stat(uri)).type === FileType.File ? uri : undefined;
+    const [name] =
+      (await workspace.fs.readDirectory(source.baseUri)).find(
+        ([each, type]) =>
+          type === FileType.File && each.toLowerCase() === ASSET_CATALOGUE_NAME,
+      ) ?? [];
+
+    return name === undefined ? undefined : Uri.joinPath(source.baseUri, name);
   } catch {
     return undefined;
   }

@@ -13,7 +13,7 @@ import type { PlaySoundRequest, SoundReply } from '../../core/soundClip';
 import type { FromSoundPage, ToSoundPage } from '../../webview/audio/protocol';
 
 const ROTWK_HINT =
-  "If this is The Rise of the Witch-king, add the BFME II install folder to the workspace; ROTWK's archives hold only its additions.";
+  vscode.l10n.t('If this is The Rise of the Witch-king, add the BFME II install folder to the workspace; ROTWK\'s archives hold only its additions.');
 
 type SoundRequest = Pick<PlaySoundRequest, 'name' | 'id' | 'open'>;
 
@@ -27,7 +27,7 @@ const createSoundPanel = (
 
   const panel = createSingletonPanel<FromSoundPage, ToSoundPage>({
     viewType: 'bigfs.soundPlayer',
-    title: 'Sound',
+    title: vscode.l10n.t('Sound'),
     column: { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
     options: {
       enableScripts: true,
@@ -88,13 +88,13 @@ const createSoundLensProvider = (
 
       return [
         new vscode.CodeLens(range, {
-          title: '▶ Play',
-          tooltip: 'Plays the sound here; the next lens opens its file',
+          title: vscode.l10n.t('▶ Play'),
+          tooltip: vscode.l10n.t('Plays the sound here; the next lens opens its file'),
           command: 'bigfs.playAudioEvent',
           arguments: argumentsOf,
         }),
         new vscode.CodeLens(range, {
-          title: 'Open file',
+          title: vscode.l10n.t('Open file'),
           command: 'bigfs.openSound',
           arguments: argumentsOf,
         }),
@@ -141,7 +141,7 @@ export const registerSoundPlayer = (
       );
 
       if (!file) {
-        const message = `No sound file for ${name} in any archive or folder.`;
+        const message = vscode.l10n.t('No sound file for {0} in any archive or folder.', name);
 
         if (!warned.has(name)) {
           warned.add(name);
@@ -158,7 +158,7 @@ export const registerSoundPlayer = (
 
       return bytes
         ? { kind: 'sound', name, id, clip: toSoundClip(file, bytes) }
-        : { kind: 'sound', name, id, error: `${file} could not be read` };
+        : { kind: 'sound', name, id, error: vscode.l10n.t('{0} could not be read', file) };
     } catch (error) {
       return { kind: 'sound', name, id, error: describeError(error) };
     }
@@ -204,7 +204,7 @@ export const registerSoundPlayer = (
         if (!name) {
           name = await vscode.window.showQuickPick(
             AUDIO_KEYWORDS.flatMap((keyword) => index.getNames(keyword)),
-            { placeHolder: 'The audio event to play' },
+            { placeHolder: vscode.l10n.t('The audio event to play') },
           );
         }
         return name ? playInPanel(name, near) : undefined;

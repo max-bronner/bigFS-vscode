@@ -3,67 +3,40 @@ import type { EntryLocator } from '../../services/entryLocator';
 import { createDebouncer } from '../../core/debounce';
 import { createSingletonPanel } from '../../platform/webview/singletonPanel';
 import { createPreviewSettingsStore } from '../../platform/webview/createPreviewSettingsStore';
-import {
-  findAnimation,
-  parseW3dAnimations,
-} from '../../formats/w3d/w3dAnimation';
-import { buildW3dScene, loadSkeleton } from '../../formats/w3d/w3dScene';
-import { decodePng } from '../../node/png';
-import { createToolRegistry } from '../../core/toolRegistry';
 import { EffectLibrary } from '../../services/effectLibrary';
 import { composeEffectiveObject } from '../../services/ini/effectiveObject';
+import { createObjectSceneReader } from '../../services/ini/objectSceneReader';
+import type { ObjectSceneContext } from '../../services/ini/objectSceneReader';
 import { findSceneFocus, readObjectScene } from '../../game/objects/objectScene';
 import type { ObjectScene } from '../../game/objects/objectScene';
-import { listObjectAbilities } from '../../game/objects/objectAbilities';
-import type { AbilityDefinitionKind } from '../../game/objects/objectAbilities';
-import { readLevelTables } from '../../game/objects/creationUpgrades';
 import { completeObjectScene } from '../../game/objects/completeObjectScene';
-import { listModelSubObjects } from '../../game/objects/listModelSubObjects';
-import type { PreviewedContext, SceneContext } from '../../game/objects/completeObjectScene';
-import { readSunDirection } from '../../game/objects/objectShadows';
 import { parseSageIni } from '../../formats/ini/sageIniParser';
 import type { SageDocument } from '../../formats/ini/sageIniParser';
 import type { SageIniSchema } from '../../formats/ini/sageIniSchema';
 import { composeObject } from '../../game/objects/objectComposition';
 import { listPreloads } from '../../game/objects/listPreloads';
 import { createSceneSender } from '../../formats/w3d/w3dSceneTransfer';
-import { createDecodeCache } from '../../node/decodeCache';
 import type {
   ComposableObject,
-  CompositionSources,
   ObjectComposition,
   PartStatePicks,
 } from '../../game/objects/objectComposition';
 import type { AppearanceChoice } from '../../game/objects/objectAppearance';
 import type { TextureLayers } from '../../formats/w3d/w3dTextureSwaps';
-import { getDetailModel } from '../../game/objects/detailModels';
 import type { DetailLevel } from '../../game/objects/detailModels';
 import { renderParticlePage } from './particlePreview';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
-import { readWorkspaceText } from '../../services/ini/workspaceText';
+import { readWorkspaceLines } from '../../services/ini/workspaceText';
 import type { FromPage, ToPage } from '../../webview/particles/protocol';
 import { registerCommand } from '../../platform/commands';
 import { answerSoundRequest } from '../../platform/webview/answerSoundRequest';
 import { describeError } from '../../core/errors';
 
 const TEMPLATE = /^(object|childobject|objectreskin)$/i;
-const TEMPLATE_KEYWORDS = ['Object', 'ChildObject', 'ObjectReskin'];
-
-const toModelFile = (name: string) => `${name.replace(/\.w3d$/i, '')}.w3d`;
+const MAX_EFFECT_REFERENCES = 512;
 const STATE =
   /^\s*(Default)?(Model)?ConditionState\b|^\s*(Idle)?AnimationState\b|^\s*TransitionState\b/i;
-const MAX_DEFINITION_LINES = 256;
-const MAX_EFFECT_REFERENCES = 512;
-const ABILITY_KEYWORDS: Record<AbilityDefinitionKind, string[]> = {
-  FXList: ['FXList'],
-  ParticleSystem: ['FXParticleSystem', 'ParticleSystem'],
-  ObjectCreationList: ['ObjectCreationList'],
-  Weapon: ['Weapon'],
-  ModifierList: ['ModifierList'],
-  Object: TEMPLATE_KEYWORDS,
-};
-
 const findObjectAt = (parsed: SageDocument, line: number) =>
   parsed.blocks.find(
     (block) =>
@@ -79,12 +52,7 @@ const findObjectNamed = (parsed: SageDocument, name: string) =>
       block.name?.split(/\s+/)[0].toLowerCase() === name.toLowerCase(),
   );
 
-interface PreviewContext extends SceneContext {
-  objects: Map<string, Promise<ComposableObject | undefined>>;
-  subObjects: Map<string, Promise<readonly string[] | undefined>>;
-}
-
-const PREVIEWED_FILES = '**/*.{w3d,W3D,dds,DDS,tga,TGA}';
+const PREVIEWED_FILES = '**/*.{w3d,W3D,dds,DDS,tga,TGA,png,PNG,jpg,JPG,jpeg,JPEG}';
 const MAX_PLANNED_CHOICES = 64;
 
 const REDRAW_DELAY = 300;
@@ -104,22 +72,23 @@ const createObjectPreview = (
   onClose: () => void,
 ) => {
   const library = new EffectLibrary(index, locator, uri);
-  const tools = createToolRegistry();
+  const reader = createObjectSceneReader({ documents, index, locator, uri });
   const scripts = vscode.Uri.joinPath(context.extensionUri, 'dist', 'webview');
   const settings = createPreviewSettingsStore(context.globalState, 'object');
   let focusOffset = 0;
   let isReady = false;
   let compositionGeneration = 0;
+  let sendGeneration = 0;
   let abilitiesGeneration = 0;
   let sentEffects = new Set<string>();
   let shownConditions: readonly string[] = [];
   let partStates: PartStatePicks = {};
   let appearance: AppearanceChoice = {};
-  const decoding = createDecodeCache(tools, decodePng);
-  const sender = createSceneSender(decoding.getDigest);
+  const sender = createSceneSender(reader.getDigest);
   let filesRevision = locator?.revision;
+  let forgetCount = 0;
   let planGeneration = 0;
-  let lastComposed: { schema: SageIniSchema; context: PreviewContext; object: ComposableObject } | undefined;
+  let lastComposed: { schema: SageIniSchema; context: ObjectSceneContext; object: ComposableObject } | undefined;
 
   const redrawSoon = createDebouncer(() => {
     send().catch((error: unknown) => panel.post(toNotice(error)));
@@ -129,6 +98,7 @@ const createObjectPreview = (
     filesRevision = locator?.revision;
     library.forgetTextures();
     sender.reset();
+    forgetCount++;
     void panel.post({ kind: 'forgetModels' });
   }, REDRAW_DELAY);
   const forgetIfChanged = async () => {
@@ -136,13 +106,14 @@ const createObjectPreview = (
       sentEffects = new Set();
       filesRevision = locator.revision;
       sender.reset();
+      forgetCount++;
       await panel.post({ kind: 'forgetModels' });
     }
   };
 
   const panel = createSingletonPanel<FromPage, ToPage>({
     viewType: 'bigfs.objectPreview',
-    title: `Object: ${name}`,
+    title: vscode.l10n.t('Object: {0}', name),
     column: { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
     options: {
       enableScripts: true,
@@ -177,6 +148,7 @@ const createObjectPreview = (
       receive(message).catch((error: unknown) => panel.post(toNotice(error))),
     onDispose: () => {
       isReady = false;
+      sendGeneration++;
       compositionGeneration++;
       abilitiesGeneration++;
       planGeneration++;
@@ -194,12 +166,19 @@ const createObjectPreview = (
         partStates = {};
         await send();
         break;
-      case 'loadAnimation':
-        await panel.post({
-          kind: 'animation',
-          ...(await readAnimation(message.name)),
+      case 'loadAnimation': {
+        let failure: unknown;
+        const read = await reader.readAnimation(message.name).catch((error: unknown) => {
+          failure = error;
+          return { name: message.name };
         });
+
+        await panel.post({ kind: 'animation', ...read });
+        if (failure !== undefined) {
+          await panel.post(toNotice(failure));
+        }
         break;
+      }
       case 'loadPartModel':
         await sendModel(message.name, message.textures, message.detail);
         break;
@@ -235,6 +214,9 @@ const createObjectPreview = (
       case 'revealDefinition':
         await revealDefinition();
         break;
+      case 'openOnMap':
+        await vscode.commands.executeCommand('bigfs.openOnMap', { template: name, near: uri });
+        break;
       case 'showEffectiveDefinition': {
         const line = await findHeaderLine();
 
@@ -256,7 +238,7 @@ const createObjectPreview = (
       case 'loadPartAnimation':
         await panel.post({
           kind: 'partAnimation',
-          ...(await readAnimation(message.name).catch(() => ({
+          ...(await reader.readAnimation(message.name).catch(() => ({
             name: message.name,
           }))),
         });
@@ -265,7 +247,7 @@ const createObjectPreview = (
   };
 
   const findHeaderLine = async (): Promise<number | undefined> => {
-    const parsed = parseSageIni((await readWorkspaceText(uri)).split(/\r?\n/), await documents.getSchema());
+    const parsed = parseSageIni(await readWorkspaceLines(uri), await documents.getSchema());
 
     return findObjectNamed(parsed, name)?.startLine;
   };
@@ -280,123 +262,6 @@ const createObjectPreview = (
     });
   };
 
-  const readSceneContext = async (schema: SageIniSchema): Promise<PreviewContext> => {
-    const [events, lua, gameData] = await Promise.all(
-      ['data/scripts/scriptevents.xml', 'data/scripts/scripts.lua', 'data/ini/gamedata.ini'].map(
-        (file) => locator?.read(file, uri),
-      ),
-    );
-    const latin1 = new TextDecoder('latin1');
-    const levelFiles = new Map(
-      index
-        .getNames('ExperienceLevel')
-        .flatMap((level) => index.findDefinitions('ExperienceLevel', level, uri))
-        .map((definition) => [definition.uri.toString(), definition.uri]),
-    );
-    const levelDocuments = await Promise.all(
-      [...levelFiles.values()].map(async (file) =>
-        parseSageIni((await readWorkspaceText(file)).split(/\r?\n/), schema),
-      ),
-    );
-
-    return {
-      sun: readSunDirection(gameData ? latin1.decode(gameData) : ''),
-      resolveMacro: (macro) => index.findMacro(macro, uri)?.value,
-      objects: new Map(),
-      subObjects: new Map(),
-      scripts: events && lua ? { events: latin1.decode(events), lua: latin1.decode(lua) } : undefined,
-      levelTables: readLevelTables(
-        levelDocuments,
-        (macro) => index.findMacro(macro, uri)?.value,
-      ),
-    };
-  };
-
-  const createDefinitionReader = () => {
-    const files = new Map<string, Promise<string[]>>();
-
-    return async (keyword: string, definition: string) => {
-      const place = index.findDefinitions(keyword, definition, uri)[0];
-
-      if (!place) {
-        return undefined;
-      }
-
-      const key = place.uri.toString();
-      let text = files.get(key);
-
-      if (!text) {
-        text = readWorkspaceText(place.uri).then((read) => read.split(/\r?\n/));
-        files.set(key, text);
-      }
-      return (await text).slice(place.line, place.line + MAX_DEFINITION_LINES);
-    };
-  };
-
-  const createPreviewedContext = (): PreviewedContext => {
-    const readDefinition = createDefinitionReader();
-    const findHeader = async (place: { uri: vscode.Uri; line: number }) => {
-      const lines = (await readWorkspaceText(place.uri)).split(/\r?\n/);
-      let at = place.line;
-
-      while (at > 0 && !/^[^\s;/]/.test(lines[at] ?? '')) {
-        at--;
-      }
-
-      const header = /^(\w+)\s+(\S+)/.exec(lines[at] ?? '');
-
-      return header ? [{ keyword: header[1], name: header[2] }] : [];
-    };
-
-    return {
-      findDefinitionLines: readDefinition,
-      padLookup: {
-        findUsers: async (namespace, name) =>
-          (await Promise.all(index.findReferences(namespace, name).slice(0, 64).map(findHeader))).flat(),
-        findObjectLines: (name) => readDefinition('Object', name),
-      },
-    };
-  };
-
-  const createSources = (
-    schema: SageIniSchema,
-    context: PreviewContext,
-    isCurrent: () => boolean = () => true,
-  ): CompositionSources => {
-    const readDefinition = createDefinitionReader();
-
-    return {
-      readObject: (objectName) =>
-        isCurrent() ? readComposableOnce(schema, context, objectName) : Promise.resolve(undefined),
-      resolveMacro: context.resolveMacro,
-      readCreationList: (listName) =>
-        isCurrent() ? readDefinition('ObjectCreationList', listName) : Promise.resolve(undefined),
-      listSubObjects: (model) => {
-        const key = model.toLowerCase();
-        let listed = context.subObjects.get(key);
-
-        if (!listed) {
-          listed = Promise.resolve(locator?.read(toModelFile(model), uri))
-            .then((bytes) => (bytes ? listModelSubObjects(bytes) : undefined))
-            .catch(() => undefined);
-          context.subObjects.set(key, listed);
-        }
-        return listed;
-      },
-    };
-  };
-
-  const readComposableOnce = (schema: SageIniSchema, context: PreviewContext, objectName: string) => {
-    const key = objectName.toLowerCase();
-    let read = context.objects.get(key);
-
-    if (!read) {
-      read = readComposable(schema, context, objectName);
-      context.objects.set(key, read);
-    }
-    return read;
-  };
-
   const sendPreloadPlan = async (choices: readonly AppearanceChoice[]) => {
     if (!lastComposed) {
       return;
@@ -405,7 +270,7 @@ const createObjectPreview = (
     const generation = ++planGeneration;
     const { schema, context, object } = lastComposed;
     const planned = appearance;
-    const sources = createSources(schema, context, () => generation === planGeneration);
+    const sources = reader.createSources(schema, context, () => generation === planGeneration);
     const compositions: ObjectComposition[] = [];
 
     for (const choice of [planned, ...choices]) {
@@ -425,41 +290,9 @@ const createObjectPreview = (
     }
   };
 
-  const isDefined = (keywords: string[]) => (name: string) =>
-    keywords.some((keyword) => index.findDefinitions(keyword, name).length > 0);
-  const isFxList = isDefined(['FXList']);
-  const isParticleSystem = isDefined(['FXParticleSystem', 'ParticleSystem']);
-
-  const readComposable = async (
-    schema: SageIniSchema,
-    context: PreviewContext,
-    objectName: string,
-  ): Promise<ComposableObject | undefined> => {
-    const place = TEMPLATE_KEYWORDS.map(
-      (keyword) => index.findDefinitions(keyword, objectName, uri)[0],
-    ).find(Boolean);
-    const text =
-      place &&
-      (await composeEffectiveObject(documents, index, place.uri, place.line));
-
-    if (!text) {
-      return undefined;
-    }
-
-    const lines = text.split('\n');
-    const parsed = parseSageIni(lines, schema);
-    const scene = readObjectScene(parsed, schema, isFxList, isParticleSystem, lines);
-
-    if (!scene) {
-      return undefined;
-    }
-    await completeObjectScene(scene, context);
-    return { name: scene.name, parsed, scene };
-  };
-
   const sendComposition = async (
     schema: SageIniSchema,
-    context: PreviewContext,
+    context: ObjectSceneContext,
     object: ComposableObject,
   ): Promise<void> => {
     const generation = ++compositionGeneration;
@@ -469,14 +302,14 @@ const createObjectPreview = (
 
     const composition = await composeObject(
       object,
-      createSources(schema, context, () => generation === compositionGeneration),
+      reader.createSources(schema, context, () => generation === compositionGeneration),
       shownConditions,
       appearance,
       partStates,
     ).catch(
       (error: unknown): ObjectComposition => ({
         parts: [],
-        notes: [`The composition could not be read: ${describeError(error)}`],
+        notes: [vscode.l10n.t('The composition could not be read: {0}', describeError(error))],
       }),
     );
 
@@ -504,9 +337,11 @@ const createObjectPreview = (
   };
 
   const send = async (): Promise<void> => {
+    const generation = ++sendGeneration;
+    const isOutrun = () => generation !== sendGeneration;
     const schema = await documents.getSchema();
     const source = parseSageIni(
-      (await readWorkspaceText(uri)).split(/\r?\n/),
+      await readWorkspaceLines(uri),
       schema,
     );
     const block = findObjectNamed(source, name);
@@ -516,27 +351,33 @@ const createObjectPreview = (
         ? undefined
         : await composeEffectiveObject(documents, index, uri, header);
 
+    if (isOutrun()) {
+      return;
+    }
     if (header === undefined || composed === undefined) {
       await panel.post({
         kind: 'notice',
-        message: 'The object is no longer where it was',
+        message: vscode.l10n.t('The object is no longer where it was'),
       });
       return;
     }
     await index.whenReady();
+    if (isOutrun()) {
+      return;
+    }
     await forgetIfChanged();
 
     const lines = composed.split('\n');
     const parsed = parseSageIni(lines, schema);
-    const scene = readObjectScene(parsed, schema, isFxList, isParticleSystem, lines);
+    const scene = readObjectScene(parsed, schema, reader.isFxList, reader.isParticleSystem, lines);
 
     if (!scene) {
       return;
     }
 
-    const context = await readSceneContext(schema);
+    const context = await reader.readSceneContext(schema);
 
-    await completeObjectScene(scene, context, createPreviewedContext());
+    await completeObjectScene(scene, context, reader.createPreviewedContext());
 
     const effects = await library.collect(
       [],
@@ -555,6 +396,9 @@ const createObjectPreview = (
       MAX_EFFECT_REFERENCES,
     );
 
+    if (isOutrun()) {
+      return;
+    }
     sentEffects = new Set([...Object.keys(effects.systems), ...Object.keys(effects.fxLists)]);
     await panel.post({
       kind: 'scene',
@@ -565,6 +409,9 @@ const createObjectPreview = (
       comparing: false,
       budgets: [],
     });
+    if (isOutrun()) {
+      return;
+    }
     await panel.post({
       kind: 'object',
       object: scene,
@@ -576,31 +423,23 @@ const createObjectPreview = (
         line: header,
       },
     });
-    void sendComposition(schema, context, { name: scene.name, parsed, scene });
+    if (isOutrun()) {
+      return;
+    }
+    void sendComposition(schema, context, { name: scene.name, parsed, scene }).catch((error: unknown) =>
+      panel.post(toNotice(error)),
+    );
     void sendAbilities(schema, context, parsed, scene).catch((error: unknown) => panel.post(toNotice(error)));
   };
 
   const sendAbilities = async (
     schema: SageIniSchema,
-    context: PreviewContext,
+    context: ObjectSceneContext,
     parsed: SageDocument,
     scene: ObjectScene,
   ): Promise<void> => {
     const generation = ++abilitiesGeneration;
-    const readDefinition = createDefinitionReader();
-    const groups = await listObjectAbilities(parsed, scene, schema, {
-      findDefinitionLines: readDefinition,
-      isDefined: (kind, definition) => isDefined(ABILITY_KEYWORDS[kind])(definition),
-      readObject: async (objectName) => (await readComposableOnce(schema, context, objectName))?.scene,
-      listLevels: async () =>
-        (
-          await Promise.all(
-            index.getNames('ExperienceLevel').map((level) => readDefinition('ExperienceLevel', level)),
-          )
-        ).filter((lines): lines is string[] => !!lines),
-      resolveMacro: context.resolveMacro,
-      findText: (label) => index.findString(label, uri)?.text,
-    });
+    const groups = await reader.listAbilities(schema, context, parsed, scene);
 
     if (generation !== abilitiesGeneration) {
       return;
@@ -626,33 +465,20 @@ const createObjectPreview = (
     }
   };
 
-  const readModel = async (name: string, textures?: TextureLayers, detail?: DetailLevel) => {
-    const bytes =
-      (detail && (await locator?.read(toModelFile(getDetailModel(name, detail)), uri))) ||
-      (await locator?.read(toModelFile(name), uri));
-
-    return bytes
-      ? buildW3dScene(
-          bytes,
-          (fileName) => locator!.read(fileName, uri),
-          decoding.tools,
-          decoding.decodePng,
-          textures,
-          async (fileName) => !!(await locator!.findUri(fileName, uri)),
-        )
-      : undefined;
-  };
-
   const sendModel = async (
     name: string,
     textures?: TextureLayers,
     detail?: DetailLevel,
   ): Promise<void> => {
     const reply = { kind: 'partModel', name, textures, detail } as const;
+    const asked = forgetCount;
 
     try {
-      const built = await readModel(name, textures, detail);
+      const built = await reader.readModel(name, textures, detail);
 
+      if (asked !== forgetCount) {
+        return;
+      }
       if (!built) {
         await panel.post(reply);
         return;
@@ -667,29 +493,10 @@ const createObjectPreview = (
 
       await Promise.all(posted);
     } catch (error) {
-      await panel.post({ ...reply, error: describeError(error) });
+      if (asked === forgetCount) {
+        await panel.post({ ...reply, error: describeError(error) });
+      }
     }
-  };
-
-  const readAnimation = async (clipName: string) => {
-    const clip = clipName.slice(clipName.lastIndexOf('.') + 1);
-    const bytes = await locator?.read(`${clip}.w3d`, uri);
-    const animation = findAnimation(
-      bytes ? parseW3dAnimations(bytes) : [],
-      clipName,
-    );
-
-    return {
-      name: clipName,
-      animation,
-      skeleton:
-        animation &&
-        (await loadSkeleton(
-          animation.hierarchyName,
-          (fileName) => locator!.read(fileName, uri),
-          tools,
-        )),
-    };
   };
 
   const show = async (offset: number): Promise<void> => {
@@ -717,14 +524,14 @@ const showObjectPreview = async (
   line: number,
 ): Promise<void> => {
   const parsed = parseSageIni(
-    (await readWorkspaceText(uri)).split(/\r?\n/),
+    await readWorkspaceLines(uri),
     await documents.getSchema(),
   );
   const object = findObjectAt(parsed, line);
 
   if (!object) {
     void vscode.window.showInformationMessage(
-      'Put the cursor inside an Object, ChildObject or ObjectReskin',
+      vscode.l10n.t('Put the cursor inside an Object, ChildObject or ObjectReskin'),
     );
     return;
   }
@@ -759,11 +566,11 @@ const createObjectLensProvider = (): vscode.CodeLensProvider => ({
 
       if (/^(Object|ChildObject|ObjectReskin)\s/i.test(text)) {
         inObject = true;
-        lens('▶ Preview object');
+        lens(vscode.l10n.t('▶ Preview object'));
       } else if (/^End\b/i.test(text)) {
         inObject = false;
       } else if (inObject && STATE.test(text)) {
-        lens('▶ Preview state');
+        lens(vscode.l10n.t('▶ Preview state'));
       }
     }
     return lenses;
@@ -782,7 +589,7 @@ const createObjectActionProvider = (): vscode.CodeActionProvider => ({
     }
 
     const action = new vscode.CodeAction(
-      'Preview on the object',
+      vscode.l10n.t('Preview on the object'),
       vscode.CodeActionKind.Empty,
     );
 

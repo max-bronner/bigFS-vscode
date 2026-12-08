@@ -1,3 +1,4 @@
+import { l10n } from './l10n';
 export interface SearchQuery {
   text: string;
   caseSensitive: boolean;
@@ -14,7 +15,7 @@ const isWordCharacter = (character: string | undefined): boolean =>
 
 export const buildSearchPattern = (query: SearchQuery): SearchPattern => {
   if (!query.text) {
-    return { error: 'Type something to search for.' };
+    return { error: l10n.t('Type something to search for.') };
   }
 
   const body = query.regex
@@ -36,7 +37,7 @@ export const buildSearchPattern = (query: SearchQuery): SearchPattern => {
   } catch (error) {
     return {
       error:
-        error instanceof Error ? error.message : 'Invalid regular expression',
+        error instanceof Error ? error.message : l10n.t('Invalid regular expression'),
     };
   }
 

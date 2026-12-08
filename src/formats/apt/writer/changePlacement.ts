@@ -1,6 +1,7 @@
 import { PLACE_FLAGS } from '../aptMovie';
 import type { PlacementChange, PlacementField } from './aptEdit';
 import { AptImage } from './aptImage';
+import { l10n } from '../../../core/l10n';
 
 const PLACEMENT_FLAGS: Record<PlacementField, number> = {
   character: PLACE_FLAGS.hasCharacter,
@@ -17,7 +18,7 @@ export const changePlacement = (
   change: PlacementChange,
 ): void => {
   if (image.u32(offset) !== 3) {
-    throw new Error(`No PlaceObject at ${offset}`);
+    throw new Error(l10n.t('No PlaceObject at {0}', offset));
   }
 
   let flags = image.u32(offset + 4);

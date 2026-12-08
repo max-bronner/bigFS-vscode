@@ -1,8 +1,10 @@
 import type { Uri } from 'vscode';
-import { readWorkspaceText } from './workspaceText';
+import { createLineCache } from './workspaceText';
 import type { SageIniIndex } from './sageIniIndex';
 import type { SageDefinition } from './sageIniTables';
 import { findHotkeyClashes, readHotkey } from '../../game/ini-tools/hotkeys';
+import { l10n } from '../../core/l10n';
+import { formatCount } from '../../core/messages';
 
 const COLUMNS = 5;
 const ICON_SIZE = 40;
@@ -42,20 +44,9 @@ export interface ResolvedSlot extends CommandSetSlot {
 }
 
 export const createLineReader = () => {
-  const texts = new Map<string, Promise<string[]>>();
+  const linesOf = createLineCache({ isForgiving: true });
 
-  return (place: SageDefinition): Promise<string[]> => {
-    const key = place.uri.toString();
-    let text = texts.get(key);
-
-    if (!text) {
-      text = readWorkspaceText(place.uri)
-        .then((content) => content.split(/\r?\n/))
-        .catch(() => []);
-      texts.set(key, text);
-    }
-    return text.then((lines) => lines.slice(place.line + 1, place.endLine));
-  };
+  return async (place: SageDefinition): Promise<string[]> => (await linesOf(place.uri)).slice(place.line + 1, place.endLine);
 };
 
 const splitNames = (value: string | undefined): string[] =>
@@ -143,7 +134,7 @@ export const createCommandSetPreview = (
     );
 
     if (!cells.length) {
-      return `\`${definition.name}\` — CommandSet with no slots`;
+      return l10n.t('`{0}` — CommandSet with no slots', definition.name);
     }
 
     const rows: string[] = [];
@@ -157,7 +148,7 @@ export const createCommandSetPreview = (
     }
 
     return [
-      `\`${definition.name}\` — CommandSet, ${slots.length} button${slots.length === 1 ? '' : 's'}`,
+      l10n.t('`{0}` — CommandSet, {1}', definition.name, formatCount(slots.length, l10n.t('button'), l10n.t('buttons'))),
       '',
       `|${' |'.repeat(COLUMNS)}`,
       `|${' --- |'.repeat(COLUMNS)}`,

@@ -1,4 +1,3 @@
-import { readFile } from 'fs/promises';
 import * as path from 'path';
 import {
   commands,
@@ -6,11 +5,9 @@ import {
   QuickPickItemKind,
   ThemeIcon,
   Uri,
-  window,
-  workspace,
+  window, l10n,
 } from 'vscode';
 import type { Disposable, QuickPickItem } from 'vscode';
-import { decodeIniText } from '../../core/windows1252';
 import { describeFileVersion, getSideTitle } from '../../game/install/describeFileVersion';
 import type { FileVersion } from '../../game/install/listFileVersions';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
@@ -24,8 +21,6 @@ import { registerCommand } from '../../platform/commands';
 
 const COMPARED_FILES = /\.(ini|inc)$/i;
 
-const READ_ONLY_SCHEME = 'bigfs-version';
-
 interface VersionItem extends QuickPickItem {
   version?: FileVersion<VersionRef>;
   choose?: 'disk' | 'archive';
@@ -34,9 +29,6 @@ interface VersionItem extends QuickPickItem {
 const getFileName = (uri: Uri): string => path.posix.basename(uri.path);
 
 const toGamePathText = (gamePath: string): string => gamePath.replace(/\//g, '\\');
-
-const toReadOnlyUri = (uri: Uri): Uri =>
-  Uri.from({ scheme: READ_ONLY_SCHEME, path: uri.path, query: uri.toString() });
 
 export const registerCompareVersions = (
   archives: ArchiveModel,
@@ -57,8 +49,8 @@ export const registerCompareVersions = (
         canSelectMany: false,
         defaultUri: from.scheme === 'file' ? Uri.file(path.dirname(from.fsPath)) : undefined,
         filters: { 'INI files': ['ini', 'inc'], 'All files': ['*'] },
-        openLabel: 'Compare',
-        title: `Compare ${getFileName(from)} with`,
+        openLabel: l10n.t('Compare'),
+        title: l10n.t('Compare {0} with', getFileName(from)),
       })) ?? [];
 
     return picked;
@@ -81,8 +73,8 @@ export const registerCompareVersions = (
         ),
     );
     const picked = await window.showQuickPick(items, {
-      title: `Compare ${getFileName(from)} with`,
-      placeHolder: 'An INI or INC file of any archive',
+      title: l10n.t('Compare {0} with', getFileName(from)),
+      placeHolder: l10n.t('An INI or INC file of any archive'),
       matchOnDescription: true,
       matchOnDetail: true,
     });
@@ -91,31 +83,25 @@ export const registerCompareVersions = (
   };
 
   const compare = async (left: Uri, right: Uri): Promise<void> => {
-    const shown = left.scheme === 'file' && archives.isReadOnlyUri(left) ? toReadOnlyUri(left) : left;
-
     await commands.executeCommand(
       'vscode.diff',
-      shown,
+      left,
       right,
       `${getTitle(left)} ↔ ${getTitle(right)}`,
     );
   };
 
   return [
-    workspace.registerTextDocumentContentProvider(READ_ONLY_SCHEME, {
-      provideTextDocumentContent: async (uri) =>
-        decodeIniText(await readFile(Uri.parse(uri.query).fsPath)),
-    }),
     registerCommand('bigfs.compareWithOtherVersion', async (target?: unknown) => {
       const uri = toUri(target) ?? window.activeTextEditor?.document.uri;
 
       if (!uri || !COMPARED_FILES.test(uri.path)) {
-        void window.showWarningMessage('Compare with Other Version works on an INI or INC file.');
+        void window.showWarningMessage(l10n.t('Compare with Other Version works on an INI or INC file.'));
         return;
       }
 
       const found = await window.withProgress(
-        { location: ProgressLocation.Window, title: 'Finding other versions' },
+        { location: ProgressLocation.Window, title: l10n.t('Finding other versions') },
         () => findFileVersions(archives, gameView, uri),
       );
       const fileName = getFileName(uri);
@@ -124,8 +110,8 @@ export const registerCompareVersions = (
       if (!found || !versions.length) {
         const where = found ? toGamePathText(found.gamePath) : fileName;
         const choice = await window.showInformationMessage(
-          `No other version of ${where} is in the archives or folders bigFS knows of.`,
-          'Choose a File…',
+          l10n.t('No other version of {0} is in the archives or folders bigFS knows of.', where),
+          l10n.t('Choose a File…'),
         );
         const left = choice && (await chooseOnDisk(uri));
 
@@ -150,19 +136,19 @@ export const registerCompareVersions = (
       const items: VersionItem[] = [
         ...own.map(toItem),
         ...(other.length
-          ? [{ label: 'Other games and mods', kind: QuickPickItemKind.Separator }, ...other.map(toItem)]
+          ? [{ label: l10n.t('Other games and mods'), kind: QuickPickItemKind.Separator }, ...other.map(toItem)]
           : []),
         { label: '', kind: QuickPickItemKind.Separator },
-        { label: 'Choose a File on Disk…', iconPath: new ThemeIcon('folder-opened'), choose: 'disk' },
-        { label: 'Choose a File in an Archive…', iconPath: new ThemeIcon('archive'), choose: 'archive' },
+        { label: l10n.t('Choose a File on Disk…'), iconPath: new ThemeIcon('folder-opened'), choose: 'disk' },
+        { label: l10n.t('Choose a File in an Archive…'), iconPath: new ThemeIcon('archive'), choose: 'archive' },
       ];
       const openTitle = open
-        ? `${getSideTitle(fileName, open)}, which ${open.place === 1 ? 'wins' : 'the game ignores'},`
+        ? l10n.t('{0}, which {1},', getSideTitle(fileName, open), open.place === 1 ? l10n.t('wins') : l10n.t('the game ignores'))
         : fileName;
       const quickPick = window.createQuickPick<VersionItem>();
 
-      quickPick.title = `Compare ${toGamePathText(found.gamePath)}`;
-      quickPick.placeholder = `Compare ${openTitle} with…`;
+      quickPick.title = l10n.t('Compare {0}', toGamePathText(found.gamePath));
+      quickPick.placeholder = l10n.t('Compare {0} with…', openTitle);
       quickPick.items = items;
       quickPick.matchOnDescription = true;
       quickPick.matchOnDetail = true;

@@ -5,7 +5,7 @@ import { resolveSageSymbol } from '../../formats/ini/sageIniSymbol';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
 import type { SageDefinition } from '../../services/ini/sageIniTables';
-import { createParseCache, readWorkspaceText } from '../../services/ini/workspaceText';
+import { createLineCache, createParseCache } from '../../services/ini/workspaceText';
 
 const TEMPLATE_KEYWORDS = ['Object', 'ChildObject', 'ObjectReskin'];
 const INHERITING = ['ChildObject', 'ObjectReskin'];
@@ -246,20 +246,9 @@ export const createTypeHierarchyProvider = (
   index: SageIniIndex,
 ): vscode.TypeHierarchyProvider => {
   const createLineReader = () => {
-    const texts = new Map<string, Promise<string[]>>();
+    const linesOf = createLineCache({ isForgiving: true });
 
-    return (uri: vscode.Uri, line: number): Promise<string> => {
-      const key = uri.toString();
-      let text = texts.get(key);
-
-      if (!text) {
-        text = readWorkspaceText(uri)
-          .then((content) => content.split(/\r?\n/))
-          .catch(() => []);
-        texts.set(key, text);
-      }
-      return text.then((lines) => lines[line] ?? '');
-    };
+    return async (uri: vscode.Uri, line: number): Promise<string> => (await linesOf(uri))[line] ?? '';
   };
 
   return {

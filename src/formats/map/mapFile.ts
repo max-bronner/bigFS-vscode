@@ -2,6 +2,18 @@ import { compressEar, decompressEar, isEarWrapped } from '../refpack/refpack';
 import { decodeWindows1252, encodeWindows1252 } from '../../core/windows1252';
 import { createByteReader, type ByteReader } from '../../core/byteReader';
 import { describeError } from '../../core/errors';
+import { readBlendTiles, type MapBlendTiles } from './mapBlendTiles';
+import { readEnvironment, type MapEnvironment } from './mapEnvironment';
+import { writeBlendTileData, writeHeightMapData, type MapTerrain } from './mapTerrain';
+import {
+  readRivers,
+  readStandingWater,
+  readStandingWaves,
+  type MapRiver,
+  type MapStandingWater,
+  type MapStandingWave,
+} from './mapWater';
+import { l10n } from '../../core/l10n';
 
 export interface MapChunk {
   name: string;
@@ -54,6 +66,12 @@ export interface MapLighting {
   timeOfDay: number;
   timeOfDayAt: number;
   terrainSuns: MapLight[];
+  terrainLights: MapLight[][];
+  objectLights: MapLight[][];
+  allLights: MapLight[][];
+  overbright: number | undefined;
+  noCloudFactor: [number, number, number] | undefined;
+  shadowColor?: number;
 }
 
 export interface MapHeights {
@@ -68,14 +86,22 @@ export interface MapHeights {
 export interface MapFile {
   compression: 'ear' | 'none';
   body: Uint8Array;
+  source?: Uint8Array;
   names: Map<number, string>;
   namesEnd: number;
   chunks: MapChunk[];
   worldInfo?: Dict;
   heights?: MapHeights;
+  blendTiles?: MapBlendTiles;
+  terrain?: MapTerrain;
+  standingWater?: MapStandingWater[];
+  rivers?: MapRiver[];
+  waves?: MapStandingWave[];
+  environment?: MapEnvironment;
   lighting?: MapLighting;
   objects: MapObject[];
   sides: Dict[];
+  sideEnds?: number[];
   teams: Dict[];
   scripts: MapScriptNode[][];
   triggerAreas: MapTriggerArea[];
@@ -128,6 +154,7 @@ export type MapScriptNode =
 
 const CONTAINERS = new Set([
   'ObjectsList',
+  'LibraryMapLists',
   'PlayerScriptsList',
   'ScriptList',
   'OrCondition',
@@ -143,7 +170,7 @@ const createMapReader = (
   createByteReader(bytes, true, {
     start,
     end,
-    describeOverrun: (offset) => `Map data ends early at ${offset}`,
+    describeOverrun: (offset) => l10n.t('Map data ends early at {0}', offset),
   });
 
 const readString = (reader: ByteReader): string =>
@@ -204,7 +231,7 @@ const readChunks = (
 
     if (length > end - start) {
       throw new Error(
-        `Chunk at ${header} claims ${length} bytes, past its parent`,
+        l10n.t('Chunk at {0} claims {1} bytes, past its parent', header, length),
       );
     }
 
@@ -272,7 +299,7 @@ const readDict = (reader: ByteReader, names: Map<number, string>): Dict => {
         break;
       default:
         throw new Error(
-          `Dictionary value of unknown type ${word & 255} at ${reader.offset - 4}`,
+          l10n.t('Dictionary value of unknown type {0} at {1}', word & 255, reader.offset - 4),
         );
     }
 
@@ -315,7 +342,7 @@ export const writeDict = (entries: DictEntry[]): Uint8Array => {
 
           if (bytes.length > 0xffff) {
             throw new Error(
-              'A map string holds up to 65,535 Windows-1252 characters',
+              l10n.t('A map string holds up to 65,535 Windows-1252 characters'),
             );
           }
           u16(bytes.length);
@@ -324,7 +351,7 @@ export const writeDict = (entries: DictEntry[]): Uint8Array => {
         break;
       case 'wide':
         if (value.value.length > 0xffff) {
-          throw new Error('A map string holds up to 65,535 characters');
+          throw new Error(l10n.t('A map string holds up to 65,535 characters'));
         }
         u16(value.value.length);
         for (let index = 0; index < value.value.length; index++) {
@@ -337,15 +364,18 @@ export const writeDict = (entries: DictEntry[]): Uint8Array => {
   return Uint8Array.from(out);
 };
 
+const GLOBAL_LIGHTING_UNNAMED_BYTES = 44;
+
 export const findChunk = (chunks: MapChunk[], name: string) =>
   chunks.find((chunk) => chunk.name === name);
 
 export const parseMapBody = (
   body: Uint8Array,
   compression: MapFile['compression'],
+  kept?: Pick<MapFile, 'heights' | 'blendTiles'>,
 ): MapFile => {
   if (decodeWindows1252(body.subarray(0, 4)) !== 'CkMp') {
-    throw new Error('Not a map: the body does not start with CkMp');
+    throw new Error(l10n.t('Not a map: the body does not start with CkMp'));
   }
 
   const reader = createMapReader(body, 4);
@@ -397,7 +427,10 @@ export const parseMapBody = (
 
   const heightMap = findChunk(chunks, 'HeightMapData');
 
-  if (heightMap) {
+  if (kept) {
+    map.heights = kept.heights;
+    map.blendTiles = kept.blendTiles;
+  } else if (heightMap) {
     attempt('HeightMapData', () => {
       const data = payload(heightMap);
       const width = data.u32();
@@ -415,7 +448,7 @@ export const parseMapBody = (
       const raw = data.bytes(count * sampleBytes);
 
       if (count !== width * height) {
-        throw new Error(`${count} samples for ${width}×${height} cells`);
+        throw new Error(l10n.t('{0} samples for {1}×{2} cells', count, width, height));
       }
 
       const rawView = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
@@ -432,29 +465,104 @@ export const parseMapBody = (
     });
   }
 
+  const blendTiles = findChunk(chunks, 'BlendTileData');
+  const { heights } = map;
+
+  if (blendTiles && heights && !kept) {
+    attempt('BlendTileData', () => {
+      map.blendTiles = readBlendTiles(
+        body,
+        blendTiles.start,
+        blendTiles.end,
+        blendTiles.version,
+        heights.width,
+        heights.height,
+      );
+    });
+  }
+
+  const water = findChunk(chunks, 'StandingWaterAreas');
+
+  if (water) {
+    attempt('StandingWaterAreas', () => {
+      map.standingWater = readStandingWater(body, water.start, water.end, water.version);
+    });
+  }
+
+  const rivers = findChunk(chunks, 'RiverAreas');
+
+  if (rivers) {
+    attempt('RiverAreas', () => {
+      map.rivers = readRivers(body, rivers.start, rivers.end, rivers.version);
+    });
+  }
+
+  const waves = findChunk(chunks, 'StandingWaveAreas');
+
+  if (waves) {
+    attempt('StandingWaveAreas', () => {
+      map.waves = readStandingWaves(body, waves.start, waves.end, waves.version);
+    });
+  }
+
+  const environment = findChunk(chunks, 'EnvironmentData');
+
+  if (environment) {
+    attempt('EnvironmentData', () => {
+      map.environment = readEnvironment(body, environment.start, environment.end, environment.version);
+    });
+  }
+
   const lighting = findChunk(chunks, 'GlobalLighting');
 
   if (lighting) {
     attempt('GlobalLighting', () => {
       const data = payload(lighting);
       const timeOfDay = data.u32();
-      const terrainSuns: MapLight[] = [];
+      const terrainLights: MapLight[][] = [];
+      const objectLights: MapLight[][] = [];
+      const allLights: MapLight[][] = [];
 
       for (let config = 0; config < 4; config++) {
-        for (let light = 0; light < 9; light++) {
+        const lights = Array.from({ length: 9 }, (): MapLight => {
           const values = Array.from({ length: 9 }, () => data.f32());
 
-          if (light === 0) {
-            terrainSuns.push({
-              ambient: values.slice(0, 3),
-              color: values.slice(3, 6),
-              direction: values.slice(6, 9),
-            });
-          }
-        }
+          return {
+            ambient: values.slice(0, 3),
+            color: values.slice(3, 6),
+            direction: values.slice(6, 9),
+          };
+        });
+
+        allLights.push(lights);
+        terrainLights.push([lights[0], lights[4], lights[5]]);
+        objectLights.push([lights[1], lights[2], lights[3]]);
       }
 
-      map.lighting = { timeOfDay, timeOfDayAt: lighting.start, terrainSuns };
+      const tailBytes = 4 + GLOBAL_LIGHTING_UNNAMED_BYTES + (lighting.version >= 8 ? 12 : 0);
+      const hasTail = lighting.version >= 7 && lighting.version <= 8 && data.remaining >= tailBytes;
+      const overbright = hasTail ? data.f32() : undefined;
+      let shadowColor: number | undefined;
+
+      if (hasTail) {
+        data.skip(GLOBAL_LIGHTING_UNNAMED_BYTES - 4);
+        shadowColor = data.u32();
+      }
+
+      const noCloudFactor: [number, number, number] | undefined =
+        hasTail && lighting.version >= 8 ? [data.f32(), data.f32(), data.f32()] : undefined;
+
+      map.lighting = {
+        timeOfDay,
+        timeOfDayAt: lighting.start,
+        terrainSuns: terrainLights.map(([sun]) => sun),
+        terrainLights,
+        objectLights,
+        allLights,
+        overbright,
+        noCloudFactor,
+        shadowColor,
+      };
     });
   }
 
@@ -497,6 +605,8 @@ export const parseMapBody = (
     attempt('SidesList', () => {
       const data = payload(sides);
 
+      const ends: number[] = [];
+
       if (sides.version >= 6) {
         data.u8();
       }
@@ -513,7 +623,9 @@ export const parseMapBody = (
           }
           data.skip(4 + 3);
         }
+        ends.push(data.offset);
       }
+      map.sideEnds = ends;
     });
   }
 
@@ -562,7 +674,7 @@ export const parseMapBody = (
       const count = data.u32();
 
       if (count * 8 !== links.end - links.start - 4) {
-        throw new Error(`${count} links do not fill the chunk`);
+        throw new Error(l10n.t('{0} links do not fill the chunk', count));
       }
 
       for (let link = 0; link < count; link++) {
@@ -692,42 +804,186 @@ const readScriptNodes = (
     ];
   });
 
-export const parseMap = (bytes: Uint8Array): MapFile =>
-  isEarWrapped(bytes)
-    ? parseMapBody(decompressEar(bytes), 'ear')
-    : parseMapBody(bytes, 'none');
+export const parseMap = (bytes: Uint8Array): MapFile => ({
+  ...(isEarWrapped(bytes) ? parseMapBody(decompressEar(bytes), 'ear') : parseMapBody(bytes, 'none')),
+  source: bytes,
+});
 
-export const writeMap = (map: MapFile): Uint8Array =>
-  map.compression === 'ear' ? compressEar(map.body) : map.body;
+export const writeMap = (map: MapFile): Uint8Array => {
+  if (map.source) {
+    return map.source;
+  }
+
+  const body = writeTerrain(map);
+
+  return map.compression === 'ear' ? compressEar(body) : body;
+};
+
+const writeTerrain = ({ body, chunks, terrain }: MapFile): Uint8Array => {
+  if (!terrain) {
+    return body;
+  }
+
+  const heightMap = findChunk(chunks, 'HeightMapData');
+  const blendTiles = findChunk(chunks, 'BlendTileData');
+  const splices = [
+    heightMap && { start: heightMap.start, end: heightMap.end, bytes: writeHeightMapData(terrain) },
+    blendTiles && terrain.blend && { start: blendTiles.start, end: blendTiles.end, bytes: writeBlendTileData(terrain) },
+  ].filter((splice): splice is MapSplice => !!splice);
+
+  return splices.length ? applySplices(body, chunks, splices) : body;
+};
 
 export const listAllChunks = (chunks: MapChunk[]): MapChunk[] =>
   chunks.flatMap((chunk) => [chunk, ...listAllChunks(chunk.children ?? [])]);
 
-export const spliceMap = (
-  map: MapFile,
-  start: number,
-  end: number,
-  replacement: Uint8Array,
-  inside?: { start: number; end: number },
-): MapFile => {
-  const delta = replacement.length - (end - start);
-  const body = new Uint8Array(map.body.length + delta);
+export interface MapSplice {
+  start: number;
+  end: number;
+  bytes: Uint8Array;
+  inside?: { start: number; end: number };
+}
 
-  body.set(map.body.subarray(0, start));
-  body.set(replacement, start);
-  body.set(map.body.subarray(end), start + replacement.length);
+const orderSplices = (splices: readonly MapSplice[]): MapSplice[] =>
+  splices
+    .map((splice, order) => ({ splice, order }))
+    .sort((a, b) => a.splice.start - b.splice.start || a.order - b.order)
+    .map(({ splice }) => splice);
+
+const applySplices = (source: Uint8Array, chunks: MapChunk[], splices: readonly MapSplice[]): Uint8Array => {
+  const ordered = orderSplices(splices);
+  let cursor = 0;
+
+  for (const { start, end } of ordered) {
+    if (start < cursor || end < start || end > source.length) {
+      throw new Error(l10n.t('Two changes to the map overlap'));
+    }
+    cursor = end;
+  }
+
+  const delta = (splice: MapSplice) => splice.bytes.length - (splice.end - splice.start);
+  const body = new Uint8Array(ordered.reduce((length, splice) => length + delta(splice), source.length));
+  let read = 0;
+  let write = 0;
+
+  for (const splice of ordered) {
+    body.set(source.subarray(read, splice.start), write);
+    write += splice.start - read;
+    body.set(splice.bytes, write);
+    write += splice.bytes.length;
+    read = splice.end;
+  }
+  body.set(source.subarray(read), write);
 
   const view = new DataView(body.buffer);
 
-  const holder = inside ?? { start, end };
+  for (const chunk of listAllChunks(chunks)) {
+    let grown = 0;
+    let shift = 0;
+    let isReplaced = false;
 
-  for (const chunk of listAllChunks(map.chunks)) {
-    if (chunk.start <= holder.start && holder.end <= chunk.end) {
-      const lengthAt = chunk.header + 6;
+    for (const splice of ordered) {
+      const holder = splice.inside ?? splice;
 
-      view.setUint32(lengthAt, chunk.end - chunk.start + delta, true);
+      if (chunk.start <= holder.start && holder.end <= chunk.end) {
+        grown += delta(splice);
+      }
+      if (splice.end <= chunk.header) {
+        shift += delta(splice);
+      }
+      isReplaced ||= splice.start <= chunk.header && chunk.header < splice.end;
+    }
+    if (grown && !isReplaced) {
+      view.setUint32(chunk.header + shift + 6, chunk.end - chunk.start + grown, true);
     }
   }
 
-  return parseMapBody(body, map.compression);
+  return body;
 };
+
+export interface MapBodyDelta {
+  length: number;
+  parts: (readonly [number, number] | Uint8Array)[];
+}
+
+export const diffSplicedBodies = (
+  source: Uint8Array,
+  chunks: MapChunk[],
+  splices: readonly MapSplice[],
+  spliced: Uint8Array,
+): { forward: MapBodyDelta; backward: MapBodyDelta } => {
+  const forward: MapBodyDelta = { length: spliced.length, parts: [] };
+  const backward: MapBodyDelta = { length: source.length, parts: [] };
+  const lengths = listAllChunks(chunks)
+    .map((chunk) => chunk.header + 6)
+    .sort((a, b) => a - b);
+  let next = 0;
+
+  const addShared = (from: number, to: number, at: number) => {
+    let copied = from;
+    const copy = (end: number) => {
+      if (end > copied) {
+        forward.parts.push([copied, end]);
+        backward.parts.push([at + copied - from, at + end - from]);
+      }
+    };
+
+    while (next < lengths.length && lengths[next] + 4 <= from) {
+      next++;
+    }
+    for (let field = next; field < lengths.length && lengths[field] < to; field++) {
+      const start = Math.max(lengths[field], copied);
+      const end = Math.min(lengths[field] + 4, to);
+      let isChanged = false;
+
+      for (let offset = start; offset < end; offset++) {
+        isChanged ||= source[offset] !== spliced[at + offset - from];
+      }
+      if (isChanged) {
+        copy(start);
+        forward.parts.push(spliced.slice(at + start - from, at + end - from));
+        backward.parts.push(source.slice(start, end));
+        copied = end;
+      }
+    }
+    copy(to);
+  };
+  let read = 0;
+  let write = 0;
+
+  for (const splice of orderSplices(splices)) {
+    addShared(read, splice.start, write);
+    write += splice.start - read;
+    forward.parts.push(splice.bytes);
+    backward.parts.push(source.slice(splice.start, splice.end));
+    write += splice.bytes.length;
+    read = splice.end;
+  }
+  addShared(read, source.length, write);
+  return { forward, backward };
+};
+
+export const rebuildBody = (other: Uint8Array, delta: MapBodyDelta): Uint8Array => {
+  const body = new Uint8Array(delta.length);
+  let at = 0;
+
+  for (const part of delta.parts) {
+    if (part instanceof Uint8Array) {
+      body.set(part, at);
+      at += part.length;
+    } else {
+      if (part[1] > other.length) {
+        throw new Error(l10n.t('The map is not the one this change was made against'));
+      }
+      body.set(other.subarray(part[0], part[1]), at);
+      at += part[1] - part[0];
+    }
+  }
+  if (at !== delta.length) {
+    throw new Error(l10n.t('The map is not the one this change was made against'));
+  }
+  return body;
+};
+
+export const spliceMapMany = (map: MapFile, splices: readonly MapSplice[]): MapFile =>
+  parseMapBody(applySplices(map.body, map.chunks, splices), map.compression, map.terrain && map);

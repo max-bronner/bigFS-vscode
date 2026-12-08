@@ -6,3 +6,4 @@ node_modules
 *.tsbuildinfo
 src/test/fixtures/*.big
 bigfs.vsix
+src/test/fixtures/fxflow-*/

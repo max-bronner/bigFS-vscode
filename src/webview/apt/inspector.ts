@@ -23,19 +23,20 @@ import { describeInstance } from './describeInstance';
 import type { Instance } from './instance';
 import { currentPlayer, getInspectedInstance, render } from './stage';
 import { state } from './state';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromPage>();
 
 const panel = byId('inspector');
 
 const TYPE_NAMES: Record<string, string> = {
-  sprite: 'Sprite',
-  movie: 'Movie',
-  button: 'Button',
-  shape: 'Shape',
-  image: 'Image',
+  sprite: l10n.t('Sprite'),
+  movie: l10n.t('Movie'),
+  button: l10n.t('Button'),
+  shape: l10n.t('Shape'),
+  image: l10n.t('Image'),
   editText: 'EditText',
-  text: 'Text',
+  text: l10n.t('Text'),
 };
 
 const act = (change: () => void) => () => {
@@ -84,9 +85,9 @@ const frameText = (instance: Instance): string => {
     .filter((each) => each.frame === instance.frame);
 
   return (
-    `${instance.frame} of ${instance.frames.length}` +
+    l10n.t('{0} of {1}', instance.frame, instance.frames.length) +
     (here.length ? ` "${here.map((each) => each.label).join('", "')}"` : '') +
-    (instance.playing ? ' · playing' : ' · stopped')
+    (instance.playing ? l10n.t(' · playing') : l10n.t(' · stopped'))
   );
 };
 
@@ -107,15 +108,15 @@ const timelineControls = (instance: Instance): HTMLElement[] => {
   position.id = 'inspector-frame';
 
   const rows = [
-    createField('Frame', position),
+    createField(l10n.t('Frame'), position),
     createField(
       '',
       action(
-        '▶ play',
+        l10n.t('▶ play'),
         act(() => (instance.playing = true)),
       ),
       action(
-        '■ stop',
+        l10n.t('■ stop'),
         act(() => (instance.playing = false)),
       ),
       action(
@@ -131,7 +132,7 @@ const timelineControls = (instance: Instance): HTMLElement[] => {
 
   if (labels.length) {
     rows.push(
-      createSection('Labels'),
+      createSection(l10n.t('Labels')),
       ...labels.map((each) =>
         createField(
           `${each.frame}`,
@@ -161,7 +162,7 @@ const buttonControls = (instance: Instance): HTMLElement => {
   ];
 
   return createField(
-    'State',
+    l10n.t('State'),
     ...states.map(([name, value]) => {
       const choice = action(
         name,
@@ -173,8 +174,8 @@ const buttonControls = (instance: Instance): HTMLElement => {
       }
       choice.title =
         value === undefined
-          ? 'Follow the pointer (in interact mode)'
-          : `Hold the button ${name.toLowerCase()}`;
+          ? l10n.t('Follow the pointer (in interact mode)')
+          : l10n.t('Hold the button {0}', name.toLowerCase());
       return choice;
     }),
   );
@@ -191,7 +192,7 @@ export const showInspector = (): void => {
   const { character } = instance;
   const kind = character
     ? (TYPE_NAMES[character.type] ?? character.type)
-    : 'Import';
+    : l10n.t({ message: 'Import', comment: 'an APT import' });
   const parts: HTMLElement[] = [
     breadcrumb(instance),
     createField(
@@ -200,12 +201,12 @@ export const showInspector = (): void => {
         `#${instance.id} ${kind}` +
           (instance.name ? ` "${instance.name}"` : '') +
           (instance.movie !== state.movie
-            ? ` from ${instance.movie.name}`
+            ? l10n.t(' from {0}', instance.movie.name)
             : '') +
-          (instance.missing ? ` · ${instance.missing} not found` : ''),
+          (instance.missing ? l10n.t(' · {0} not found', instance.missing) : ''),
       ),
       action(
-        'Close',
+        l10n.t('Close'),
         act(() => (state.inspected = undefined)),
       ),
     ),
@@ -222,7 +223,7 @@ export const showInspector = (): void => {
     blockCard({
       key: `instance:${instance.path}`,
       kind: 'instance',
-      title: 'Instance',
+      title: l10n.t('Instance'),
       summary: `#${instance.id} ${kind}`,
       open: true,
       body: () => parts,
@@ -234,14 +235,14 @@ export const showInspector = (): void => {
       blockCard({
         key: `placement:${instance.path}`,
         kind: 'placement',
-        title: 'Placement',
+        title: l10n.t('Placement'),
         summary: instance.name ? `"${instance.name}"` : `@${depthOf(instance)}`,
         open: true,
         body: () => editControls(instance),
       }),
     );
   } else if (owner && owner !== state.movie) {
-    parts.push(createField('', label(`Edit it in ${owner.name}`)));
+    parts.push(createField('', label(l10n.t('Edit it in {0}', owner.name))));
   }
   panel.replaceChildren(...cards);
 };
@@ -370,12 +371,12 @@ const editControls = (instance: Instance): HTMLElement[] => {
     instance.character?.type === 'sprite' && instance.placedItem !== undefined
       ? [
           createField(
-            'Add',
+            l10n.t('Add'),
             events,
-            action('Clip script', () =>
+            action(l10n.t('Clip script'), () =>
               vscode.postMessage({
                 kind: 'addScript',
-                label: `${parent.movie.name} @${depth} on ${formatBitNames(Number(events.value), CLIP_EVENTS)}`,
+                label: l10n.t('{0} @{1} on {2}', parent.movie.name, depth, formatBitNames(Number(events.value), CLIP_EVENTS)),
                 to: {
                   kind: 'clip',
                   offset: instance.placedItem!,
@@ -390,7 +391,7 @@ const editControls = (instance: Instance): HTMLElement[] => {
   return [
     ...clipScript,
     createField(
-      'Position',
+      l10n.t('Position'),
       numeric('x', instance.translate[0], (x) =>
         write(instance.matrix, [x, instance.translate[1]]),
       ),
@@ -399,16 +400,16 @@ const editControls = (instance: Instance): HTMLElement[] => {
       ),
     ),
     createField(
-      'Scale',
-      numeric('scale x', parts.scaleX, (value) =>
+      l10n.t({ message: 'Scale', comment: 'a transform field' }),
+      numeric(l10n.t('scale x'), parts.scaleX, (value) =>
         write(compose(value, parts.scaleY, parts.rotation, parts.skew)),
       ),
-      numeric('scale y', parts.scaleY, (value) =>
+      numeric(l10n.t('scale y'), parts.scaleY, (value) =>
         write(compose(parts.scaleX, value, parts.rotation, parts.skew)),
       ),
     ),
     createField(
-      'Rotation °',
+      l10n.t('Rotation °'),
       numeric('degrees', (parts.rotation * 180) / Math.PI, (degrees) =>
         write(
           compose(
@@ -420,17 +421,17 @@ const editControls = (instance: Instance): HTMLElement[] => {
         ),
       ),
       ...(Math.abs(parts.skew) > 1e-6
-        ? [label(`skew ${round(parts.skew)}`)]
+        ? [label(l10n.t('skew {0}', round(parts.skew)))]
         : []),
     ),
     createField(
-      'Character',
+      l10n.t('Character'),
       characterPicker(instance.placed, (character) =>
         writePlaced({ character }),
       ),
     ),
     createField(
-      'Multiply',
+      l10n.t('Multiply'),
       placementColour(
         'colorTransform',
         colour?.colorTransform ?? 0xffffffff,
@@ -438,27 +439,27 @@ const editControls = (instance: Instance): HTMLElement[] => {
       ),
     ),
     createField(
-      'Add',
+      l10n.t({ message: 'Add', comment: 'colour transform' }),
       placementColour('colorAdd', colour?.colorAdd ?? 0, writeColour),
     ),
     createField(
-      'Ratio',
+      l10n.t('Ratio'),
       numeric('ratio', placed?.ratio ?? 0, (ratio) => writePlaced({ ratio })),
-      label('Move'),
+      label(l10n.t('Move')),
       checkbox(
         ((placed?.flags ?? 0) & PLACE_FLAGS.move) !== 0,
-        'Modify what is at the depth instead of placing anew',
+        l10n.t('Modify what is at the depth instead of placing anew'),
         (isMove) => writePlaced({ isMove }),
       ),
     ),
     createField(
-      'Clip depth',
-      numeric('clip depth', placed?.clipDepth ?? 0, (clipDepth) =>
+      l10n.t('Clip depth'),
+      numeric(l10n.t('clip depth'), placed?.clipDepth ?? 0, (clipDepth) =>
         writePlaced({ clipDepth }),
       ),
       checkbox(
         placed?.clipDepth !== undefined,
-        'Mask the depths above this one up to the clip depth',
+        l10n.t('Mask the depths above this one up to the clip depth'),
         (isOn) =>
           writePlaced(
             isOn
@@ -468,7 +469,7 @@ const editControls = (instance: Instance): HTMLElement[] => {
       ),
     ),
     createField(
-      'Name',
+      l10n.t('Name'),
       textField(instance.name ?? '', (name) =>
         send({
           kind: 'placement',
@@ -479,7 +480,7 @@ const editControls = (instance: Instance): HTMLElement[] => {
     ),
     createField(
       '',
-      action('Duplicate', () => {
+      action(l10n.t('Duplicate'), () => {
         const next = findFreeDepth(parent);
 
         state.inspected = `${parent.path}/${next}`;
@@ -493,7 +494,7 @@ const editControls = (instance: Instance): HTMLElement[] => {
           translate: [instance.translate[0] + 10, instance.translate[1] + 10],
         });
       }),
-      action('Remove', () => {
+      action(l10n.t('Remove'), () => {
         state.inspected = undefined;
         send(
           instance.born === parent.frame && instance.placedItem !== undefined
@@ -516,7 +517,7 @@ const editControls = (instance: Instance): HTMLElement[] => {
         });
 
         element.disabled = other === undefined;
-        element.title = `Swap depth ${depth} with ${other ?? 'nothing'}`;
+        element.title = l10n.t('Swap depth {0} with {1}', depth, other ?? 'nothing');
         return element;
       }),
     ),

@@ -1,4 +1,5 @@
 import * as assert from 'assert';
+import { isInsidePolygon } from '../../formats/map/mapGround';
 import {
   describeBling,
   describeChecksum,
@@ -7,11 +8,10 @@ import {
   describeVersion,
 } from '../../webview/cah/heroText';
 import {
-  filterObjects,
   getWaypointId,
-  isInsidePolygon,
   isStart,
   getObjectName,
+  describeValueType,
   parseValue,
   projectToCanvas,
   shadeRelief,
@@ -19,7 +19,8 @@ import {
   unprojectFromCanvas,
   waypointsById,
 } from '../../webview/map/mapModel';
-import { describeMode, pickAreaName } from '../../webview/map/modeText';
+import { describeMode } from '../../webview/map/modeText';
+import { pickAreaName } from '../../webview/map/areaEdits';
 import type { ObjectView } from '../../webview/map/protocol';
 import {
   countScripts,
@@ -40,6 +41,7 @@ const waypoint = (id: number, name: string): ObjectView => ({
   y: 0,
   z: 0,
   angle: 0,
+  flags: 0,
   template: '*Waypoints/Waypoint',
   properties: [
     { key: 'waypointID', value: { type: 'int', value: id } },
@@ -94,6 +96,18 @@ suite('Page scripts', () => {
       assert.deepStrictEqual(parseValue('wide', 'x'), { type: 'wide', value: 'x' });
     });
 
+    test('a number typed with a decimal comma reads as with a point, unless a point is typed too', () => {
+      assert.deepStrictEqual(parseValue('real', '-107,01'), { type: 'real', value: -107.01 });
+      assert.deepStrictEqual(parseValue('real', '2.5'), { type: 'real', value: 2.5 });
+      assert.strictEqual(parseValue('real', '1.000,5'), undefined);
+      assert.strictEqual(parseValue('real', '1,2,3'), undefined);
+      assert.deepStrictEqual(parseValue('int', '12,0'), { type: 'int', value: 12 });
+      assert.strictEqual(parseValue('int', '1,5'), undefined);
+      assert.deepStrictEqual(parseValue('string', '1,5'), { type: 'string', value: '1,5' });
+      assert.strictEqual(describeValueType('int'), 'a whole number');
+      assert.strictEqual(describeValueType('real'), 'a number');
+    });
+
     test('a point is inside a polygon by the even-odd rule', () => {
       const square: [number, number][] = [
         [0, 0],
@@ -102,8 +116,11 @@ suite('Page scripts', () => {
         [0, 10],
       ];
 
-      assert.strictEqual(isInsidePolygon([5, 5], square), true);
-      assert.strictEqual(isInsidePolygon([15, 5], square), false);
+      const xs = square.map(([x]) => x);
+      const ys = square.map(([, y]) => y);
+
+      assert.strictEqual(isInsidePolygon(xs, ys, 5, 5), true);
+      assert.strictEqual(isInsidePolygon(xs, ys, 15, 5), false);
     });
 
     test('world units project to canvas pixels and back', () => {
@@ -143,20 +160,12 @@ suite('Page scripts', () => {
       assert.strictEqual(turnAngle(0, 0.5), 0.5);
     });
 
-    test('the object filter matches template and name', () => {
-      const objects = [waypoint(1, 'Rally'), waypoint(2, 'Camp')];
-
-      assert.strictEqual(filterObjects(objects, 'RAL').length, 1);
-      assert.strictEqual(filterObjects(objects, '').length, 2);
-      assert.strictEqual(filterObjects(objects, 'waypoints/').length, 2);
-    });
-
     test('a new area takes the first free number and the hint follows the mode', () => {
       assert.strictEqual(pickAreaName(new Set()), 'Area 1');
       assert.strictEqual(pickAreaName(new Set(['Area 2', 'Other'])), 'Area 3');
       assert.strictEqual(describeMode(undefined), '');
       assert.ok(
-        describeMode({ kind: 'place', template: 'Orc', waypoint: false }).includes('place Orc'),
+        describeMode({ kind: 'place', template: 'Orc' }).includes('place Orc'),
       );
     });
   });

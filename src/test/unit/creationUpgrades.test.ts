@@ -44,6 +44,24 @@ suite('Creation upgrades', () => {
     );
   });
 
+  test('a level written again in a higher layer gives its objects one rung, the copy the game reads', () => {
+    const base = parseSageIni(LEVELS, schema);
+    const mod = parseSageIni(
+      LEVELS.map((line) => line.replace('Upgrade_TestBeastLevel1', 'Upgrade_ModBeastLevel1')),
+      schema,
+    );
+    const tables = readLevelTables(
+      [base, mod],
+      (name) => (name === 'TEST_FIRST_LEVEL' ? '1' : undefined),
+      (parsed) => parsed === mod,
+    );
+
+    assert.deepStrictEqual(
+      tables.get('testbeast')?.map((rung) => rung.upgrades),
+      [['Upgrade_ModBeastLevel1'], ['Upgrade_TestBeastLevel2']],
+    );
+  });
+
   test('levels of equal experience are ordered by rank', () => {
     const lines = LEVELS.map((line) => line.replace('= 100', '= 1').replace('TEST_FIRST_LEVEL', '1'))
       .map((line) => line.replace('Rank = 2', 'Rank = 0'));

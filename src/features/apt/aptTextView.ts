@@ -69,6 +69,7 @@ const toDiagnostic = (
 
 interface Rendered {
   stamp: string;
+  mtime: number;
   text: string;
   model: MovieText;
 }
@@ -84,6 +85,7 @@ export class AptTextView
   private readonly diagnostics =
     vscode.languages.createDiagnosticCollection('apt-text');
   private readonly rendered = new Map<string, Rendered>();
+  private lastMtime = 0;
   private readonly views = new Set<string>();
   private readonly loaded = new Map<
     string,
@@ -147,7 +149,7 @@ export class AptTextView
 
     if (!movie || !/\.apt$/i.test(movie.path)) {
       void vscode.window.showErrorMessage(
-        'Open an .apt movie to see it as text',
+        vscode.l10n.t('Open an .apt movie to see it as text'),
       );
       return undefined;
     }
@@ -217,7 +219,7 @@ export class AptTextView
     const open = this.host.document(key);
 
     if (open) {
-      return { document: open, stamp: `open ${open.version}` };
+      return { document: open, stamp: vscode.l10n.t('open {0}', open.version) };
     }
 
     let mtime: number;
@@ -240,7 +242,7 @@ export class AptTextView
       }
       this.loaded.set(key, entry);
     }
-    return { document: entry.document, stamp: `disk ${mtime}` };
+    return { document: entry.document, stamp: vscode.l10n.t('disk {0}', mtime) };
   }
 
   private async render(
@@ -266,11 +268,14 @@ export class AptTextView
       );
     } catch (error) {
       throw vscode.FileSystemError.Unavailable(
-        `${document.name}.apt cannot be read as text: ${describeError(error)}`,
+        vscode.l10n.t('{0}.apt cannot be read as text: {1}', document.name, describeError(error)),
       );
     }
+    this.lastMtime = Math.max(Date.now(), this.lastMtime + 1);
+
     const rendered = {
       stamp,
+      mtime: this.lastMtime,
       model,
       text: printMovieText(model, document.name),
     };
@@ -280,15 +285,12 @@ export class AptTextView
   }
 
   public async stat(uri: vscode.Uri): Promise<vscode.FileStat> {
-    const { text, stamp } = await this.render(uri);
+    const { text, mtime } = await this.render(uri);
 
     return {
       type: vscode.FileType.File,
       ctime: 0,
-      mtime: [...stamp].reduce(
-        (hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0,
-        7,
-      ),
+      mtime,
       size: encoder.encode(text).length,
       permissions: this.host.isReadOnly(getMovieUri(uri))
         ? vscode.FilePermission.Readonly
@@ -305,7 +307,7 @@ export class AptTextView
 
     if (this.host.isReadOnly(movie)) {
       throw vscode.FileSystemError.NoPermissions(
-        'This movie is in a base game source, which is read-only',
+        vscode.l10n.t('This movie is in one of the game\'s own archives, which bigFS keeps read-only'),
       );
     }
 
@@ -323,7 +325,7 @@ export class AptTextView
       const [first] = problems;
 
       return vscode.FileSystemError.Unavailable(
-        `The movie was not changed. Line ${first.line + 1}: ${first.message}`,
+        vscode.l10n.t('The movie was not changed. Line {0}: {1}', first.line + 1, first.message),
       );
     };
 
@@ -344,7 +346,7 @@ export class AptTextView
         ]);
       }
       throw vscode.FileSystemError.Unavailable(
-        `The movie was not changed: ${describeError(error)}`,
+        vscode.l10n.t('The movie was not changed: {0}', describeError(error)),
       );
     }
 
@@ -384,19 +386,19 @@ export class AptTextView
 
   public createDirectory(): void {
     throw vscode.FileSystemError.NoPermissions(
-      'A movie text lives beside its movie',
+      vscode.l10n.t('A movie text lives beside its movie'),
     );
   }
 
   public delete(): void {
     throw vscode.FileSystemError.NoPermissions(
-      'Delete the movie from the explorer',
+      vscode.l10n.t('Delete the movie from the explorer'),
     );
   }
 
   public rename(): void {
     throw vscode.FileSystemError.NoPermissions(
-      'Rename the movie from the explorer',
+      vscode.l10n.t('Rename the movie from the explorer'),
     );
   }
 }

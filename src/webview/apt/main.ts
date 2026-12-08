@@ -43,6 +43,8 @@ import type { AptToolbar } from './protocol';
 import { TOOLBAR_SECTION, TOOLBAR_SETTINGS } from './toolbarSettings';
 import { createPreviewSettings, readKeptSettings } from '../shared/createPreviewSettings';
 import { state } from './state';
+import { formatCount } from '../../core/messages';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromPage>();
 const toolbarSettings = createPreviewSettings(readKeptSettings(), (settings) =>
@@ -90,13 +92,13 @@ const showPlayFrom = () => {
   const root = currentPlayer().root;
 
   playFromSelect.replaceChildren(
-    new Option('Play from…', ''),
-    new Option('frame 0', '0'),
+    new Option(l10n.t('Play from…'), ''),
+    new Option(l10n.t('frame 0'), '0'),
     ...currentPlayer()
       .labels(root)
       .map(
         ({ label, frame }) =>
-          new Option(`${label} (frame ${frame})`, String(frame)),
+          new Option(l10n.t('{0} (frame {1})', label, frame), String(frame)),
       ),
   );
 };
@@ -129,7 +131,7 @@ const showSwitches = () => {
   inspectButton.setAttribute('aria-pressed', String(!view.interact));
   interactButton.setAttribute('aria-pressed', String(view.interact));
   scriptsButton.setAttribute('aria-pressed', String(!view.scripts));
-  overlaysButton.textContent = overlays ? `Overlays (${overlays})` : 'Overlays';
+  overlaysButton.textContent = overlays ? l10n.t('Overlays ({0})', overlays) : l10n.t('Overlays');
 };
 
 const keepToolbar = () => {
@@ -237,27 +239,27 @@ const changeOnion = (frames: number) => {
 };
 
 const overlayEntries = (): MenuEntry[] => [
-  { label: 'Origin', key: 'O', checked: view.origin, title: "The shown character's 0, 0", run: () => toggle('origin') },
-  { label: 'Boxes', key: 'B', checked: view.boxes, title: 'The bounds of what is drawn', run: () => toggle('boxes') },
+  { label: l10n.t('Origin'), key: 'O', checked: view.origin, title: l10n.t('The shown character\'s 0, 0'), run: () => toggle('origin') },
+  { label: l10n.t('Boxes'), key: 'B', checked: view.boxes, title: l10n.t('The bounds of what is drawn'), run: () => toggle('boxes') },
   {
-    label: 'Show Masks',
+    label: l10n.t('Show Masks'),
     key: 'M',
     checked: !view.masks,
-    title: 'Draw everything, what a clip mask hides faintly, with the masks outlined; off draws the masks applied, as the game does',
+    title: l10n.t('Draw everything, what a clip mask hides faintly, with the masks outlined; off draws the masks applied, as the game does'),
     run: () => toggle('masks'),
   },
   {
-    label: 'Wireframe',
+    label: l10n.t('Wireframe'),
     key: 'W',
     checked: view.wireframe,
-    title: "Draw the triangles of what is picked; a shape's vertices can then be dragged",
+    title: l10n.t('Draw the triangles of what is picked; a shape\'s vertices can then be dragged'),
     run: () => toggle('wireframe'),
   },
   'separator',
-  { heading: 'Onion skin (N steps through)' },
+  { heading: l10n.t('Onion skin (N steps through)') },
   ...[0, 1, 2, 3].map((frames) => ({
-    label: frames ? `±${frames} Frame${frames > 1 ? 's' : ''}` : 'Off',
-    title: 'Frames either side of the shown one, drawn faintly while paused',
+    label: frames ? `±${formatCount(frames, l10n.t('Frame'), l10n.t('Frames'))}` : l10n.t('Off'),
+    title: l10n.t('Frames either side of the shown one, drawn faintly while paused'),
     checked: view.onion === frames,
     run: () => changeOnion(frames),
   })),

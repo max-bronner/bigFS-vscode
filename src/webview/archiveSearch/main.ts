@@ -12,6 +12,7 @@ import type {
   SearchSummary,
   ToSearchPage,
 } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const TYPING_DELAY = { text: 350, names: 150 };
 
@@ -66,7 +67,7 @@ const showTarget = (target: 'text' | 'names'): void => {
   modeButtons.text.setAttribute('aria-pressed', String(target === 'text'));
   modeButtons.names.setAttribute('aria-pressed', String(target === 'names'));
   contextRow.hidden = target === 'names';
-  queryBox.placeholder = target === 'names' ? 'Search file names' : 'Search';
+  queryBox.placeholder = target === 'names' ? l10n.t('Search file names') : l10n.t('Search');
 };
 
 const showDetails = (isOpen: boolean): void => {
@@ -76,8 +77,8 @@ const showDetails = (isOpen: boolean): void => {
   detailsToggle.setAttribute('aria-expanded', String(isOpen));
   detailsToggle.classList.toggle('filtered', !isOpen && hasFilter);
   detailsToggle.title = !isOpen && hasFilter
-    ? 'Toggle Search Details (files to include or exclude are set)'
-    : 'Toggle Search Details';
+    ? l10n.t('Toggle Search Details (files to include or exclude are set)')
+    : l10n.t('Toggle Search Details');
 };
 
 const save = (): void => {
@@ -195,7 +196,7 @@ const renderFile = (file: FileResult): void => {
     const box = element('div', undefined, 'block');
 
     for (const line of block.lines) {
-      const row = element('div', undefined, line.ranges ? 'line hit' : 'line');
+      const row = element('div', undefined, line.ranges ? l10n.t('line hit') : 'line');
       const [start, end] = line.selection ?? [0, 0];
 
       row.append(
@@ -233,7 +234,7 @@ const openRow = (target: EventTarget | null): boolean => {
 };
 
 const describeProgress = (archive?: string): string =>
-  `${formatCount(totalMatches, 'result')} in ${formatCount(totalFiles, 'file')}${archive ? ` · searching ${archive}` : ''}`;
+  l10n.t('{0} in {1}{2}', formatCount(totalMatches, l10n.t('result'), l10n.t('results')), formatCount(totalFiles, l10n.t('file'), l10n.t('files')), archive ? l10n.t(' · searching {0}', archive) : '');
 
 const finish = (summary: SearchSummary): void => {
   isRunning = false;
@@ -242,21 +243,21 @@ const finish = (summary: SearchSummary): void => {
   if (!summary.matchCount) {
     setStatus(
       summary.isCancelled
-        ? 'Search cancelled.'
-        : `No results in ${formatCount(summary.searchedCount, getTarget() === 'names' ? 'file' : 'text file')}.`,
+        ? l10n.t('Search cancelled.')
+        : l10n.t('No results in {0}.', formatCount(summary.searchedCount, getTarget() === 'names' ? 'file' : l10n.t('text file'))),
     );
   } else {
     setStatus(
-      `${describeProgress()}${summary.isCancelled ? ' · cancelled' : ''}`,
+      `${describeProgress()}${summary.isCancelled ? l10n.t(' · cancelled') : ''}`,
     );
   }
 
   notes.textContent = [
     summary.isLimitHit
-      ? `Stopped at the first ${summary.matchCount} results; narrow the query or the files to include.`
+      ? l10n.t('Stopped at the first {0} results; narrow the query or the files to include.', summary.matchCount)
       : '',
     summary.isPatternSlow
-      ? `Stopped: the pattern took too long on ${formatCount(summary.slowCount, 'file')}. It probably backtracks without end.`
+      ? l10n.t('Stopped: the pattern took too long on {0}. It probably backtracks without end.', formatCount(summary.slowCount, l10n.t('file'), l10n.t('files')))
       : '',
   ]
     .filter(Boolean)
@@ -287,7 +288,7 @@ const startSearch = (): void => {
   results.replaceChildren();
   notes.textContent = '';
   cancelButton.hidden = getTarget() === 'names';
-  setStatus('Searching…');
+  setStatus(l10n.t('Searching…'));
   vscode.postMessage({
     kind: 'search',
     id: searchId,
@@ -403,7 +404,7 @@ cancelButton.addEventListener('click', () => {
     searchId += 1;
     isRunning = false;
     cancelButton.hidden = true;
-    setStatus(`${describeProgress()} · cancelled`);
+    setStatus(l10n.t('{0} · cancelled', describeProgress()));
   }
 });
 

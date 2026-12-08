@@ -22,6 +22,7 @@ import { listBindings, writeBinding } from './gadgetModel';
 import { getImageKey } from './imageSurface';
 import { currentPlayer, play, render, view } from './stage';
 import { suggestFrom } from './suggestingInput';
+import { l10n } from '../../core/l10n';
 
 const panel = byId('engine');
 const count = byId('engine-count');
@@ -46,7 +47,7 @@ const text = (value: string, className = '') => {
 const preview = (value: Value): string => {
   if (value instanceof AsObject) {
     return value.kind.type === 'clip'
-      ? `clip ${value.kind.instance.name ?? value.kind.instance.path}`
+      ? l10n.t('clip {0}', value.kind.instance.name ?? value.kind.instance.path)
       : value.kind.type === 'array'
         ? 'array'
         : value.kind.type === 'plain'
@@ -99,7 +100,7 @@ const callRow = (entry: FunctionEntry) => {
   row.append(
     name,
     parameters,
-    createButton('Call', () => {
+    createButton(l10n.t('Call'), () => {
       const result = engine.invokeAndRepeat(
         entry,
         fields.map((field) => field.value),
@@ -115,7 +116,7 @@ const callRow = (entry: FunctionEntry) => {
         ?.replaceChildren(
           result === undefined
             ? ''
-            : `${entry.name} returned ${preview(result)}`,
+            : l10n.t('{0} returned {1}', entry.name, preview(result)),
         );
     }),
   );
@@ -142,7 +143,7 @@ const valueRow = (read: ReadValue) =>
       (value) => engine.override(read.name, value),
     ),
     text(
-      read.found ? `read ${read.count}×` : `read ${read.count}×, never set`,
+      read.found ? l10n.t('read {0}×', read.count) : l10n.t('read {0}×, never set', read.count),
       'muted',
     ),
   );
@@ -166,9 +167,9 @@ const externRow = (seen: Seen) =>
     seen.name,
     externField(
       seen.name,
-      engine.externWrites.get(seen.name.toLowerCase())?.value ?? 'not set',
+      engine.externWrites.get(seen.name.toLowerCase())?.value ?? l10n.t('not set'),
     ),
-    text(`extern · read ${seen.count}×`, 'muted'),
+    text(l10n.t('extern · read {0}×', seen.count), 'muted'),
   );
 
 const callReturnRow = (seen: Seen) => {
@@ -183,12 +184,12 @@ const callReturnRow = (seen: Seen) => {
     'line',
   );
 
-  field.placeholder = 'returns';
+  field.placeholder = l10n.t('returns');
   return createRow(
     seen.name,
     field,
     text(
-      `${seen.count}× · last (${(seen.last ?? []).map((arg) => JSON.stringify(arg)).join(', ')})`,
+      l10n.t('{0}× · last ({1})', seen.count, (seen.last ?? []).map((arg) => JSON.stringify(arg)).join(', ')),
       'muted',
     ),
   );
@@ -199,7 +200,7 @@ const imageFields = (key: string) => {
   const suggestion = findImageSuggestion(key);
   const field = overrideField(
     engine.imageOverrides.get(key.toLowerCase()) ?? '',
-    supplied?.image ?? 'MappedImage, or file.tga',
+    supplied?.image ?? l10n.t('MappedImage, or file.tga'),
     (value) => engine.overrideImage(key, value),
   );
 
@@ -215,19 +216,19 @@ const gadgetRows = () => {
   );
 
   return [
-    createHeading('Gadgets'),
+    createHeading(l10n.t('Gadgets')),
     ...(gadgets.length
       ? limited(gadgets, (gadget) => {
-          const where = gadget.path ?? `${gadget.instance.path} (unnamed)`;
+          const where = gadget.path ?? l10n.t('{0} (unnamed)', gadget.instance.path);
           const bound = listBindings(currentPlayer(), engine, gadget);
 
           return createRow(
             where,
             text(
               gadget.kind === 'unknown'
-                ? `unknown _type ${gadget.type}`
+                ? l10n.t('unknown _type {0}', gadget.type)
                 : gadget.kind === 'image'
-                  ? `image ${gadget.imageName || gadget.imageMap}`
+                  ? l10n.t('image {0}', gadget.imageName || gadget.imageMap)
                   : gadget.kind,
               'muted',
             ),
@@ -254,9 +255,9 @@ const gadgetRows = () => {
             ...(gadget.kind === 'image' ? imageFields(getImageKey(gadget)) : []),
           );
         })
-      : [text('No gadget surface (_type, _Load, _imageName) yet.', 'muted')]),
+      : [text(l10n.t('No gadget surface (_type, _Load, _imageName) yet.'), 'muted')]),
     ...(engine.calls.has(BACKDROP_CALL.toLowerCase())
-      ? [createRow('Shell background', ...imageFields(BACKDROP_KEY))]
+      ? [createRow(l10n.t('Shell background'), ...imageFields(BACKDROP_KEY))]
       : []),
   ];
 };
@@ -275,9 +276,9 @@ const soundRows = () => {
 
   const label = document.createElement('label');
 
-  label.append(toggle, ' Play movie sounds');
+  label.append(toggle, l10n.t(' Play movie sounds'));
   return [
-    createHeading('Sounds the movie asks for'),
+    createHeading(l10n.t('Sounds the movie asks for')),
     createRow('', label),
     ...(engine.sounds.size
       ? [...engine.sounds.values()].map((each) =>
@@ -287,7 +288,7 @@ const soundRows = () => {
             text(`${each.count}×`, 'muted'),
           ),
         )
-      : [text('No PlaySound call yet.', 'muted')]),
+      : [text(l10n.t('No PlaySound call yet.'), 'muted')]),
   ];
 };
 
@@ -295,13 +296,13 @@ const addRow = () => {
   const name = createInput('', () => {}, 'line');
   const value = createInput('', () => {}, 'line');
 
-  name.placeholder = 'path from _root, or extern.Key';
-  value.placeholder = 'value';
+  name.placeholder = l10n.t('path from _root, or extern.Key');
+  value.placeholder = l10n.t('value');
   return createRow(
-    'Override',
+    l10n.t('Override'),
     name,
     value,
-    createButton('Set', () => {
+    createButton(l10n.t('Set'), () => {
       if (name.value.trim()) {
         changed(() => engine.override(name.value.trim(), value.value));
       }
@@ -317,7 +318,7 @@ const limited = <T>(items: T[], make: (item: T) => HTMLElement) => [
   ...(items.length > MAX_ROWS
     ? [
         text(
-          `… and ${items.length - MAX_ROWS} more; narrow them with the filter`,
+          l10n.t('… and {0} more; narrow them with the filter', items.length - MAX_ROWS),
           'muted',
         ),
       ]
@@ -366,12 +367,12 @@ export const showEngine = (): void => {
   const more = document.createElement('details');
   const summary = document.createElement('summary');
 
-  summary.textContent = `Other functions the movie defines (${others.length})`;
+  summary.textContent = l10n.t('Other functions the movie defines ({0})', others.length);
   more.append(summary, ...limited(others, callRow));
 
   const search = createInput(filter, () => {}, 'line');
 
-  search.placeholder = 'filter by name';
+  search.placeholder = l10n.t('filter by name');
   search.oninput = () => {
     filter = search.value.trim().toLowerCase();
   };
@@ -380,10 +381,10 @@ export const showEngine = (): void => {
     showEngine();
   };
 
-  const found = `${engine.overrides.size + engine.externOverrides.size + engine.imageOverrides.size} overrides · ${entries.length} entry points · ${engine.reads.size} values read · ${engine.calls.size} calls`;
+  const found = l10n.t('{0} overrides · {1} entry points · {2} values read · {3} calls', engine.overrides.size + engine.externOverrides.size + engine.imageOverrides.size, entries.length, engine.reads.size, engine.calls.size);
 
   count.textContent = entries.length ? String(entries.length) : '';
-  count.parentElement!.title = `What the movie's code reached for in the engine: ${found}`;
+  count.parentElement!.title = l10n.t('What the movie\'s code reached for in the engine: {0}', found);
 
   const foundLine = text(found, 'muted');
 
@@ -391,20 +392,20 @@ export const showEngine = (): void => {
   panel.replaceChildren(
     foundLine,
     createRow('', search),
-    createHeading('Called by the engine'),
+    createHeading(l10n.t('Called by the engine')),
     ...(entries.length
       ? limited(entries, callRow)
       : [
           text(
-            'No function only the engine calls has been defined yet.',
+            l10n.t('No function only the engine calls has been defined yet.'),
             'muted',
           ),
         ]),
     ...(others.length ? [more] : []),
     text('', 'engine-result muted'),
-    createHeading('Values'),
+    createHeading(l10n.t('Values')),
     text(
-      'An override wins over what the movie holds, from the next read.',
+      l10n.t('An override wins over what the movie holds, from the next read.'),
       'muted',
     ),
     addRow(),
@@ -414,36 +415,36 @@ export const showEngine = (): void => {
         overrideField(engine.overrides.get(key) ?? '', '', (value) =>
           engine.override(key, value),
         ),
-        text('not read yet', 'muted'),
+        text(l10n.t('not read yet'), 'muted'),
       ),
     ),
     ...unseenExterns.map((key) =>
-      createRow(key, externField(key, ''), text('extern · not read yet', 'muted')),
+      createRow(key, externField(key, ''), text(l10n.t('extern · not read yet'), 'muted')),
     ),
     ...limited(externs, externRow),
     ...limited(written, (each) =>
       createRow(
         each.name,
         text(each.value),
-        text('extern · written by the movie', 'muted'),
+        text(l10n.t('extern · written by the movie'), 'muted'),
       ),
     ),
     ...limited(reads, valueRow),
     ...gadgetRows(),
     ...soundRows(),
-    createHeading('Calls to the engine'),
+    createHeading(l10n.t('Calls to the engine')),
     ...(calls.length
       ? limited(calls, callReturnRow)
-      : [text('No call to the engine yet.', 'muted')]),
+      : [text(l10n.t('No call to the engine yet.'), 'muted')]),
     createRow(
       '',
-      createButton('Restart with these overrides', () => {
+      createButton(l10n.t('Restart with these overrides'), () => {
         restart();
         if (engine.repeatedCalls.size && !view.playing) {
           play(true);
         }
       }),
-      createButton('Clear overrides', () => changed(() => engine.clear())),
+      createButton(l10n.t('Clear overrides'), () => changed(() => engine.clear())),
     ),
   );
 };

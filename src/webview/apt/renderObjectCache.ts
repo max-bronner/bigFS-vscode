@@ -1,4 +1,5 @@
 import type { ModelScene } from '../../formats/w3d/w3dScene';
+import { l10n } from '../../core/l10n';
 
 export interface RenderObject {
   name: string;
@@ -85,7 +86,7 @@ export const createRenderObjectCache = (
       }
       if (!makeRoom(pass)) {
         return {
-          unavailable: `${MAX_RENDER_OBJECTS} models are already shown`,
+          unavailable: l10n.t('{0} models are already shown', MAX_RENDER_OBJECTS),
         };
       }
       waiting.push(key);

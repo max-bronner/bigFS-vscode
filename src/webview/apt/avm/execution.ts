@@ -2,6 +2,7 @@ import type { AptInstruction } from '../../../formats/apt/aptBytecode';
 import { Halt } from './halt';
 import type { Value } from './value';
 import type { Frame, VmState } from './vmState';
+import { l10n } from '../../../core/l10n';
 
 export const MAX_STEPS = 100_000;
 
@@ -28,14 +29,14 @@ export const execute = (
 
   for (let pc = 0; pc < code.length; ) {
     if (--vm.budget < 0) {
-      throw new Halt(`over ${MAX_STEPS} instructions in one action`);
+      throw new Halt(l10n.t('over {0} instructions in one action', MAX_STEPS));
     }
 
     const instruction = code[pc++];
     const operation = operations.get(instruction.name);
 
     if (!operation) {
-      throw new Halt(`${instruction.name} is not run by the preview`);
+      throw new Halt(l10n.t('{0} is not run by the preview', instruction.name));
     }
 
     const outcome = operation(vm, frame, instruction);
@@ -54,7 +55,7 @@ export const execute = (
         if (jumpTo >= (code.at(-1)?.offset ?? 0)) {
           return { returned: false };
         }
-        throw new Halt(`a branch to ${jumpTo} lands mid-instruction`);
+        throw new Halt(l10n.t('a branch to {0} lands mid-instruction', jumpTo));
       }
       pc = to;
     }

@@ -1,3 +1,4 @@
+import { l10n } from '../../core/l10n';
 export const parseHotspot = (
   text: string,
   width: number,
@@ -6,7 +7,7 @@ export const parseHotspot = (
   const match = /^\s*(\d+)\s*[,\s]\s*(\d+)\s*$/.exec(text);
 
   if (!match) {
-    return 'Type the hotspot as x,y in pixels, for example 4,2';
+    return l10n.t('Type the hotspot as x,y in pixels, for example 4,2');
   }
 
   const x = Number(match[1]);
@@ -14,5 +15,5 @@ export const parseHotspot = (
 
   return x < width && y < height
     ? { x, y }
-    : `The hotspot must lie inside the ${width}×${height} image`;
+    : l10n.t('The hotspot must lie inside the {0}×{1} image', width, height);
 };

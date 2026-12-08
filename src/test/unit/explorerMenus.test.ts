@@ -13,14 +13,19 @@ interface MenuItem {
 
 interface Manifest {
   contributes: {
+    views: Record<string, { id: string; visibility?: string }[]>;
     commands: { command: string }[];
     submenus: { id: string; label: string }[];
     menus: Record<string, MenuItem[]>;
   };
 }
 
+const nls = JSON.parse(readFileSync(path.join(__dirname, '../../../package.nls.json'), 'utf-8')) as Record<string, string>;
+
 const manifest = JSON.parse(
-  readFileSync(path.join(__dirname, '../../../package.json'), 'utf-8'),
+  readFileSync(path.join(__dirname, '../../../package.json'), 'utf-8').replace(/"%([^"%]+)%"/g, (match, key: string) =>
+    key in nls ? JSON.stringify(nls[key]) : match,
+  ),
 ) as Manifest;
 
 const { menus } = manifest.contributes;
@@ -233,6 +238,7 @@ const explorerMenuFor = (resourceExtname: string, isFolder = false): Set<string>
   new Set(
     listMenu('explorer/context', {
       resourceExtname,
+      resourceScheme: 'file',
       explorerResourceIsFolder: isFolder,
     }).map(({ command }) => command),
   );
@@ -282,10 +288,9 @@ const hasNone = (menu: Set<string>, commands: string[]): void =>
   commands.forEach((command) => assert.ok(!menu.has(command), `${command} must not show`));
 
 suite('Explorer menus', () => {
-  test('a source and a folder on disk offer a new archive, and only when writable', () => {
+  test('a source and a folder on disk offer a new archive, a game install too', () => {
     for (const kind of ['source', 'diskFolder'] as const) {
       hasAll(menuFor(kind, false), ['bigfs.newArchive']);
-      hasNone(menuFor(kind, true), ['bigfs.newArchive']);
       hasNone(menuFor(kind, false), EDITS);
     }
   });
@@ -365,8 +370,29 @@ suite('Explorer menus', () => {
     }
   });
 
-  test('a game view folder can be extracted and overridden', () => {
-    hasAll(menuFor('gameFolder', false), ['bigfs.extract', 'bigfs.overrideInFolder']);
+  test('every file and folder of the archive view, the archive and loose files too, can be copied to a mod', () => {
+    for (const kind of ['archive', 'folder', 'file', 'gameFolder', 'looseFile'] as const) {
+      for (const isReadOnly of [false, true]) {
+        for (const extension of kind === 'file' || kind === 'looseFile' ? EXTENSIONS : ['']) {
+          hasAll(menuFor(kind, isReadOnly, extension), ['bigfs.overrideInFolder']);
+        }
+      }
+    }
+    hasAll(new Set(listMenu('view/item/context', {
+      view: 'bigArchiveExplorer',
+      viewItem: getContextValue('looseFile', false, 'asset.dat', true),
+    }).map(({ command }) => command)), ['bigfs.overrideInFolder']);
+  });
+
+  test("every file and folder of VS Code's explorer can be copied to a mod", () => {
+    for (const extension of EXTENSIONS) {
+      hasAll(explorerMenuFor(extension), ['bigfs.overrideInFolder']);
+    }
+    hasAll(explorerMenuFor('', true), ['bigfs.overrideInFolder']);
+  });
+
+  test('a game view folder can be extracted, copied to a mod and copied', () => {
+    hasAll(menuFor('gameFolder', false), ['bigfs.extract', 'bigfs.overrideInFolder', 'bigfs.copy']);
     hasNone(menuFor('gameFolder', false), EDITS);
   });
 
@@ -558,6 +584,14 @@ suite('Explorer menus', () => {
     assert.ok(!row(true, 'asset.dat', true), 'a game install outside the workspace is never written');
     assert.ok(explorer('/mod/Asset.dat', ['/mod/Asset.dat']));
     assert.ok(!explorer('/mod/asset.dat', ['/other/asset.dat']));
+  });
+
+  test('only the archive tree opens expanded in a window that has not shown the views before', () => {
+    const expanded = manifest.contributes.views.bigfs
+      .filter(({ visibility }) => visibility !== 'collapsed')
+      .map(({ id }) => id);
+
+    assert.deepStrictEqual(expanded, ['bigArchiveExplorer']);
   });
 
   test('every submenu is declared, used and holds something', () => {

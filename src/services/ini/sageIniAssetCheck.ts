@@ -3,7 +3,7 @@ import {
   DiagnosticSeverity,
   Range,
   commands,
-  window,
+  window, l10n,
 } from 'vscode';
 import type { Uri } from 'vscode';
 import type { EntryLocator } from '../entryLocator';
@@ -58,8 +58,8 @@ const hintNoBaseGame = () => {
   hasHinted = true;
   void window
     .showInformationMessage(
-      'bigFS: missing-asset checks are off because no base game folder is set, so every texture and model your mod borrows would be flagged. Set "bigfs.baseGameFolder" to turn them on.',
-      'Open Setting',
+      l10n.t('bigFS: missing-asset checks are off because no base game folder is set, so every texture and model your mod borrows would be flagged. Set "bigfs.baseGameFolder" to turn them on.'),
+      l10n.t('Open Setting'),
     )
     .then((choice) => {
       if (choice) {

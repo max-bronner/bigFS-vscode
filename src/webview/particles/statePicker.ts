@@ -4,10 +4,11 @@ import type { ObjectScene } from '../../game/objects/objectScene';
 import { element } from '../shared/element';
 import { $ } from './page';
 import { revealFold } from './revealFold';
+import { l10n } from '../../core/l10n';
 
-const ADVANCED_GROUPS = new Set(['Model states', 'Transitions']);
+const ADVANCED_GROUPS = new Set([l10n.t('Model states'), l10n.t('Transitions')]);
 const ADVANCED_FOLD = '\u0000advanced';
-const LINKED_LOOKS = new Set(['Damage', 'Construction']);
+const LINKED_LOOKS = new Set([l10n.t('Damage'), l10n.t('Construction')]);
 
 const picker = {
   scene: undefined as ObjectScene | undefined,
@@ -63,9 +64,9 @@ const createLookLink = (title: string) => {
     return [];
   }
 
-  const link = element('button', 'see Appearance', 'see-also');
+  const link = element('button', l10n.t('see Appearance'), 'see-also');
 
-  link.title = `The ${title.toLowerCase()} looks are set in Appearance; a state picked here sets its look there`;
+  link.title = l10n.t('The {0} looks are set in Appearance; a state picked here sets its look there', title.toLowerCase());
   link.onclick = (event) => {
     event.preventDefault();
 
@@ -104,7 +105,7 @@ const render = () => {
   const showsDraw = new Set(scene.states.map((state) => state.draw)).size > 1;
   const advanced = groups.filter(({ title }) => ADVANCED_GROUPS.has(title));
   const advancedFold = element('details', undefined, 'state-advanced');
-  const advancedSummary = element('summary', 'Advanced ');
+  const advancedSummary = element('summary', l10n.t('Advanced '));
 
   advancedSummary.append(
     element('span', advanced.map(({ title, states }) => `${title.toLowerCase()} ${states.length}`).join(', '), 'muted'),
@@ -113,7 +114,7 @@ const render = () => {
     folds.set(ADVANCED_FOLD, !advancedFold.open);
   };
   advancedFold.title =
-    "Every model state as the INI writes it, and the transitions between states: for checking a draw module's states one by one";
+    l10n.t('Every model state as the INI writes it, and the transitions between states: for checking a draw module\'s states one by one');
   advancedFold.open =
     !!query ||
     (folds.get(ADVANCED_FOLD) ??
@@ -129,16 +130,16 @@ const render = () => {
       : [
           createRow(
             undefined,
-            'The object as a whole',
-            'idles, and follows Appearance',
-            'The object as it stands: its idle animation, and the model Appearance selects',
+            l10n.t('The object as a whole'),
+            l10n.t('idles, and follows Appearance'),
+            l10n.t('The object as it stands: its idle animation, and the model Appearance selects'),
           ),
         ]),
     ...groups
       .filter((group) => !advanced.includes(group))
       .map((group) => createGroup(group, query, showsDraw)),
     ...(advanced.length ? [advancedFold] : []),
-    ...(groups.length ? [] : [element('div', 'No state matches', 'muted')]),
+    ...(groups.length ? [] : [element('div', l10n.t('No state matches'), 'muted')]),
   );
 };
 

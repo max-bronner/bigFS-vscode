@@ -1,3 +1,4 @@
+import { l10n } from '../../core/l10n';
 export const MAX_CURSOR_DIMENSION = 512;
 
 const HEADER_LENGTH = 40;
@@ -13,7 +14,7 @@ const rowStride = (width: number, bitsPerPixel: number) =>
 
 export const decodeDib = (bytes: Uint8Array): DibImage => {
   if (bytes.length < HEADER_LENGTH) {
-    throw new Error('Too short for a bitmap header');
+    throw new Error(l10n.t('Too short for a bitmap header'));
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -27,7 +28,7 @@ export const decodeDib = (bytes: Uint8Array): DibImage => {
   const height = Math.abs(storedHeight) / 2;
 
   if (headerSize < HEADER_LENGTH || headerSize > bytes.length) {
-    throw new Error(`Bitmap header size ${headerSize} is not valid`);
+    throw new Error(l10n.t('Bitmap header size {0} is not valid', headerSize));
   }
 
   if (
@@ -38,16 +39,16 @@ export const decodeDib = (bytes: Uint8Array): DibImage => {
     height > MAX_CURSOR_DIMENSION
   ) {
     throw new Error(
-      `Image size ${width}x${Math.abs(storedHeight) / 2} is outside 1 to ${MAX_CURSOR_DIMENSION}`,
+      l10n.t('Image size {0}x{1} is outside 1 to {2}', width, Math.abs(storedHeight) / 2, MAX_CURSOR_DIMENSION),
     );
   }
 
   if (![1, 4, 8, 24, 32].includes(bitsPerPixel)) {
-    throw new Error(`${bitsPerPixel} bits a pixel is not supported`);
+    throw new Error(l10n.t('{0} bits a pixel is not supported', bitsPerPixel));
   }
 
   if (compression !== 0) {
-    throw new Error(`Bitmap compression ${compression} is not supported`);
+    throw new Error(l10n.t('Bitmap compression {0} is not supported', compression));
   }
 
   let at = headerSize;
@@ -60,7 +61,7 @@ export const decodeDib = (bytes: Uint8Array): DibImage => {
     );
 
     if (at + entries * 4 > bytes.length) {
-      throw new Error('The colour table runs past the end of the data');
+      throw new Error(l10n.t('The colour table runs past the end of the data'));
     }
 
     palette = bytes.subarray(at, at + entries * 4);
@@ -71,7 +72,7 @@ export const decodeDib = (bytes: Uint8Array): DibImage => {
   const maskStride = rowStride(width, 1);
 
   if (at + colourStride * height > bytes.length) {
-    throw new Error('The pixel data runs past the end of the data');
+    throw new Error(l10n.t('The pixel data runs past the end of the data'));
   }
 
   const colourStart = at;

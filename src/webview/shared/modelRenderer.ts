@@ -24,13 +24,16 @@ import { bindSolid, drawModelLines } from "./drawModelLines";
 import type { BoneLines } from "./drawModelLines";
 import type { ModelAttributes } from "./modelLocations";
 import { buildFragmentShader, VERTEX_SHADER } from "./modelShaders";
-import { orderDraws } from "./orderDraws";
+import { getPositionsCentre, orderDraws } from "./orderDraws";
+import { getDistance } from "../../core/rigidTransform";
 import { computeFacingAxes, turnVertices } from "../../formats/w3d/w3dFacing";
 import { releaseTextures, uploadTextures } from "./uploadTextures";
 
 const MISSING_TEXTURE = [0.7, 0.7, 0.7, 1];
+const WHITE: Vec3 = [1, 1, 1];
 const NO_TEXTURE = [1, 1, 1, 1];
 const CLAY = [0.75, 0.73, 0.7, 1];
+const KEEP_ALL = [0, 0, 0, 1];
 const SHADOW_COLOUR = [160 / 255, 160 / 255, 160 / 255, 1];
 
 export interface DrawOptions {
@@ -49,6 +52,9 @@ export interface DrawOptions {
   houseColour?: Vec3 | null;
   showTextures?: boolean;
   isFloor?: boolean;
+  fade?: number;
+  tint?: Vec3;
+  clipPlane?: readonly number[];
 }
 
 export interface ModelCamera {
@@ -87,6 +93,7 @@ export interface ModelRenderer {
   setPose(pose: Pose | undefined): void;
   draw(viewProjection: Float32Array | number[], options: DrawOptions): void;
   drawShadow(viewProjection: Float32Array | number[], options: ShadowDrawOptions): void;
+  dispose(): void;
 }
 
 export type ShadowDrawOptions = Pick<
@@ -121,6 +128,7 @@ interface Drawable {
   parts: DrawablePart[];
   posed?: { positions: Float32Array; normals?: Float32Array };
   turned?: { positions: Float32Array; normals?: Float32Array };
+  centre: [number, number, number];
 }
 
 const NO_MAPPER = parseUvMapper(UV_MAPPER.UV);
@@ -285,6 +293,7 @@ export const createModelRenderer = (
           mesh: at,
           hasNormals: !!mesh.normals,
           position: uploadBuffer(gl.ARRAY_BUFFER, mesh.positions, usage),
+          centre: getPositionsCentre(mesh.positions),
           normal: mesh.normals && uploadBuffer(gl.ARRAY_BUFFER, mesh.normals, usage),
           parts: getDraws(mesh).map((draw): DrawablePart => ({
             count: (draw.indices ?? mesh.indices).length,
@@ -335,6 +344,7 @@ export const createModelRenderer = (
       if (next) {
         skin(mesh, next, drawable.posed.positions, drawable.posed.normals);
       }
+      drawable.centre = getPositionsCentre(next ? drawable.posed.positions : mesh.positions);
       gl.bindBuffer(gl.ARRAY_BUFFER, drawable.position);
       gl.bufferSubData(
         gl.ARRAY_BUFFER,
@@ -369,6 +379,7 @@ export const createModelRenderer = (
     });
 
     turnVertices(facing.stored, origin, axes, turned.positions, turned.normals);
+    drawable.centre = getPositionsCentre(turned.positions);
     gl.bindBuffer(gl.ARRAY_BUFFER, drawable.position);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, turned.positions);
     if (drawable.normal && turned.normals) {
@@ -448,17 +459,25 @@ export const createModelRenderer = (
       houseColour = DEFAULT_HOUSE_COLOUR,
       showTextures = true,
       isFloor = false,
+      fade = 1,
+      tint = WHITE,
+      clipPlane,
     }: DrawOptions,
   ) => {
     if (!scene) {
       return;
     }
     gl.useProgram(program);
+    gl.uniform4fv(uniform("heightPlane"), clipPlane ?? KEEP_ALL);
+    gl.uniform1i(uniform("clipsBelowGround"), clipPlane ? 1 : 0);
     gl.uniformMatrix4fv(uniform("viewProjection"), false, viewProjection);
     gl.uniform3fv(uniform("offset"), offset);
     gl.uniform3fv(uniform("lightDirection"), light);
     gl.uniform3fv(uniform("houseColour"), houseColour ?? DEFAULT_HOUSE_COLOUR);
-    gl.uniform3fv(uniform("eye"), camera?.eye ?? light.map((axis) => axis * FAR_EYE));
+    gl.uniform3fv(uniform("tint"), tint);
+    const eye: Vec3 = camera?.eye ?? [light[0] * FAR_EYE, light[1] * FAR_EYE, light[2] * FAR_EYE];
+
+    gl.uniform3fv(uniform("eye"), eye);
     gl.uniformMatrix3fv(
       uniform("viewRotation"),
       false,
@@ -483,7 +502,7 @@ export const createModelRenderer = (
       partOverrides,
     });
     const opacityOf = (each: Drawable) =>
-      pose ? getMeshOpacity(meshes[each.mesh], pose) : 1;
+      (pose ? getMeshOpacity(meshes[each.mesh], pose) : 1) * fade;
     const blendOf = (drawable: Drawable, { surface }: DrawablePart): W3dBlend =>
       isFloor || (surface.blend === "opaque" && opacityOf(drawable) < 1) ? "alpha" : surface.blend;
     const shown = showMeshes
@@ -498,6 +517,11 @@ export const createModelRenderer = (
               part,
               blend: blendOf(drawable, part),
               sortLevel: part.surface.sortLevel,
+              distance: getDistance(eye, [
+                drawable.centre[0] + offset[0],
+                drawable.centre[1] + offset[1],
+                drawable.centre[2] + offset[2],
+              ]),
             })),
           )
       : [];
@@ -563,6 +587,7 @@ export const createModelRenderer = (
     applyBlend(gl, "opaque", true);
     gl.depthFunc(gl.LESS);
     gl.disable(gl.CULL_FACE);
+    gl.uniform1i(uniform("clipsBelowGround"), 0);
 
     const skeleton = scene.skeleton;
     const bonePose = skeleton && (pose ?? poseAtBind(skeleton));
@@ -590,5 +615,11 @@ export const createModelRenderer = (
     gl.activeTexture(gl.TEXTURE0);
   };
 
-  return { setModel, setPose, draw, drawShadow };
+  const dispose = () => {
+    setModel(undefined);
+    gl.deleteBuffer(boneBuffer);
+    gl.deleteBuffer(boxBuffer);
+  };
+
+  return { setModel, setPose, draw, drawShadow, dispose };
 };

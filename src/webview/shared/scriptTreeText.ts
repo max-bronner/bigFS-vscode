@@ -2,6 +2,7 @@ import type {
   MapScriptCall,
   MapScriptNode,
 } from '../../formats/map/mapFile';
+import { l10n } from '../../core/l10n';
 
 export interface SoundCall extends MapScriptCall {
   sounds?: number[];
@@ -34,8 +35,8 @@ export const describeScript = (
   node: Extract<ScriptTreeNode, { kind: 'script' }>,
 ): string =>
   node.name +
-  (node.oneShot ? ' · once' : '') +
-  (node.subroutine ? ' · subroutine' : '') +
+  (node.oneShot ? l10n.t(' · once') : '') +
+  (node.subroutine ? l10n.t(' · subroutine') : '') +
   (node.difficulties.length < 3 ? ` · ${node.difficulties.join('/')}` : '');
 
 export const describePlayerList = (
@@ -47,7 +48,7 @@ export const describePlayerList = (
   const owner = side?.find((entry) => entry.key === 'playerName');
   const name = owner?.value.value
     ? String(owner.value.value)
-    : `${hasSides ? 'Player ' : 'Script list '}${slot + 1}`;
+    : `${hasSides ? l10n.t('Player ') : l10n.t('Script list ')}${slot + 1}`;
 
   return `${name} (${countScripts(list)})`;
 };

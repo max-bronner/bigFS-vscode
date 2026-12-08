@@ -1,8 +1,8 @@
 import { answerSoundRequest } from '../../platform/webview/answerSoundRequest';
 import * as vscode from 'vscode';
-import { readWorkspaceText } from '../../services/ini/workspaceText';
+import { readWorkspaceLines, readWorkspaceText } from '../../services/ini/workspaceText';
 import type { EntryLocator } from '../../services/entryLocator';
-import { applyValueEdits, findNumericFields, computeValueEdits } from '../../formats/particles/particleValueEdits';
+import { applyValueEdits, findNumericFields, computeValueEdits, prunePendingValues } from '../../formats/particles/particleValueEdits';
 import { findParticleDefinitions } from '../../formats/particles/particleDefinitions';
 import { readFxList, readParticleDef } from '../../formats/particles/particleIni';
 import type { FxListDef } from '../../formats/particles/particleIni';
@@ -31,6 +31,9 @@ const findDefinitionAt = (
   definitions.find(
     (definition) => definition.startLine <= line && line <= definition.endLine,
   );
+
+const NOT_WRITTEN =
+  vscode.l10n.t('The file could not be changed, so nothing was written; the values are still previewed');
 
 interface FromParticlePage {
   kind?: string;
@@ -71,7 +74,7 @@ const createParticlePreview = (
 
   const panel = createSingletonPanel<FromParticlePage>({
     viewType: 'bigfs.particlePreview',
-    title: `Particles: ${name}`,
+    title: vscode.l10n.t('Particles: {0}', name),
     column: { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
     options: {
       enableScripts: true,
@@ -115,6 +118,17 @@ const createParticlePreview = (
           particles: Number(message.particles),
         };
         break;
+      case 'openOnMap': {
+        const root = await readRootDefinition();
+
+        if (root) {
+          await vscode.commands.executeCommand('bigfs.openOnMap', {
+            effect: { name: root.definition.name, list: root.definition.keyword === 'FXList' },
+            near: uri,
+          });
+        }
+        break;
+      }
       case 'ready':
         restart();
         break;
@@ -225,8 +239,11 @@ const createParticlePreview = (
         change.text,
       );
     }
-    values.clear();
-    await vscode.workspace.applyEdit(edit);
+    if (await vscode.workspace.applyEdit(edit)) {
+      values.clear();
+    } else {
+      await panel.post({ kind: 'notice', message: NOT_WRITTEN });
+    }
   };
 
   const pickModel = async (): Promise<void> => {
@@ -241,10 +258,10 @@ const createParticlePreview = (
     );
     const picked = await vscode.window.showQuickPick(
       [
-        { label: 'No model', name: undefined },
+        { label: vscode.l10n.t('No model'), name: undefined },
         ...names.map((name) => ({ label: name, name })),
       ],
-      { placeHolder: 'A model to show the effect on, at one of its bones' },
+      { placeHolder: vscode.l10n.t('A model to show the effect on, at one of its bones') },
     );
 
     if (!picked) {
@@ -257,7 +274,7 @@ const createParticlePreview = (
       const bytes = await locator.read(picked.name, uri);
 
       if (!bytes) {
-        throw new Error(`${picked.name} could not be read`);
+        throw new Error(vscode.l10n.t('{0} could not be read', picked.name));
       }
       model = {
         name: picked.name,
@@ -282,12 +299,12 @@ const createParticlePreview = (
     const variantName =
       given ??
       (await vscode.window.showInputBox({
-        prompt: `Name of the variant of ${name}, with the values in the preview`,
+        prompt: vscode.l10n.t('Name of the variant of {0}, with the values in the preview', name),
         value: `${name}_Variant`,
         validateInput: (value) =>
           /^[A-Za-z0-9_]+$/.test(value)
             ? undefined
-            : 'One word: letters, digits and _',
+            : vscode.l10n.t('One word: letters, digits and _'),
       }));
 
     if (!variantName) {
@@ -313,10 +330,13 @@ const createParticlePreview = (
       document.lineAt(root.definition.endLine).range.end,
       `${eol}${eol}${copy.lines.join(eol)}`,
     );
+    if (!(await vscode.workspace.applyEdit(edit))) {
+      await panel.post({ kind: 'notice', message: NOT_WRITTEN });
+      return;
+    }
     values.clear();
-    await vscode.workspace.applyEdit(edit);
     void vscode.window.showInformationMessage(
-      `${variantName} written after ${name}; ${name} keeps its values`,
+      vscode.l10n.t('{0} written after {1}; {2} keeps its values', variantName, name, name),
     );
   };
 
@@ -348,9 +368,7 @@ const createParticlePreview = (
         continue;
       }
 
-      const lines = (await readWorkspaceText(place.uri))
-        .split(/\r?\n/)
-        .slice(place.line + 1, place.endLine);
+      const lines = (await readWorkspaceLines(place.uri)).slice(place.line + 1, place.endLine);
       const max = lines
         .map((line) => /^\s*MaxParticleCount\s*=\s*(\d+)/i.exec(line))
         .find(Boolean)?.[1];
@@ -370,10 +388,12 @@ const createParticlePreview = (
     if (!root) {
       await panel.post({
         kind: 'notice',
-        message: `${name} is no longer in the file`,
+        message: vscode.l10n.t('{0} is no longer in the file', name),
       });
       return;
     }
+
+    const gone = prunePendingValues(root.definition, values);
 
     const text = comparing
       ? root.text
@@ -410,6 +430,15 @@ const createParticlePreview = (
       budgets: await readParticleBudgets(),
     };
     await panel.post(lastScene);
+    if (gone) {
+      await panel.post({
+        kind: 'notice',
+        message:
+          gone === 1
+            ? vscode.l10n.t('1 changed value was dropped: the block no longer has its field')
+            : vscode.l10n.t('{0} changed values were dropped: the block no longer has their fields', gone),
+      });
+    }
     restartNext = false;
   };
 
@@ -588,62 +617,63 @@ kbd { font-size: 10px; opacity: 0.7; }
   <div id="header">
     <div class="row"><strong id="title"></strong><span id="objectKind" class="muted object-only"></span></div>
     <div id="objectSource" class="muted object-only"></div>
+    <div class="row"><button id="openOnMap" title="${vscode.l10n.t('Open the playground map (bigfs.playground.map) with this placed near its centre')}">${vscode.l10n.t('Open on Map')}</button></div>
     <div class="row object-only">
-      <button id="revealDefinition" title="Open the INI at the object's header" hidden>Go to definition</button>
-      <button id="effectiveDefinition" title="The object as the game builds it from its parent, read-only" hidden>Effective definition</button>
-      <button id="objectAppearanceReset" title="Back to the object as it is created: no upgrade, no damage, normal weather">Reset look</button>
+      <button id="revealDefinition" title="${vscode.l10n.t('Open the INI at the object\'s header')}" hidden>${vscode.l10n.t('Go to definition')}</button>
+      <button id="effectiveDefinition" title="${vscode.l10n.t('The object as the game builds it from its parent, read-only')}" hidden>${vscode.l10n.t('Effective definition')}</button>
+      <button id="objectAppearanceReset" title="${vscode.l10n.t('Back to the object as it is created: no upgrade, no damage, normal weather')}">${vscode.l10n.t('Reset look')}</button>
     </div>
-    <div id="lookChips" class="look-chips object-only" aria-label="The look shown"></div>
-    <div class="row effect-only"><button id="apply" class="primary" disabled title="Write the changed values into the block, as one edit">Apply to INI</button><button id="reset" disabled title="Forget the changed values">Reset</button><span id="pendingCount" class="muted"></span></div>
+    <div id="lookChips" class="look-chips object-only" aria-label="${vscode.l10n.t('The look shown')}"></div>
+    <div class="row effect-only"><button id="apply" class="primary" disabled title="${vscode.l10n.t('Write the changed values into the block, as one edit')}">${vscode.l10n.t('Apply to INI')}</button><button id="reset" disabled title="${vscode.l10n.t('Forget the changed values')}">${vscode.l10n.t('Reset')}</button><span id="pendingCount" class="muted"></span></div>
   </div>
   <div id="notice"></div>
-  <div id="objectLoading" class="muted object-only">Loading the object…</div>
+  <div id="objectLoading" class="muted object-only">${vscode.l10n.t('Loading the object…')}</div>
   <div id="object" hidden>
-    <details class="viewer-section" open hidden id="objectAppearanceSection"><summary>Appearance</summary>
+    <details class="viewer-section" open hidden id="objectAppearanceSection"><summary>${vscode.l10n.t('Appearance')}</summary>
       <div id="objectAppearance"></div>
     </details>
-    <details class="viewer-section" open id="objectStatesSection"><summary>State and animation<span id="objectStatesCount" class="section-count"></span></summary>
-      <input id="objectStateFilter" class="panel-filter" type="search" placeholder="Search states, animations and effects">
+    <details class="viewer-section" open id="objectStatesSection"><summary>${vscode.l10n.t('State and animation')}<span id="objectStatesCount" class="section-count"></span></summary>
+      <input id="objectStateFilter" class="panel-filter" type="search" placeholder="${vscode.l10n.t('Search states, animations and effects')}">
       <div id="objectStates"></div>
       <div id="objectNotice" class="muted"></div>
       <div id="objectParts" class="muted"></div>
     </details>
-    <details class="viewer-section" open hidden id="objectEffectsSection"><summary>Effects<span id="objectEffectsCount" class="section-count"></span> <span class="muted section-hint">playing now</span></summary>
+    <details class="viewer-section" open hidden id="objectEffectsSection"><summary>${vscode.l10n.t('Effects')}<span id="objectEffectsCount" class="section-count"></span> <span class="muted section-hint">${vscode.l10n.t('playing now')}</span></summary>
       <div id="objectElements"></div>
     </details>
-    <details class="viewer-section" hidden id="objectAbilitiesSection"><summary>Abilities and effects<span id="objectAbilitiesCount" class="section-count"></span> <span class="muted section-hint">all it can play</span></summary>
-      <input id="objectAbilityFilter" class="panel-filter" type="search" placeholder="Filter abilities, weapons and effects">
+    <details class="viewer-section" hidden id="objectAbilitiesSection"><summary>${vscode.l10n.t('Abilities and effects')}<span id="objectAbilitiesCount" class="section-count"></span> <span class="muted section-hint">${vscode.l10n.t('all it can play')}</span></summary>
+      <input id="objectAbilityFilter" class="panel-filter" type="search" placeholder="${vscode.l10n.t('Filter abilities, weapons and effects')}">
       <div id="objectAbilities"></div>
     </details>
-    <details class="viewer-section" open hidden id="objectCompositionSection"><summary>Composition<span id="objectCompositionCount" class="section-count"></span></summary>
+    <details class="viewer-section" open hidden id="objectCompositionSection"><summary>${vscode.l10n.t('Composition')}<span id="objectCompositionCount" class="section-count"></span></summary>
       <div id="objectComposition"></div>
     </details>
-    <details class="viewer-section" hidden id="objectVoicesSection"><summary>Voices<span id="objectVoicesCount" class="section-count"></span></summary>
-      <input id="objectVoiceFilter" class="panel-filter" type="search" placeholder="Filter voices and sounds">
+    <details class="viewer-section" hidden id="objectVoicesSection"><summary>${vscode.l10n.t('Voices')}<span id="objectVoicesCount" class="section-count"></span></summary>
+      <input id="objectVoiceFilter" class="panel-filter" type="search" placeholder="${vscode.l10n.t('Filter voices and sounds')}">
       <div id="objectVoices"></div>
     </details>
   </div>
-  <details class="viewer-section effect-only" open id="effectView"><summary>Emitter</summary>
+  <details class="viewer-section effect-only" open id="effectView"><summary>${vscode.l10n.t('Emitter')}</summary>
     <div class="row">
-      <label title="The shape particles are born in; drag its yellow handles to size it"><input type="checkbox" id="showVolume"> Show the emitter's shape</label>
+      <label title="${vscode.l10n.t('The shape particles are born in; drag its yellow handles to size it')}"><input type="checkbox" id="showVolume"> ${vscode.l10n.t('Show the emitter\'s shape')}</label>
     </div>
     <div class="row">
-      <button id="pickModel" title="Show the effect on a model, started at one of its bones">On a model…</button> <select id="bone" hidden></select>
+      <button id="pickModel" title="${vscode.l10n.t('Show the effect on a model, started at one of its bones')}">${vscode.l10n.t('On a model…')}</button> <select id="bone" hidden></select>
     </div>
   </details>
   <div id="editing" class="effect-only">
-  <details class="viewer-section" open><summary>Timeline and curves</summary>
+  <details class="viewer-section" open><summary>${vscode.l10n.t('Timeline and curves')}</summary>
     <div id="timeline"></div>
     <div id="curves"></div>
   </details>
-  <details class="viewer-section" open><summary>Values <span class="muted section-hint">preview only until applied</span></summary>
-  <div class="row" title="Scales every length, speed and duration together, so the effect stays the same effect: previewed until applied">Scale: size × <input id="scaleSpace" type="number" value="1" step="0.1" min="0.05"> time × <input id="scaleTime" type="number" value="1" step="0.1" min="0.05"> <button id="scale">Scale</button></div>
-  <div class="row"><button id="compare" title="Show the block as written, then with the values here, to compare (C)">A/B: as written</button> <button id="vary" title="Nudge every value up to the amount either way, to try variations">Vary ±</button><input id="varyAmount" type="number" value="15" step="5" min="1">% <button id="variant" title="Write the values here as a new system after this one; this one keeps its values">Save as variant…</button></div>
+  <details class="viewer-section" open><summary>${vscode.l10n.t('Values')} <span class="muted section-hint">${vscode.l10n.t('preview only until applied')}</span></summary>
+  <div class="row" title="${vscode.l10n.t('Scales every length, speed and duration together, so the effect stays the same effect: previewed until applied')}">${vscode.l10n.t('Scale: size ×')} <input id="scaleSpace" type="number" value="1" step="0.1" min="0.05"> ${vscode.l10n.t('time ×')} <input id="scaleTime" type="number" value="1" step="0.1" min="0.05"> <button id="scale">${vscode.l10n.t('Scale')}</button></div>
+  <div class="row"><button id="compare" title="${vscode.l10n.t('Show the block as written, then with the values here, to compare (C)')}">${vscode.l10n.t('A/B: as written')}</button> <button id="vary" title="${vscode.l10n.t('Nudge every value up to the amount either way, to try variations')}">${vscode.l10n.t('Vary ±')}</button><input id="varyAmount" type="number" value="15" step="5" min="1">% <button id="variant" title="${vscode.l10n.t('Write the values here as a new system after this one; this one keeps its values')}">${vscode.l10n.t('Save as variant…')}</button></div>
   <div id="fields"></div>
   </details>
   </div>
 </div>
-<details class="viewer-section" id="loadSection"><summary>Particle load <span class="muted section-hint">how heavy the effects are</span></summary>
+<details class="viewer-section" id="loadSection"><summary>${vscode.l10n.t('Particle load')} <span class="muted section-hint">${vscode.l10n.t('how heavy the effects are')}</span></summary>
   <div id="stats"></div>
   <div id="notes"></div>
 </details>`,
@@ -658,8 +688,8 @@ const createParticleLensProvider = (): vscode.CodeLensProvider => ({
           {
             title:
               definition.keyword === 'FXList'
-                ? '▶ Preview FX list'
-                : '▶ Preview particle system',
+                ? vscode.l10n.t('▶ Preview FX list')
+                : vscode.l10n.t('▶ Preview particle system'),
             command: 'bigfs.previewParticles',
             arguments: [document.uri, definition.name],
           },
@@ -693,7 +723,7 @@ export const registerParticlePreview = (
 
         if (!editor || !found) {
           void vscode.window.showInformationMessage(
-            'Put the cursor inside an FXParticleSystem, ParticleSystem or FXList block',
+            vscode.l10n.t('Put the cursor inside an FXParticleSystem, ParticleSystem or FXList block'),
           );
           return;
         }

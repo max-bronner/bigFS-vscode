@@ -1,4 +1,5 @@
 import type { ListedEffect } from '../../game/objects/listStateEffects';
+import { l10n } from '../../core/l10n';
 
 const NAMED_BONES = 3;
 
@@ -27,7 +28,7 @@ export const describeBones = (bones: readonly string[]): string => {
     return `${bones[0]}–${numbered[numbered.length - 1]![2]}`;
   }
   return bones.length > NAMED_BONES
-    ? `${bones.slice(0, NAMED_BONES).join(', ')} and ${bones.length - NAMED_BONES} more`
+    ? l10n.t('{0} and {1} more', bones.slice(0, NAMED_BONES).join(', '), bones.length - NAMED_BONES)
     : bones.join(', ');
 };
 

@@ -3,6 +3,7 @@ import * as path from 'path';
 import { readArchiveIndexTable } from './archiveFile';
 import { orderInstallFiles } from '../game/install/gameView';
 import type { GameFile, InstallFiles } from '../game/install/gameView';
+import { l10n } from '../core/l10n';
 
 export const GAME_FOLDERS: readonly string[] = [
   'data',
@@ -163,7 +164,7 @@ export const scanInstall = async (
     try {
       loose.push({
         entryPath,
-        origin: `${label} (loose)`,
+        origin: l10n.t('{0} (loose)', label),
         ref: { kind: 'loose', path: file, size: (await stat(file)).size },
       });
     } catch {

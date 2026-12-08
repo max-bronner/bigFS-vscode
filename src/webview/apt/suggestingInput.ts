@@ -5,6 +5,7 @@ import type {
   SuggestionRule,
 } from '../../game/apt/suggestionKinds';
 import type { FromPage, ToPage } from './protocol';
+import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromPage>();
 
@@ -39,8 +40,8 @@ const fill = (
 
 const describe = (rule: SuggestionRule): string =>
   'fixed' in rule
-    ? `Suggested values. ${rule.basis}.${rule.fixed.isPartial ? ' The list may be partial.' : ''}`
-    : `Suggestions from the INI. ${rule.basis}`;
+    ? l10n.t('Suggested values. {0}.{1}', rule.basis, rule.fixed.isPartial ? l10n.t(' The list may be partial.') : '')
+    : l10n.t('Suggestions from the INI. {0}', rule.basis);
 
 const fixedListFor = ({ id, options }: FixedSet): HTMLDataListElement => {
   const list = listFor(`fixed-${id}`);

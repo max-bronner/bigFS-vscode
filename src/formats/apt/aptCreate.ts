@@ -1,4 +1,5 @@
 import { AptImage } from './writer/aptImage';
+import { l10n } from '../../core/l10n';
 
 const SIGNATURE = 0x09876543;
 const APT_HEADER = 'Apt Data:7\x1a\0';
@@ -27,7 +28,7 @@ export const createAptMovie = (movie: NewAptMovie): NewAptFiles => {
 
   for (const name of movie.exports) {
     if (!/^[\x21-\xff]+$/.test(name) || names.has(name)) {
-      throw new Error(`"${name}" is not a usable export name`);
+      throw new Error(l10n.t('"{0}" is not a usable export name', name));
     }
     names.add(name);
   }

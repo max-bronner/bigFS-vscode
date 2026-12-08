@@ -25,6 +25,7 @@ import { isDrawnAt } from "./hitTest";
 import type { Affine, HitArea, Leaf } from "./scene";
 import { movie, state } from "./state";
 import { paintView3d } from "./view3dSurface";
+import { l10n } from '../../core/l10n';
 
 const EXTRA_SAMPLES = 240;
 const MAX_SAMPLES = 600;
@@ -221,7 +222,7 @@ const measure = (): Rect => {
 
 const round = (value: number) => Math.round(value * 10) / 10;
 const formatRect = ([left, top, right, bottom]: Rect) =>
-  `${round(right - left)}×${round(bottom - top)} at (${round(left)}, ${round(top)})`;
+  l10n.t('{0}×{1} at ({2}, {3})', round(right - left), round(bottom - top), round(left), round(top));
 
 export const getSceneLeaves = (): Leaf[] => scene.leaves;
 
@@ -491,8 +492,8 @@ const showFrame = (frameBox: Rect | undefined) => {
 
   frameInput.value = String(state.frame);
   frameLabel.textContent =
-    (count ? `frame ${state.frame} of ${count}` : "no timeline") +
-    (ticks !== state.frame ? ` · tick ${ticks}` : "") +
+    (count ? l10n.t('frame {0} of {1}', state.frame, count) : l10n.t('no timeline')) +
+    (ticks !== state.frame ? l10n.t(' · tick {0}', ticks) : "") +
     (frameBox ? ` · ${formatRect(frameBox)}` : "");
 };
 

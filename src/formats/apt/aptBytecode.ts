@@ -1,4 +1,5 @@
 import { AptReader } from './aptMovie';
+import { l10n } from '../../core/l10n';
 
 type OperandShape =
   | 'none'
@@ -188,12 +189,36 @@ const MAX_NESTING = 16;
 
 const align4 = (offset: number): number => (offset + 3) & ~3;
 
+export interface DecodeBudget {
+  reader: AptReader;
+  instructionsLeft: number;
+}
+
+export const createDecodeBudget = (apt: Uint8Array): DecodeBudget => ({
+  reader: new AptReader(apt),
+  instructionsLeft: 2 * apt.length,
+});
+
 export const decodeBlock = (
   apt: Uint8Array,
   start: number,
+  budget: DecodeBudget = {
+    reader: new AptReader(apt),
+    instructionsLeft: MAX_INSTRUCTIONS,
+  },
 ): AptInstruction[] => {
-  const reader = new AptReader(apt);
+  const { reader } = budget;
   let count = 0;
+  const spend = (instructions: number): void => {
+    count += instructions;
+    budget.instructionsLeft -= instructions;
+    if (count > MAX_INSTRUCTIONS) {
+      throw new Error(l10n.t('More than 200,000 instructions in one block'));
+    }
+    if (budget.instructionsLeft < 0) {
+      throw new Error(l10n.t('The blocks decode to more instructions than the file can hold'));
+    }
+  };
 
   const run = (
     from: number,
@@ -201,7 +226,7 @@ export const decodeBlock = (
     depth: number,
   ): [AptInstruction[], number] => {
     if (depth > MAX_NESTING) {
-      throw new Error('Functions nest deeper than 16 levels');
+      throw new Error(l10n.t('Functions nest deeper than 16 levels'));
     }
 
     const code: AptInstruction[] = [];
@@ -211,23 +236,21 @@ export const decodeBlock = (
       if (end !== undefined && position >= end) {
         if (position > end) {
           throw new Error(
-            `A function body declared to end at ${end} ran to ${position}`,
+            l10n.t('A function body declared to end at {0} ran to {1}', end, position),
           );
         }
 
         return [code, position];
       }
 
-      if (++count > MAX_INSTRUCTIONS) {
-        throw new Error('More than 200,000 instructions in one block');
-      }
+      spend(1);
 
       const offset = position;
       const opcode = reader.u8(position);
       const entry = OPCODES.get(opcode);
 
       if (!entry) {
-        throw new Error(`Unknown opcode 0x${opcode.toString(16)} at ${offset}`);
+        throw new Error(l10n.t('Unknown opcode 0x{0} at {1}', opcode.toString(16), offset));
       }
 
       const [name, shape] = entry;
@@ -274,7 +297,7 @@ export const decodeBlock = (
           position += 4;
 
           if (length * 4 > apt.length) {
-            throw new Error(`A list of ${length} cannot fit in the file`);
+            throw new Error(l10n.t('A list of {0} cannot fit in the file', length));
           }
 
           reader.countRecords(length);
@@ -319,9 +342,11 @@ export const decodeBlock = (
 
           if (paramCount * stride > apt.length) {
             throw new Error(
-              `A function with ${paramCount} parameters cannot fit`,
+              l10n.t('A function with {0} parameters cannot fit', paramCount),
             );
           }
+
+          spend(paramCount);
 
           const params = Array.from({ length: paramCount }, (_, index) => {
             const at = paramsPointer + index * stride;
@@ -337,7 +362,7 @@ export const decodeBlock = (
 
           if (bodyEnd > apt.length) {
             throw new Error(
-              `A function body at ${position} runs past the file`,
+              l10n.t('A function body at {0} runs past the file', position),
             );
           }
 

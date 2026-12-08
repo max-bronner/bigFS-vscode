@@ -4,6 +4,7 @@ import { getPose, withPose } from './aptPose';
 import type { Pose, PoseFormulas } from './aptPose';
 import { isSameSlot } from './aptTimeline';
 import type { FrameState, Slot } from './aptTimeline';
+import { l10n } from '../../core/l10n';
 
 const cloneStates = (states: FrameState[]): FrameState[] =>
   states.map((state) => ({
@@ -31,7 +32,7 @@ const checkRange = (states: FrameState[], from: number, to: number) => {
     from > to
   ) {
     throw new Error(
-      `Frames ${from} to ${to} are not in the timeline's ${states.length}`,
+      l10n.t('Frames {0} to {1} are not in the timeline\'s {2}', from, to, states.length),
     );
   }
 };
@@ -50,10 +51,10 @@ export const animate = (
   const ease = EASINGS[easing];
 
   if (!start) {
-    throw new Error(`Nothing is placed at depth ${depth} in frame ${from}`);
+    throw new Error(l10n.t('Nothing is placed at depth {0} in frame {1}', depth, from));
   }
   if (!ease) {
-    throw new Error(`There is no easing called ${easing}`);
+    throw new Error(l10n.t('There is no easing called {0}', easing));
   }
 
   const compiled = Object.entries(formulas)
@@ -176,7 +177,7 @@ export const show = (
 
   if (!model) {
     throw new Error(
-      `Nothing is placed at depth ${depth} in frame ${like} to show`,
+      l10n.t('Nothing is placed at depth {0} in frame {1} to show', depth, like),
     );
   }
 
@@ -203,7 +204,7 @@ export const insertFrames = (
     !Number.isInteger(count) ||
     count < 1
   ) {
-    throw new Error(`Cannot insert ${count} frames at ${at}`);
+    throw new Error(l10n.t('Cannot insert {0} frames at {1}', count, at));
   }
 
   const next = cloneStates(states);
@@ -225,7 +226,7 @@ export const deleteFrames = (
 ): FrameState[] => {
   checkRange(states, from, to);
   if (to - from + 1 >= states.length) {
-    throw new Error('A timeline keeps at least one frame');
+    throw new Error(l10n.t('A timeline keeps at least one frame'));
   }
 
   const next = cloneStates(states);
@@ -280,7 +281,7 @@ export const retimeFrames = (
 ): FrameState[] => {
   checkRange(states, from, to);
   if (!Number.isInteger(length) || length < 1) {
-    throw new Error('A range keeps at least one frame');
+    throw new Error(l10n.t('A range keeps at least one frame'));
   }
 
   const span = to - from;
@@ -342,7 +343,7 @@ export const readMotion = (
   const start = states[from].display.get(depth);
 
   if (!start) {
-    throw new Error(`Nothing is placed at depth ${depth} in frame ${from}`);
+    throw new Error(l10n.t('Nothing is placed at depth {0} in frame {1}', depth, from));
   }
 
   const base = getPose(start);
@@ -373,7 +374,7 @@ export const applyMotion = (
   const start = states[at]?.display.get(depth);
 
   if (!start) {
-    throw new Error(`Nothing is placed at depth ${depth} in frame ${at}`);
+    throw new Error(l10n.t('Nothing is placed at depth {0} in frame {1}', depth, at));
   }
 
   const base = getPose(start);

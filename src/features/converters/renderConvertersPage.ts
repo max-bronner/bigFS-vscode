@@ -18,6 +18,10 @@ const STYLE = `
   .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .note { margin: 6px 0 0; font-size: 0.92em; opacity: 0.8; }
   .note:empty { display: none; }
+  .copying { display: flex; align-items: baseline; gap: 6px; margin: 6px 0 0; font-size: 0.92em; }
+  .copying span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.dropping .card { border-style: dashed; }
+  .card.drop-target { border-color: var(--vscode-focusBorder, #007fd4); background: var(--vscode-list-dropBackground, #8882); }
   button { padding: 3px 10px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; cursor: pointer; font: inherit; }
   button:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
   button:disabled { opacity: 0.5; cursor: default; }

@@ -1,4 +1,5 @@
 import { parse } from 'luaparse';
+import { l10n } from '../../core/l10n';
 
 export interface ScriptProblem {
   line: number;
@@ -23,7 +24,7 @@ export const findScriptProblems = (
           {
             line: startLine,
             column: 0,
-            message: 'Lua: the script is nested too deeply to check',
+            message: l10n.t('Lua: the script is nested too deeply to check'),
           },
         ];
       }
@@ -42,7 +43,7 @@ export const findScriptProblems = (
         {
           line: startLine + failure.line,
           column: failure.column ?? 0,
-          message: `Lua: ${(failure.message ?? 'syntax error').replace(/^\[\d+:\d+\]\s*/, '')}`,
+          message: l10n.t('Lua: {0}', (failure.message ?? l10n.t('syntax error')).replace(/^\[\d+:\d+\]\s*/, '')),
         },
       ];
     }

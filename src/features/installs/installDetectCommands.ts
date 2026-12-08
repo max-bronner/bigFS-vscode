@@ -1,9 +1,8 @@
-import * as os from 'os';
 import * as vscode from 'vscode';
 import { SCHEME } from '../../constants';
 import { registerCommand } from '../../platform/commands';
 import { settings } from '../../platform/settings';
-import { findInstalls, createSystemHost } from '../../node/installDiscovery';
+import { findMachineInstalls } from '../../node/installDiscovery';
 import type { FoundInstall } from '../../node/installDiscovery';
 
 const OFFERED_KEY = `${SCHEME}.installsOffered`;
@@ -12,19 +11,8 @@ interface InstallItem extends vscode.QuickPickItem {
   install: FoundInstall;
 }
 
-const detect = async (): Promise<FoundInstall[]> => {
-  try {
-    return await findInstalls(
-      createSystemHost({
-        platform: process.platform,
-        env: process.env,
-        home: os.homedir(),
-      }),
-    );
-  } catch {
-    return [];
-  }
-};
+const detect = (fresh = false): Promise<FoundInstall[]> =>
+  findMachineInstalls({ fresh }).catch(() => []);
 
 const pick = async (installs: FoundInstall[]): Promise<void> => {
   const items: InstallItem[] = installs.map((install) => ({
@@ -33,15 +21,15 @@ const pick = async (installs: FoundInstall[]): Promise<void> => {
     detail:
       install.game.id === 'rotwk' &&
       installs.some(({ game }) => game.id === 'bfme2')
-        ? 'Also sets the BFME II install found as the game beneath it'
+        ? vscode.l10n.t('Also sets the BFME II install found as the game beneath it')
         : undefined,
     install,
   }));
 
   const picked = await vscode.window.showQuickPick(items, {
-    title: 'Game installs found: use one as the base game',
+    title: vscode.l10n.t('Game installs found: use one as the base game'),
     placeHolder:
-      'The folder becomes bigfs.baseGameFolder; it is never written to',
+      vscode.l10n.t('The folder becomes bigfs.baseGameFolder; it is never written to'),
     ignoreFocusOut: true,
   });
 
@@ -73,11 +61,11 @@ export const registerInstallDetectCommands = (
 
   context.subscriptions.push(
     registerCommand('bigfs.findGameInstalls', async () => {
-      const installs = await detect();
+      const installs = await detect(true);
 
       if (!installs.length) {
         void vscode.window.showInformationMessage(
-          'No game install was found. Set bigfs.baseGameFolder to its folder.',
+          vscode.l10n.t('No game install was found. Set bigfs.baseGameFolder to its folder.'),
         );
         return;
       }
