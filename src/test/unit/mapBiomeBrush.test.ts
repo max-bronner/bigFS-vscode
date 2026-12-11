@@ -377,8 +377,19 @@ suite('Map biome brush', () => {
         }
         return { sunk, over };
       };
-      const first = look();
-      const second = look();
+      const random = Math.random;
+      const seeds = [0.25, 0.75];
+      let first: ReturnType<typeof look>;
+      let second: ReturnType<typeof look>;
+
+      Math.random = () => seeds[0];
+      try {
+        first = look();
+        Math.random = () => seeds[1];
+        second = look();
+      } finally {
+        Math.random = random;
+      }
 
       assert.ok(first.sunk.length > 2, `${first.sunk.length} painted cells under the grass`);
       assert.ok(first.over > 2, `${first.over} grass cells under the forest floor`);

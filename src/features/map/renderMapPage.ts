@@ -298,6 +298,11 @@ export const renderMapPage = (
   .auto-paint-rule input[type=number] { width: 5em; }
   .auto-paint-rule select:last-of-type { flex: 1 1 auto; min-width: 0; }
   .auto-paint-actions { display: flex; gap: 6px; padding: 4px 8px; }
+  .cliff-menu-panel { padding: 4px 0; white-space: nowrap; }
+  .cliff-menu-row { display: flex; align-items: center; gap: 4px; padding: 2px 8px; }
+  .cliff-menu-row input[type=number] { width: 5em; }
+  .cliff-texture { display: inline-flex; align-items: center; gap: 4px; } .cliff-texture .texture-budget { display: none; }
+  #topbar .texture-none { padding-left: 8px; }
   details.brushes { margin: 8px 0; } details.brushes > summary { cursor: pointer; font-weight: 600; margin-bottom: 4px; }
   .brush-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 4px; cursor: pointer; }
   .brush-row:hover { background: var(--vscode-list-hoverBackground); }

@@ -84,6 +84,25 @@ suite('APT integrity', () => {
     assert.deepStrictEqual(await messages(image, files), []);
   });
 
+  test('a geometry file may sample an imported character', async () => {
+    const { image, at, files, shape } = buildIntactMovie();
+    const imported = applyAptEdit(image, at, {
+      kind: 'addImport',
+      movie: 'Shared',
+      name: 'Backdrop',
+    }).character!;
+    const [run] = parseRu('c\ns s:255:255:255:255\nt 0:0:4:0:0:4\n');
+
+    setShapeGeometry(image, at, 'Menu', shape, [
+      fitRunTo(run, imported, [0, 0, 4, 4]),
+    ]).forEach((bytes, path) => files.set(path, bytes));
+
+    assert.deepStrictEqual(
+      (await messages(image, files)).filter((message) => message.includes('samples')),
+      [],
+    );
+  });
+
   test('missing and left over files are found, each once', async () => {
     const { image, files, texture, shape } = buildIntactMovie();
 

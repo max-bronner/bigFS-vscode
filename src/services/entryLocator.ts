@@ -181,6 +181,15 @@ export class EntryLocator implements Disposable {
     return this.readStackFile(fileName, this.archiveModel.loadOrder.getStack(nearUri));
   }
 
+  public async readGamePath(
+    path: string,
+    nearUri: Uri,
+  ): Promise<Uint8Array | undefined> {
+    await this.archiveModel.whenReady();
+
+    return this.readHeld(findByPath(await this.gameView.getRoot(nearUri), path));
+  }
+
   public async readStackFile(
     fileName: string,
     stack: readonly ArchiveSource[],
@@ -190,6 +199,13 @@ export class EntryLocator implements Disposable {
     const held =
       (/[\\/]/.test(fileName) ? findByPath(root, fileName) : undefined) ??
       (await this.gameView.getStackNames(stack, isRetailOnly)).get(getBaseName(fileName).toLowerCase());
+
+    return this.readHeld(held);
+  }
+
+  private async readHeld(
+    held: GameViewNode | undefined,
+  ): Promise<Uint8Array | undefined> {
     const winner = held?.winner?.ref;
 
     if (!winner) {

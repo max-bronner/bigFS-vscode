@@ -1,4 +1,6 @@
 import { AptFunction, AptInstruction } from './aptBytecode';
+import { isTypedConst } from './aptConstant';
+import type { ConstValue } from './aptConstant';
 import { ConstItem } from './aptMovie';
 import { Expr, FuncDef, Keyword, Operand, Stmt } from './aptScriptSyntax';
 
@@ -157,7 +159,7 @@ interface LiftContext {
 export const lift = (
   code: AptInstruction[],
   context: LiftContext,
-  pool: (string | number | undefined)[] = [],
+  pool: (ConstValue | undefined)[] = [],
   isBlock = true,
 ): Stmt[] => {
   const labels = nameLabels(code);
@@ -201,7 +203,9 @@ export const lift = (
       ? undefined
       : item.kind === 'string'
         ? { k: 'str', v: item.value }
-        : { k: 'reg', n: item.value };
+        : item.kind === 'typed'
+          ? { k: 'const', v: item.value }
+          : { k: 'reg', n: item.value };
   };
   const callOperands = (extra: number): [Expr[], Expr[]] | undefined => {
     const count = stack[stack.length - 1 - extra];
@@ -245,7 +249,7 @@ export const lift = (
         asm(instruction);
       } else {
         pool = items;
-        emit({ k: 'pool', items: items as (string | number)[] });
+        emit({ k: 'pool', items: items as ConstValue[] });
       }
       continue;
     }
@@ -277,6 +281,16 @@ export const lift = (
 
       return typeof value === 'string' ? value : undefined;
     };
+
+    const pooled =
+      name === 'EA_PushConstant' || name === 'EA_PushWordConstant'
+        ? pool[operand as number]
+        : undefined;
+
+    if (isTypedConst(pooled)) {
+      stack.push({ k: 'const', v: pooled });
+      continue;
+    }
 
     if (POOL_OPERAND.has(name) && poolName() === undefined) {
       asm(instruction);

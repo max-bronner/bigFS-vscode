@@ -128,10 +128,12 @@ export class AptDocument implements vscode.CustomDocument {
         relative,
         async () =>
           (await readOwnFile(uri, relative)) ??
-          (await locator.read(
-            relative.slice(relative.lastIndexOf('/') + 1),
-            uri,
-          )),
+          (/_geometry\//i.test(relative)
+            ? await locator.readGamePath(relative, uri)
+            : await locator.read(
+                relative.slice(relative.lastIndexOf('/') + 1),
+                uri,
+              )),
       );
     this.read = (relative) =>
       this.files.has(relative)

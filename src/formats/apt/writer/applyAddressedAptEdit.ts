@@ -1,5 +1,5 @@
 import { getPose, withPose } from '../aptPose';
-import { parseAptMovie, parseSpriteFrames } from '../aptMovie';
+import { parseAptMovie, parseConst, parseSpriteFrames } from '../aptMovie';
 import type { AptMovie, Frame, FrameItem } from '../aptMovie';
 import { decodeTimeline } from '../aptTimeline';
 import { MotionScriptError, parseMotionScript } from '../motionScript';
@@ -281,6 +281,11 @@ export const applyAddressedAptEdit = (image: AptImage, constBytes: Uint8Array, m
       return refuse('A .const string holds Latin-1 characters only.');
     }
     try {
+      const item = parseConst(constBytes).items[edit.index];
+
+      if (item?.kind === 'typed' && typeof edit.value === 'string') {
+        return refuse(`Item ${edit.index} is a ${item.value.type} constant, which takes number, not value.`);
+      }
       return { constBytes: changeConstItem(constBytes, { index: edit.index, value: edit.value }), notes };
     } catch (error) {
       return refuse(error instanceof Error ? error.message : String(error));

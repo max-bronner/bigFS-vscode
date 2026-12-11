@@ -1,3 +1,10 @@
+import {
+  formatTypedConst,
+  getTypedConstValue,
+  isTypedConst,
+  parseTypedConst,
+} from '../../formats/apt/aptConstant';
+import type { ConstValue } from '../../formats/apt/aptConstant';
 import type { Character, Frame } from '../../formats/apt/aptMovie';
 import type { Behaviour } from '../../formats/apt/aptBehaviour';
 import type { AptEdit } from '../../formats/apt/writer/aptEdit';
@@ -115,8 +122,35 @@ const bounds = (
 
 const constantBlocks = (): HTMLElement => {
   const items = movie().consts ?? [];
-  const constEdit = (index: number, value: string | number) =>
-    vscode.postMessage({ kind: 'constEdit', change: { index, value } });
+  const constEdit = (index: number, value: ConstValue) =>
+    vscode.postMessage({
+      kind: 'constEdit',
+      change: { index, value, asRegister: typeof value === 'number' },
+    });
+  const describe = (value: ConstValue) =>
+    isTypedConst(value)
+      ? `${value.type} ${formatTypedConst(value)}`
+      : String(value);
+  const valueField = (index: number, value: ConstValue) => {
+    if (typeof value === 'string') {
+      return textField(value, (next) => constEdit(index, next));
+    }
+    if (typeof value === 'number') {
+      return numberField(value, (next) => constEdit(index, next));
+    }
+
+    const field = textField(formatTypedConst(value), (next) => {
+      const typed = parseTypedConst(value.type, next.trim());
+
+      if (typed) {
+        constEdit(index, typed);
+      } else {
+        field.value = formatTypedConst(value);
+      }
+    });
+
+    return field;
+  };
 
   return blockCard({
     key: 'consts',
@@ -134,25 +168,27 @@ const constantBlocks = (): HTMLElement => {
         kind.add(
           new Option('number', 'number', false, typeof value === 'number'),
         );
-        kind.onchange = () =>
+        if (isTypedConst(value)) {
+          kind.add(new Option(value.type, value.type, false, true));
+        }
+        kind.onchange = () => {
+          const plain = isTypedConst(value)
+            ? (getTypedConstValue(value) ?? value.word)
+            : value;
+
           constEdit(
             index,
-            kind.value === 'string' ? String(value) : Number(value) >>> 0 || 0,
+            kind.value === 'string' ? String(plain) : Number(plain) >>> 0 || 0,
           );
+        };
 
         return blockCard({
           key: `const:${index}`,
           kind: 'constant',
           title: `#${index}`,
-          summary: String(value).slice(0, 40),
+          summary: describe(value).slice(0, 40),
           body: () => [
-            createField(
-              l10n.t('Value'),
-              kind,
-              typeof value === 'string'
-                ? textField(value, (next) => constEdit(index, next))
-                : numberField(value, (next) => constEdit(index, next)),
-            ),
+            createField(l10n.t('Value'), kind, valueField(index, value)),
           ],
         });
       }),

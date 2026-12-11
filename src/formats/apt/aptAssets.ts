@@ -1,11 +1,13 @@
 import { encodeTga } from '../texture/textureEncode';
 import {
   getTexturePath,
+  isSizedDat,
   parseDat,
   getRunBounds,
   writeDat,
   writeRu,
 } from './aptGeometry';
+import type { DatLocation } from './aptGeometry';
 import type { RuRun } from './aptGeometry';
 import { parseAptMovie } from './aptMovie';
 import { applyAptEdit } from './writer/applyAptEdit';
@@ -89,9 +91,12 @@ export const addTexture = (
   }
 
   const entries = parseDat(dat);
-  const location = {
-    kind: 'standalone' as const,
-    rect: [0, 0, width, height] as [number, number, number, number],
+  const location: DatLocation = {
+    kind: 'standalone',
+    rect: [0, 0, width, height],
+    ...(isSizedDat(entries, dat) && {
+      textureSize: [padded.width, padded.height],
+    }),
   };
 
   entries.set(id, location);

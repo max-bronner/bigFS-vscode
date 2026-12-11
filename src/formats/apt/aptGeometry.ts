@@ -91,7 +91,11 @@ export const parseRu = (text: string): RuRun[] => {
 
 export type DatLocation =
   | { kind: 'atlas'; page: number }
-  | { kind: 'standalone'; rect: [number, number, number, number] };
+  | {
+      kind: 'standalone';
+      rect: [number, number, number, number];
+      textureSize?: [number, number];
+    };
 
 export const parseDat = (text: string): Map<number, DatLocation> => {
   const entries = new Map<number, DatLocation>();
@@ -106,6 +110,8 @@ export const parseDat = (text: string): Map<number, DatLocation> => {
     const atlas = /^(\d+)\s*->\s*(\d+)$/.exec(line);
     const standalone = /^(\d+)\s*=\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/.exec(line);
 
+    const sized = /^(\d+)\s*=\s*(\d+)\s+(\d+)\s*\(\s*(\d+)\s+(\d+)\s*\)$/.exec(line);
+
     if (atlas) {
       entries.set(Number(atlas[1]), { kind: 'atlas', page: Number(atlas[2]) });
     } else if (standalone) {
@@ -114,6 +120,14 @@ export const parseDat = (text: string): Map<number, DatLocation> => {
       entries.set(id, {
         kind: 'standalone',
         rect: rect as [number, number, number, number],
+      });
+    } else if (sized) {
+      const [, id, width, height, fileWidth, fileHeight] = sized.map(Number);
+
+      entries.set(id, {
+        kind: 'standalone',
+        rect: [0, 0, width, height],
+        textureSize: [fileWidth, fileHeight],
       });
     } else {
       throw new Error(`.dat line ${index + 1}: cannot read '${line}'`);
@@ -160,19 +174,41 @@ export const writeRu = (runs: RuRun[]): string => {
   return lines.join('\n') + '\n';
 };
 
+const SIZED_DAT_HEADER = [
+  '; File created automatically by AptToBigc.pl',
+  '; Used to remember original sizes of textures since it is needed',
+  '; in calculations to set the UV coords.',
+];
+
+export const isSizedDat = (
+  entries: Map<number, DatLocation>,
+  text = '',
+): boolean =>
+  [...entries.values()].some(
+    (location) => location.kind === 'standalone' && !!location.textureSize,
+  ) || text.trimStart().startsWith(SIZED_DAT_HEADER[0]);
+
+const formatStandalone = (
+  id: number,
+  { rect, textureSize }: Extract<DatLocation, { kind: 'standalone' }>,
+): string =>
+  textureSize && rect[0] === 0 && rect[1] === 0
+    ? `${id}=${rect[2]} ${rect[3]} (${textureSize.join(' ')})`
+    : `${id}=${rect.join(' ')}`;
+
 export const writeDat = (entries: Map<number, DatLocation>): string => {
   const sorted = [...entries].sort((a, b) => a[0] - b[0]);
-  const header = '; Created by AptToBigc.';
+  const header = isSizedDat(entries)
+    ? SIZED_DAT_HEADER
+    : ['; Created by AptToBigc.'];
 
   return (
     [
-      header,
+      ...header,
       ...sorted.flatMap(([id, location]) =>
-        location.kind === 'standalone'
-          ? [`${id}=${location.rect.join(' ')}`]
-          : [],
+        location.kind === 'standalone' ? [formatStandalone(id, location)] : [],
       ),
-      header,
+      ...(header.length === 1 ? header : []),
       ...sorted.flatMap(([id, location]) =>
         location.kind === 'atlas' ? [`${id}->${location.page}`] : [],
       ),

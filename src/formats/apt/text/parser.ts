@@ -1,3 +1,4 @@
+import { isTypedConstType, parseTypedConst } from '../aptConstant';
 import type { Matrix2, Rect } from '../aptMovie';
 import { buildTree } from './lineTree';
 import type { LineNode } from './lineTree';
@@ -869,10 +870,22 @@ export const parseMovieText = (text: string): ParsedMovieText => {
         for (const child of node.children) {
           const item = attempt(child, () => {
             const [index, value, ...more] = child.tokens;
+            const type =
+              value && !value.isString && isTypedConstType(value.text)
+                ? value.text
+                : undefined;
+            const typedValue = type ? more.shift() : undefined;
 
-            if (!index || !value || more.length || index.key || value.key) {
+            if (
+              !index ||
+              !value ||
+              more.length ||
+              index.key ||
+              value.key ||
+              (type && (!typedValue || typedValue.isString || typedValue.key))
+            ) {
               throw new ParseError(
-                'A constant is <index> "string" or <index> <number>',
+                l10n.t('A constant is <index> "string", <index> <number> or <index> <type> <value>'),
               );
             }
 
@@ -886,12 +899,27 @@ export const parseMovieText = (text: string): ParsedMovieText => {
               );
             }
             reportChildren(child, l10n.t('A constant'));
+
+            const typed =
+              type && typedValue
+                ? parseTypedConst(type, typedValue.text)
+                : undefined;
+
+            if (type && typedValue && !typed) {
+              throw new ParseError(
+                l10n.t('{0} is not a value of a {1} constant', typedValue.text, type),
+                typedValue.column,
+                typedValue.endColumn,
+              );
+            }
             return {
               line: child.line,
               index: at,
-              value: value.isString
-                ? value.text
-                : u32(value, l10n.t('A number constant')),
+              value:
+                typed ??
+                (value.isString
+                  ? value.text
+                  : u32(value, l10n.t('A number constant'))),
             };
           });
 

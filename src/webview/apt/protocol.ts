@@ -1,3 +1,4 @@
+import type { ConstValue } from '../../formats/apt/aptConstant';
 import type { PlaySoundRequest, SoundReply } from '../../core/soundClip';
 import type { AptMovie, Frame } from '../../formats/apt/aptMovie';
 import type { DatLocation, RuRun } from '../../formats/apt/aptGeometry';
@@ -32,7 +33,7 @@ export type PageMovie = AptMovie & {
   imageTextures: Record<number, string>;
   imageLocations: Record<number, DatLocation>;
   code?: Record<number, AptInstruction[]>;
-  consts?: (string | number)[];
+  consts?: ConstValue[];
 };
 
 export interface PageMappedImage {

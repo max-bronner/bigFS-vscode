@@ -1,4 +1,5 @@
 import { decodeBlock, printListing } from './aptBytecode';
+import { TYPED_CONST_CODES } from './aptConstant';
 import { compileScript, normalize } from './aptCompiler';
 import { LiftMode, lift } from './aptDecompiler';
 import {
@@ -154,12 +155,13 @@ export const appendConstItems = (
   }
 
   for (const item of added) {
-    words.push(
-      item.kind === 'string' ? 1 : 4,
-      item.kind === 'string'
-        ? image.appendString(item.value)
-        : item.value >>> 0,
-    );
+    if (item.kind === 'string') {
+      words.push(1, image.appendString(item.value));
+    } else if (item.kind === 'typed') {
+      words.push(TYPED_CONST_CODES[item.value.type], item.value.word);
+    } else {
+      words.push(4, item.value >>> 0);
+    }
   }
 
   const at = image.appendWords(words);

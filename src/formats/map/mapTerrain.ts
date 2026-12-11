@@ -73,6 +73,7 @@ export interface TerrainPatch {
   planes?: ArrayLike<number>;
   planeMask?: number;
   flammability?: ArrayLike<number>;
+  cliffRange?: number;
   blendRecords?: AddedBlendRecords;
   cliffRecords?: MapCliffRecord[];
 }
@@ -452,10 +453,10 @@ const checkValues = (values: ArrayLike<number>, count: number, max: number, what
   }
 };
 
-export const isCliffCell = (sample: (x: number, y: number) => number, scale: number, x: number, y: number): boolean => {
+export const isCliffCell = (sample: (x: number, y: number) => number, scale: number, x: number, y: number, cliffRange = CLIFF_RANGE): boolean => {
   const corners = [sample(x, y), sample(x + 1, y), sample(x + 1, y + 1), sample(x, y + 1)];
 
-  return (Math.max(...corners) - Math.min(...corners)) * scale > CLIFF_RANGE;
+  return (Math.max(...corners) - Math.min(...corners)) * scale > cliffRange;
 };
 
 const getSampleScale = (sampleBytes: 1 | 2) => (sampleBytes === 1 ? 0.625 : 0.0390625);
@@ -504,6 +505,12 @@ export const applyTerrainPatch = (terrain: MapTerrain, patch: TerrainPatch): Map
       throw new Error(l10n.t('BlendTileData version {0} stores no flammability', blend!.version));
     }
     checkValues(patch.flammability, count, 255, l10n.t('flammability values'));
+  }
+
+  const { cliffRange = CLIFF_RANGE } = patch;
+
+  if (!Number.isFinite(cliffRange) || cliffRange < 0) {
+    throw new Error(l10n.t('The terrain change\'s cliff slope must be 0 or more'));
   }
 
   const copied = new Map<number, Partial<Record<TerrainField, CellArray>>>();
@@ -570,7 +577,7 @@ export const applyTerrainPatch = (terrain: MapTerrain, patch: TerrainPatch): Map
     patchAt += length;
   });
 
-  if (patch.heights && blend) {
+  if (patch.heights && blend && cliffRange > 0) {
     const x0 = Math.max(rect.x - 1, 0);
     const y0 = Math.max(rect.y - 1, 0);
     const x1 = Math.min(rect.x + rect.width - 1, terrain.width - 2);
@@ -595,7 +602,7 @@ export const applyTerrainPatch = (terrain: MapTerrain, patch: TerrainPatch): Map
         const c = samples[at + windowWidth + 1];
         const d = samples[at + windowWidth];
 
-        return (Math.max(a, b, c, d) - Math.min(a, b, c, d)) * scale > CLIFF_RANGE;
+        return (Math.max(a, b, c, d) - Math.min(a, b, c, d)) * scale > cliffRange;
       };
 
       forEachSpan(terrain, { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }, (block, offset, x, y, length) => {

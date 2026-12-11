@@ -1,4 +1,4 @@
-import type { MapTextureClass } from '../../formats/map/mapBlendTiles';
+import { CLIFF_RANGE } from '../../formats/map/mapTerrain';
 import { element } from '../shared/element';
 import { BRUSH_SIZES, BRUSH_STRENGTHS, DEFAULT_BRUSH } from './brush/brushCore';
 import type { BrushSettings } from './brush/brushCore';
@@ -10,6 +10,8 @@ import type { TextureEdge } from './brush/texturePaint';
 import type { BrushMerge } from '../../game/mapbrush/mapBrush';
 import type { SoftenMerge } from '../../game/terrain/softenEdges';
 import type { AutoPaintPopover } from './autoPaintPopover';
+import { createCliffMenu, createCliffTexturePicker } from './cliffMenu';
+import type { CliffSettings, CliffTextureHost } from './cliffMenu';
 import type { TexturePicker } from './texturePicker';
 import { l10n } from '../../core/l10n';
 
@@ -35,13 +37,7 @@ export const TEXTURE_PAINT_MODES: readonly { value: TexturePaintMode; label: str
   { value: 'noCliffFace', label: l10n.t('No cliff face') },
 ];
 
-export interface CliffTextureHost {
-  getClasses(): readonly MapTextureClass[];
-  getCliffClass(): number | undefined;
-  setCliffClass(textureClass: number | undefined): void;
-}
-
-export interface TerrainToolValues {
+export interface TerrainToolValues extends CliffSettings {
   subTool: TerrainSubTool;
   brush: BrushSettings;
   isClampedToBuildable: boolean;
@@ -136,6 +132,8 @@ export const createTerrainToolOptions = (
     textureMerge: 'outwards',
     softenMerge: 'auto',
     texturePaintMode: 'texture',
+    isMarkingCliffs: true,
+    cliffSlope: CLIFF_RANGE,
   };
   const root = element('span', undefined, 'tool-option-group');
   const changed = (write: () => void) => {
@@ -181,6 +179,7 @@ export const createTerrainToolOptions = (
   const noiseSeed = createNumber(l10n.t('Seed'), l10n.t('The noise\'s seed: the same seed lays the same noise'), 0, 999999, () => values.noiseSeed, (value) =>
     changed(() => (values.noiseSeed = value)),
   );
+  const cliffMenu = createCliffMenu(values, () => changed(() => undefined), cliffTexture);
   const mode = createSelect(l10n.t('Paint'), l10n.t('The passability a stroke paints · Shift clears it'), PASSABILITY_MODES.map(({ mode: id, label }) => ({ value: id, label })), () => values.mode, (value) =>
     changed(() => (values.mode = value)),
   );
@@ -215,32 +214,7 @@ export const createTerrainToolOptions = (
     () => values.texturePaintMode,
     (value) => changed(() => (values.texturePaintMode = value)),
   );
-  const cliffClass = element('label', undefined, 'tool-option');
-  const cliffSelect = element('select');
-  let cliffChoicesFrom: readonly MapTextureClass[] | undefined;
-
-  cliffSelect.title = l10n.t('The map\'s one cliff texture, which every cliff face draws, as cliff record 0 names it · None takes every cliff record away');
-  cliffSelect.setAttribute('aria-label', l10n.t('Cliff texture'));
-  cliffSelect.onchange = () => {
-    const chosen = Number(cliffSelect.value);
-
-    cliffTexture?.setCliffClass(chosen < 0 ? undefined : chosen);
-    show();
-  };
-  cliffClass.append(`${l10n.t('Cliff texture')} `, cliffSelect);
-
-  const showCliffTexture = () => {
-    const classes = cliffTexture?.getClasses() ?? [];
-
-    if (cliffChoicesFrom !== classes) {
-      cliffChoicesFrom = classes;
-      cliffSelect.replaceChildren(
-        Object.assign(element('option', l10n.t('None')), { value: '-1' }),
-        ...classes.map((entry, index) => Object.assign(element('option', entry.name), { value: String(index) })),
-      );
-    }
-    cliffSelect.value = String(cliffTexture?.getCliffClass() ?? -1);
-  };
+  const cliffClass = cliffTexture && createCliffTexturePicker(cliffTexture);
   const softenAll = element('button', l10n.t('Soften all hard edges'), 'tool-toggle');
 
   softenAll.type = 'button';
@@ -264,13 +238,23 @@ export const createTerrainToolOptions = (
 
     strength.wrapper.hidden = !isSculpt || values.subTool === 'ramp';
     softEdge.wrapper.hidden = !isSculpt && !isNoiseEdge;
+    cliffMenu.element.hidden = !isSculpt && values.subTool !== 'texture';
+    if (cliffMenu.element.hidden) {
+      cliffMenu.close();
+    } else {
+      cliffMenu.refresh();
+    }
     paintMode.wrapper.hidden = values.subTool !== 'texture';
     edge.wrapper.hidden = !isTexturePaint;
     textureMerge.wrapper.hidden = !isTexturePaint || values.textureEdge === 'hard';
     softenMerge.wrapper.hidden = values.subTool !== 'softenEdges';
-    cliffClass.hidden = !cliffTexture || values.subTool !== 'texture';
-    if (!cliffClass.hidden) {
-      showCliffTexture();
+    if (cliffClass) {
+      cliffClass.element.hidden = values.subTool !== 'texture';
+      if (cliffClass.element.hidden) {
+        cliffClass.close();
+      } else {
+        cliffClass.show();
+      }
     }
     softenAll.hidden = !softenMap || values.subTool !== 'softenEdges';
     flattenHeight.hidden = values.subTool !== 'flatten';
@@ -305,6 +289,7 @@ export const createTerrainToolOptions = (
     clamp,
     noiseScale.wrapper,
     noiseSeed.wrapper,
+    cliffMenu.element,
     mode.wrapper,
     flammability.wrapper,
     paintMode.wrapper,
@@ -312,7 +297,7 @@ export const createTerrainToolOptions = (
     edge.wrapper,
     textureMerge.wrapper,
     ...(autoPaint ? [autoPaint.element] : []),
-    cliffClass,
+    ...(cliffClass ? [cliffClass.element] : []),
     softenMerge.wrapper,
     softenAll,
     overlay,

@@ -1,3 +1,4 @@
+import type { ConstValue } from '../../../formats/apt/aptConstant';
 import type { AptFunction } from '../../../formats/apt/aptBytecode';
 import type { Instance } from '../instance';
 import type { PageMovie } from '../protocol';
@@ -9,7 +10,7 @@ export type Value = undefined | null | boolean | number | string | AsObject;
 export interface BytecodeFunction {
   def: AptFunction;
   scope: Scope;
-  pool: Value[];
+  pool: ConstValue[];
   movie: PageMovie;
   base?: Instance;
 }

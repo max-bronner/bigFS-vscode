@@ -1,4 +1,5 @@
 import { checkScript } from '../../../formats/apt/aptScript';
+import { createConstItem } from '../../../formats/apt/aptMovie';
 import type { ConstItem } from '../../../formats/apt/aptMovie';
 import { movie, state } from '../state';
 import { findErrorSpan, segmentScript } from './scriptHighlight';
@@ -13,12 +14,7 @@ export interface ScriptFieldOptions {
 }
 
 const constItems = (): ConstItem[] =>
-  (movie().consts ?? []).map(
-    (value): ConstItem =>
-      typeof value === 'string'
-        ? { kind: 'string', value, offset: 0 }
-        : { kind: 'number', value },
-  );
+  (movie().consts ?? []).map((value) => createConstItem(value));
 
 const paintInto = (
   layer: HTMLElement,

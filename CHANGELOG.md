@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.2
+
+### New
+
+- **Cliffs ▾** in the map editor's Terrain tool, while sculpting or painting a texture: **Place cliffs automatically** and **Cliff slope** choose how steep ground has to be before sculpting makes it impassable and lays its cliff faces, or switch that off so sculpting lays no cliffs and leaves those there alone (the slope stays shown, disabled), and **Cliff texture** sets the map's cliff texture.
+- **Cliff texture**, in that menu and in the Texture options, is a picker like Texture's, with thumbnails: **None**, the map's textures, and a search of every terrain type of terrain.ini, not only the map's own. One the map lacks is added to it within the texture budget, as one undo step with the change of cliff texture.
+
+### Fixed
+
+- Painting a texture over a cliff leaves the cliff face alone: its cells keep their texture and face, so nothing is covered while you drag or changes when you let go. A texture stroke no longer lays faces on the steep cells it paints; **Cliff face** paint or sculpting lays them.
+- An APT movie copied without its shapes no longer previews with another movie's: a `.ru` file not beside it is read only from the movie's own `_geometry` folder in the game.
+- BFME1 APT movies open and play: their `.const` files hold boolean, float, integer, lookup and other constants that bigFS refused as unknown. Each keeps its type in the text form (`5 boolean true`), the inspector and scripts (`$boolean(true)`), and the preview runs them as the game does.
+- BFME1 movies whose `.dat` gives texture sizes (`101=218 39 (256 64)`) open, and editing their textures keeps that form.
+- The movie check no longer calls a shape that samples an imported image an error.
+
 ## 0.4.1
 
 ### New

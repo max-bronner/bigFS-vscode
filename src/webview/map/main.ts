@@ -62,11 +62,11 @@ import type { CheckMenuItem } from './checkMenu';
 import type { MapLayers } from './state';
 import { createTerrainScene, getFallbackColour } from './terrainScene';
 import type { RgbaImage } from '../../formats/texture/textureTools';
-import { createClassWidths } from './brush/classWidths';
+import { createClassWidths, planClassAdds } from './brush/classWidths';
 import { createTexturePaint } from './brush/texturePaint';
 import { createCliffFacePaint } from './brush/cliffFacePaint';
 import { createEdgeSoftenPaint } from './brush/edgeSoftenPaint';
-import { getCliffTexturePatch } from './brush/terrainSculpt';
+import { getAddedCliffTexturePatch, getCliffTexturePatch } from './brush/terrainSculpt';
 import { createTexturePicker, describeAddRefusal, listTextureBrushes } from './texturePicker';
 import type { TexturePickerHost } from './texturePicker';
 import { createCreatePanel } from './createPanel';
@@ -435,11 +435,44 @@ const terrainOptions = createTerrainToolOptions(
       return textures && getMapCliffClass(createTileLayout(textures.textureClasses), textures.cliffRecords);
     },
     setCliffClass: (textureClass) => setCliffTexture(textureClass),
+    getTerrainTypes: () => terrainTypes,
+    requestTerrainTypes() {
+      if (!isTerrainTypesAsked) {
+        isTerrainTypesAsked = true;
+        vscode.postMessage({ kind: 'listTerrainTypes' });
+      }
+    },
+    addCliffType: (name) => addCliffTexture(name),
+    createSwatch: (name, size) => thumbnailSlots.create('texture', name, size),
   },
   () => softenMapEdges(),
 );
 
-const setCliffTexture = (textureClass: number | undefined) => {
+const addCliffTexture = (name: string) => {
+  const refusal = state.readOnly ? READ_ONLY_NOTICE : describeAddRefusal(state.terrain?.textures?.textureClasses ?? []);
+
+  if (refusal) {
+    showNotice(refusal);
+    announce(refusal);
+    return;
+  }
+  prepareTerrainTypes([name]);
+  void classWidths.whenAnswered([name]).then(() => {
+    const plan = planClassAdds(state.terrain?.textures?.textureClasses ?? [], [name], classWidths);
+    const added = plan.added[0];
+
+    if (plan.refusal || !added) {
+      const said = l10n.t('The map cannot take {0}: {1}', name, plan.refusal?.reason ?? name);
+
+      showNotice(said);
+      announce(said);
+      return;
+    }
+    setCliffTexture(undefined, added);
+  });
+};
+
+const setCliffTexture = (textureClass: number | undefined, added?: MapTextureClass) => {
   const heights = state.heights;
   const textures = state.terrain?.textures;
   const refusal = state.readOnly
@@ -455,15 +488,21 @@ const setCliffTexture = (textureClass: number | undefined) => {
     announce(refusal);
     return;
   }
-  state.isCliffTextureCleared = textureClass === undefined;
+  state.isCliffTextureCleared = textureClass === undefined && !added;
 
-  const patch = getCliffTexturePatch(heights!.width, heights!.height, { ...textures!, cliffRecords: textures!.cliffRecords as MapCliffRecord[] }, textureClass);
+  const cells = { ...textures!, cliffRecords: textures!.cliffRecords as MapCliffRecord[] };
+  const withClass = added && getAddedCliffTexturePatch(heights!.width, heights!.height, cells, added);
+  const patch = withClass?.patch ?? getCliffTexturePatch(heights!.width, heights!.height, cells, textureClass);
 
+  if (withClass) {
+    receiveTextureClasses(withClass.classes);
+  }
   if (patch) {
     const label = l10n.t('Set cliff texture');
 
-    terrainEdits.apply(patch, label);
+    terrainEdits.apply(patch, label, withClass?.edits);
     minimap.invalidate();
+    terrainOptions.refresh();
     announce(label);
   }
 };
@@ -2403,6 +2442,7 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
   if (data.kind === 'terrainTypes') {
     terrainTypes = data.names;
     texturePicker.refresh();
+    terrainOptions.refresh();
     return;
   }
   if (data.kind === 'editApplied') {

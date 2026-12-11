@@ -1,3 +1,4 @@
+import { getTypedConstValue } from './aptConstant';
 import { decodeBlock } from './aptBytecode';
 import type { AptInstruction } from './aptBytecode';
 import { lift } from './aptDecompiler';
@@ -60,12 +61,22 @@ const resolveTarget = (expr: Expr): TargetPath | undefined => {
 
 const parseGotoArgument = (
   expr: Expr | undefined,
-): { frame?: number; label?: string } | undefined =>
-  expr?.k === 'str'
-    ? { label: expr.v }
-    : expr?.k === 'num' && Number.isInteger(expr.v) && expr.v >= 1
-      ? { frame: expr.v - 1 }
-      : undefined;
+): { frame?: number; label?: string } | undefined => {
+  if (expr?.k === 'str') {
+    return { label: expr.v };
+  }
+
+  const frame =
+    expr?.k === 'num'
+      ? expr.v
+      : expr?.k === 'const'
+        ? getTypedConstValue(expr.v)
+        : undefined;
+
+  return typeof frame === 'number' && Number.isInteger(frame) && frame >= 1
+    ? { frame: frame - 1 }
+    : undefined;
+};
 
 const toCallCommand = (
   target: TargetPath,

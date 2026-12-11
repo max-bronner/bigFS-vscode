@@ -156,7 +156,7 @@ const toAddressedEdit = (edit: AptEditInput): AddressedAptEdit | string => {
       return { kind: 'motion', timeline, script: edit.script! };
     case 'setConstant':
       return (edit.value === undefined) === (edit.number === undefined)
-        ? 'setConstant needs value (a string) or number (a whole number), one of them.'
+        ? 'setConstant needs value (a string) or number, one of them.'
         : { kind: 'setConstant', index: edit.index!, value: edit.value ?? edit.number! };
   }
 };
@@ -445,7 +445,7 @@ const APT_EDIT_ITEM = {
     },
     index: { type: 'integer', description: 'setConstant: index of the .const item.', minimum: 0 },
     value: { type: 'string', description: 'setConstant: the new string of a string item.', maxLength: 4000 },
-    number: { type: 'integer', description: 'setConstant: the new whole number of a number item.' },
+    number: { type: 'number', description: 'setConstant: the new whole number of a number item; of a boolean (0 or 1), float or integer item, its new value, which keeps the type.' },
   },
   required: ['kind'],
   additionalProperties: false,

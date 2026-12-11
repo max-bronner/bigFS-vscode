@@ -1,3 +1,5 @@
+import { findTypedConstType, isTypedConst } from './aptConstant';
+import type { ConstValue, TypedConst } from './aptConstant';
 import { createByteReader, type ByteReader } from '../../core/byteReader';
 import { l10n } from '../../core/l10n';
 
@@ -92,7 +94,15 @@ export class AptReader {
 
 export type ConstItem =
   | { kind: 'string'; value: string; offset: number }
-  | { kind: 'number'; value: number };
+  | { kind: 'number'; value: number }
+  | { kind: 'typed'; value: TypedConst };
+
+export const createConstItem = (value: ConstValue, offset = 0): ConstItem =>
+  typeof value === 'string'
+    ? { kind: 'string', value, offset }
+    : isTypedConst(value)
+      ? { kind: 'typed', value }
+      : { kind: 'number', value };
 
 export interface ConstFile {
   movieOffset: number;
@@ -129,7 +139,12 @@ export const parseConst = (bytes: Uint8Array): ConstFile => {
     } else if (type === 4) {
       items.push({ kind: 'number', value });
     } else {
-      throw new Error(`.const item ${index} has unknown type ${type}`);
+      const typed = findTypedConstType(type);
+
+      if (!typed) {
+        throw new Error(`.const item ${index} has unknown type ${type}`);
+      }
+      items.push({ kind: 'typed', value: { type: typed, word: value } });
     }
   }
 

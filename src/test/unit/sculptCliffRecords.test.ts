@@ -100,8 +100,8 @@ suite('Sculpted cliff records', () => {
     assert.strictEqual(rebuilt.records[0], before[0]);
   });
 
-  test('painting a face another class gives its painted cells records of that class, and the cells left alone keep theirs', () => {
-    const { grid, cells } = createPage();
+  test('painting across a face leaves the cells that show it as they were, and the steep cells without one take the paint and no face', () => {
+    const { grid, cells, layout } = createPage();
     const heights: HeightsView = { width: SIZE, height: SIZE, border: 0, boundaries: [], samples: grid.samples };
     const textures = { ...cells, blends: new Uint32Array(SIZE * SIZE), extraBlends: new Uint32Array(SIZE * SIZE), blendRecords: [] };
     const terrain = { textures, verticalScale: 1, passability: { version: 18, planes: 6, flags: new Uint8Array(SIZE * SIZE) } } as unknown as TerrainView;
@@ -118,21 +118,28 @@ suite('Sculpted cliff records', () => {
     });
 
     raiseNorth(grid.samples, 5, FACE);
-    cells.cliffRecords.push({ tile: 0, uvs: [0, 0, 1, 0, 1, 1, 0, 1], flip: 0, unknown: 0 });
-    cells.cliffs[4 * SIZE + 1] = 1;
+    relayCliffRecords(grid, cells, layout, { x: 0, y: 0, width: SIZE - 1, height: SIZE - 1 });
+    cells.cliffs[4 * SIZE + 5] = 0;
+    cells.cliffs[4 * SIZE + 6] = 0;
+
+    const before = { tiles: Array.from(cells.tiles), cliffs: Array.from(cells.cliffs), records: [...cells.cliffRecords] };
+
+    assert.ok(before.cliffs[4 * SIZE + 4] > 0 && before.cliffs[4 * SIZE + 7] > 0, 'the face shows where the stroke reaches');
+
     paint.begin([6, 4], false);
     paint.dab([6, 4], false);
     paint.end([6, 4]);
 
     const [patch] = sent;
-    const painted = [4, 5, 6, 7].map((x) => cells.cliffs[4 * SIZE + x]);
+    const row = (values: ArrayLike<number>) => [4, 5, 6, 7].map((x) => values[4 * SIZE + x]);
 
-    assert.ok(patch.cliffRecords, 'the patch carries the records');
-    assert.ok(painted.every((index) => index > 1), `painted face cells ${painted.join(', ')}`);
-    assert.ok(painted.every((index) => cells.cliffRecords[index - 1].tile === ROCK.firstTile << 2));
-    assert.strictEqual(cells.cliffs[4 * SIZE + 1], 1);
-    assert.strictEqual(cells.cliffRecords[0].tile, 0);
-    assert.deepStrictEqual(patch.cliffRecords, cells.cliffRecords);
+    assert.deepStrictEqual(row(cells.tiles).map((tile) => layout.getCell(tile)?.textureClass), [0, 1, 1, 0], 'the face keeps its grass, the stretched cells take rock');
+    assert.deepStrictEqual(row(cells.cliffs), [before.cliffs[4 * SIZE + 4], 0, 0, before.cliffs[4 * SIZE + 7]]);
+    assert.deepStrictEqual([row(cells.tiles)[0], row(cells.tiles)[3]], [before.tiles[4 * SIZE + 4], before.tiles[4 * SIZE + 7]]);
+    assert.strictEqual(layout.getCell(cells.tiles[3 * SIZE + 6])?.textureClass, 1, 'the flat ground below takes rock');
+    assert.deepStrictEqual(cells.cliffRecords, before.records);
+    assert.ok(cells.cliffRecords.every((record, at) => record === before.records[at]));
+    assert.strictEqual(patch.cliffRecords, undefined);
   });
 
   test("a patch's cliff records reach the map, and undo and redo bring the page's records back with the cells", () => {

@@ -50,6 +50,7 @@ const PATTERNS: [RegExp, ScriptTokenKind][] = [
   [/`(\\.|[^`\\\n])*(`|$)/y, 'name-quoted'],
   [/0x[0-9a-fA-F]+|\d+(\.\d*)?([eE][-+]?\d+)?|\.\d+([eE][-+]?\d+)?/y, 'number'],
   [/\$r\d+/y, 'register'],
+  [/\$(?:boolean|float|integer|lookup|property|none)(?=[ \t]*\()/y, 'keyword'],
   [/#[A-Za-z_]\w*/y, 'directive'],
   [/[A-Za-z_$][\w$]*/y, 'plain'],
   [/>>>|===|:=|==|>>|<<|[=<>!+\-*/%&|^]+/y, 'operator'],

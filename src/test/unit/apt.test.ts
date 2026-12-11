@@ -114,6 +114,18 @@ suite('APT movies', () => {
     assert.throws(() => parseRu('s s:1:2:3:4\nq 1:2'), /line 2/);
   });
 
+  test("reads BFME1's .dat lines, which give the used size and the file's", () => {
+    const entries = parseDat(
+      '; File created automatically by AptToBigc.pl\r\n101=218 39 (256 64)\r\n',
+    );
+
+    assert.deepStrictEqual(entries.get(101), {
+      kind: 'standalone',
+      rect: [0, 0, 218, 39],
+      textureSize: [256, 64],
+    });
+  });
+
   test('reads both .dat line forms', () => {
     const entries = parseDat(
       [

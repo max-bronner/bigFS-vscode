@@ -17,6 +17,8 @@ export interface TexturePickerHost {
   requestTerrainTypes(): void;
   add(name: string): void;
   emptyLabel?: string;
+  clear?(): void;
+  title?: string;
   preview?: HoverPreview;
   importTextures?(files?: readonly File[]): void;
   editTexture?(name: string): void;
@@ -105,7 +107,7 @@ export const createTexturePicker = (host: TexturePickerHost): TexturePicker => {
   const reason = element('div', undefined, 'texture-reason muted');
 
   button.type = 'button';
-  button.title = l10n.t('The texture a stroke paints · I picks the one under the pointer');
+  button.title = host.title ?? l10n.t('The texture a stroke paints · I picks the one under the pointer');
   button.setAttribute('aria-haspopup', 'dialog');
   button.setAttribute('aria-expanded', 'false');
   list.setAttribute('role', 'dialog');
@@ -230,10 +232,12 @@ export const createTexturePicker = (host: TexturePickerHost): TexturePicker => {
   const showList = () => {
     const classes = host.getClasses();
     const selected = host.getSelected();
+    const focused = itemList.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.texture : undefined;
     const items = classes.map((entry, textureClass) => {
       const item = element('button', undefined, 'check-menu-item texture-item');
 
       item.type = 'button';
+      item.dataset.texture = entry.name;
       item.setAttribute('aria-pressed', String(textureClass === selected));
       item.title = l10n.t('{0}: {1} tiles', entry.name, entry.tileCount);
       item.append(swatch(entry.name, 28), element('span', entry.name));
@@ -241,6 +245,7 @@ export const createTexturePicker = (host: TexturePickerHost): TexturePicker => {
       item.onclick = () => {
         host.select(textureClass);
         close();
+        button.focus();
       };
       if (!host.editTexture) {
         return item;
@@ -261,7 +266,23 @@ export const createTexturePicker = (host: TexturePickerHost): TexturePicker => {
       return row;
     });
 
-    itemList.replaceChildren(...(items.length ? items : [element('div', l10n.t('This map has no textures yet'), 'texture-reason muted')]));
+    const clear = host.clear;
+    const none = clear && element('button', host.emptyLabel ?? l10n.t('None'), 'check-menu-item texture-item texture-none');
+
+    if (none && clear) {
+      none.type = 'button';
+      none.dataset.texture = '';
+      none.setAttribute('aria-pressed', String(selected === undefined));
+      none.onclick = () => {
+        clear();
+        close();
+        button.focus();
+      };
+    }
+    itemList.replaceChildren(...(none ? [none] : []), ...(items.length ? items : [element('div', l10n.t('This map has no textures yet'), 'texture-reason muted')]));
+    if (focused !== undefined) {
+      [...itemList.querySelectorAll<HTMLElement>('[data-texture]')].find((item) => item.dataset.texture === focused)?.focus();
+    }
     showBrushes();
     showResults();
   };
