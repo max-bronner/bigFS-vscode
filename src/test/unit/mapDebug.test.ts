@@ -182,7 +182,7 @@ suite('Map debug: hard texture edges', () => {
 
     assert.strictEqual(seams.edgeCount, 9, 'one edge per row of cells');
     assert.strictEqual(seams.findings.length, 1);
-    assert.match(seams.findings[0].message, /Grass against Rock with no blend/);
+    assert.match(seams.findings[0].message, /Grass against Rock with no fade between/);
     assert.strictEqual(seams.cells[3 * 9 + 4], 1);
     assert.strictEqual(seams.cells[3 * 9 + 5], 1);
     assert.strictEqual(seams.cells[3 * 9 + 2], 0);
@@ -200,7 +200,7 @@ suite('Map debug: hard texture edges', () => {
     for (let row = 0; row < 10; row++) {
       blended.blends[row * 10 + 4] = 2;
     }
-    assert.strictEqual(findHardSeams(grid(10), blended).edgeCount, 9, 'a blend toward -x leaves the east edge hard');
+    assert.strictEqual(findHardSeams(grid(10), blended).edgeCount, 18);
   });
 
   test('the rock cell fading the grass in from the west, as an extra blend, also blends', () => {

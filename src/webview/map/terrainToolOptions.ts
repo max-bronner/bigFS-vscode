@@ -1,15 +1,19 @@
+import type { MapTextureClass } from '../../formats/map/mapBlendTiles';
 import { element } from '../shared/element';
 import { BRUSH_SIZES, BRUSH_STRENGTHS, DEFAULT_BRUSH } from './brush/brushCore';
 import type { BrushSettings } from './brush/brushCore';
 import { FLAMMABILITY_VALUES, PASSABILITY_MODES } from './brush/passabilityPaint';
 import type { PassabilityMode } from './brush/passabilityPaint';
-import { TEXTURE_EDGES } from './brush/texturePaint';
+import { SOFTEN_MERGES } from './brush/edgeSoftenPaint';
+import { TEXTURE_EDGES, TEXTURE_MERGES } from './brush/texturePaint';
 import type { TextureEdge } from './brush/texturePaint';
+import type { BrushMerge } from '../../game/mapbrush/mapBrush';
+import type { SoftenMerge } from '../../game/terrain/softenEdges';
 import type { AutoPaintPopover } from './autoPaintPopover';
 import type { TexturePicker } from './texturePicker';
 import { l10n } from '../../core/l10n';
 
-export type TerrainSubTool = 'raise' | 'lower' | 'flatten' | 'smooth' | 'noise' | 'ramp' | 'passability' | 'texture';
+export type TerrainSubTool = 'raise' | 'lower' | 'flatten' | 'smooth' | 'noise' | 'ramp' | 'passability' | 'texture' | 'softenEdges';
 
 export const TERRAIN_SUB_TOOLS: readonly { id: TerrainSubTool; label: string }[] = [
   { id: 'raise', label: l10n.t('Raise') },
@@ -20,7 +24,22 @@ export const TERRAIN_SUB_TOOLS: readonly { id: TerrainSubTool; label: string }[]
   { id: 'ramp', label: l10n.t('Ramp') },
   { id: 'passability', label: l10n.t('Passability') },
   { id: 'texture', label: l10n.t('Texture') },
+  { id: 'softenEdges', label: l10n.t('Soften edges') },
 ];
+
+export type TexturePaintMode = 'texture' | 'cliffFace' | 'noCliffFace';
+
+export const TEXTURE_PAINT_MODES: readonly { value: TexturePaintMode; label: string }[] = [
+  { value: 'texture', label: l10n.t('Texture') },
+  { value: 'cliffFace', label: l10n.t('Cliff face') },
+  { value: 'noCliffFace', label: l10n.t('No cliff face') },
+];
+
+export interface CliffTextureHost {
+  getClasses(): readonly MapTextureClass[];
+  getCliffClass(): number | undefined;
+  setCliffClass(textureClass: number | undefined): void;
+}
 
 export interface TerrainToolValues {
   subTool: TerrainSubTool;
@@ -32,7 +51,11 @@ export interface TerrainToolValues {
   mode: PassabilityMode;
   flammability: number;
   textureClass: number | undefined;
+  mapBrushName: string | undefined;
   textureEdge: TextureEdge;
+  textureMerge: BrushMerge;
+  softenMerge: SoftenMerge;
+  texturePaintMode: TexturePaintMode;
 }
 
 export interface TerrainToolOptions {
@@ -95,6 +118,8 @@ export const createTerrainToolOptions = (
   onOverlay: () => void,
   texturePicker?: Pick<TexturePicker, 'element' | 'refresh' | 'close'>,
   autoPaint?: Pick<AutoPaintPopover, 'element' | 'refresh' | 'close'>,
+  cliffTexture?: CliffTextureHost,
+  softenMap?: () => void,
 ): TerrainToolOptions => {
   const values: TerrainToolValues = {
     subTool: 'raise',
@@ -106,7 +131,11 @@ export const createTerrainToolOptions = (
     mode: 'impassable',
     flammability: 2,
     textureClass: undefined,
+    mapBrushName: undefined,
     textureEdge: 'soft',
+    textureMerge: 'outwards',
+    softenMerge: 'auto',
+    texturePaintMode: 'texture',
   };
   const root = element('span', undefined, 'tool-option-group');
   const changed = (write: () => void) => {
@@ -165,6 +194,59 @@ export const createTerrainToolOptions = (
     () => values.textureEdge,
     (value) => changed(() => (values.textureEdge = value)),
   );
+  const textureMerge = createSelect(
+    l10n.t('Merge'),
+    l10n.t('Which way a soft edge fades: Mixed sinks part of the rim under the ground so it breaks up, Outwards fades the texture out over the ground, Inwards fades the ground in over it'),
+    TEXTURE_MERGES,
+    () => values.textureMerge,
+    (value) => changed(() => (values.textureMerge = value)),
+  );
+  const softenMerge = createSelect(
+    l10n.t('Merge'),
+    l10n.t('Which texture fades over the other at a hard edge: Auto keeps the way the edges beside it fade, Outwards fades the inner texture out over its surroundings, Inwards fades the surroundings in over it, Hard takes the fades under the brush away. The inner texture is the one the stroke starts on, else the smaller patch'),
+    SOFTEN_MERGES,
+    () => values.softenMerge,
+    (value) => changed(() => (values.softenMerge = value)),
+  );
+  const paintMode = createSelect(
+    l10n.t('Paint'),
+    l10n.t('What a stroke paints: the texture, cliff faces on the steep cells without one, or no cliff faces, which leaves those cells their own texture stretched · Shift turns the two cliff paints round'),
+    TEXTURE_PAINT_MODES,
+    () => values.texturePaintMode,
+    (value) => changed(() => (values.texturePaintMode = value)),
+  );
+  const cliffClass = element('label', undefined, 'tool-option');
+  const cliffSelect = element('select');
+  let cliffChoicesFrom: readonly MapTextureClass[] | undefined;
+
+  cliffSelect.title = l10n.t('The map\'s one cliff texture, which every cliff face draws, as cliff record 0 names it · None takes every cliff record away');
+  cliffSelect.setAttribute('aria-label', l10n.t('Cliff texture'));
+  cliffSelect.onchange = () => {
+    const chosen = Number(cliffSelect.value);
+
+    cliffTexture?.setCliffClass(chosen < 0 ? undefined : chosen);
+    show();
+  };
+  cliffClass.append(`${l10n.t('Cliff texture')} `, cliffSelect);
+
+  const showCliffTexture = () => {
+    const classes = cliffTexture?.getClasses() ?? [];
+
+    if (cliffChoicesFrom !== classes) {
+      cliffChoicesFrom = classes;
+      cliffSelect.replaceChildren(
+        Object.assign(element('option', l10n.t('None')), { value: '-1' }),
+        ...classes.map((entry, index) => Object.assign(element('option', entry.name), { value: String(index) })),
+      );
+    }
+    cliffSelect.value = String(cliffTexture?.getCliffClass() ?? -1);
+  };
+  const softenAll = element('button', l10n.t('Soften all hard edges'), 'tool-toggle');
+
+  softenAll.type = 'button';
+  softenAll.title = l10n.t('Lays the blends that soften every hard texture edge of the map, keeping each cell\'s texture; one undo step');
+  softenAll.onclick = () => softenMap?.();
+
   const overlay = element('button', l10n.t('Overlay · K'), 'tool-toggle');
 
   overlay.type = 'button';
@@ -173,15 +255,24 @@ export const createTerrainToolOptions = (
   overlay.onclick = () => onOverlay();
 
   const show = () => {
-    [subTool, size, strength, softEdge, noiseScale, noiseSeed, mode, flammability, edge].forEach((control) => control.show());
+    [subTool, size, strength, softEdge, noiseScale, noiseSeed, mode, flammability, edge, textureMerge, softenMerge, paintMode].forEach((control) => control.show());
 
-    const isPaint = values.subTool === 'passability' || values.subTool === 'texture';
+    const isPaint = values.subTool === 'passability' || values.subTool === 'texture' || values.subTool === 'softenEdges';
     const isSculpt = !isPaint;
-    const isNoiseEdge = values.subTool === 'texture' && values.textureEdge === 'noise';
+    const isTexturePaint = values.subTool === 'texture' && values.texturePaintMode === 'texture';
+    const isNoiseEdge = isTexturePaint && values.textureEdge === 'noise';
 
     strength.wrapper.hidden = !isSculpt || values.subTool === 'ramp';
     softEdge.wrapper.hidden = !isSculpt && !isNoiseEdge;
-    edge.wrapper.hidden = values.subTool !== 'texture';
+    paintMode.wrapper.hidden = values.subTool !== 'texture';
+    edge.wrapper.hidden = !isTexturePaint;
+    textureMerge.wrapper.hidden = !isTexturePaint || values.textureEdge === 'hard';
+    softenMerge.wrapper.hidden = values.subTool !== 'softenEdges';
+    cliffClass.hidden = !cliffTexture || values.subTool !== 'texture';
+    if (!cliffClass.hidden) {
+      showCliffTexture();
+    }
+    softenAll.hidden = !softenMap || values.subTool !== 'softenEdges';
     flattenHeight.hidden = values.subTool !== 'flatten';
     flattenHeight.textContent = l10n.t('Height {0}', values.flattenHeight === undefined ? l10n.t('of start') : values.flattenHeight.toFixed(1));
     clamp.hidden = values.subTool !== 'flatten';
@@ -192,8 +283,11 @@ export const createTerrainToolOptions = (
       if (!part) {
         continue;
       }
-      part.element.hidden = values.subTool !== 'texture';
-      if (values.subTool === 'texture') {
+
+      const isShown = isTexturePaint && (part === texturePicker || values.mapBrushName === undefined);
+
+      part.element.hidden = !isShown;
+      if (isShown) {
         part.refresh();
       } else {
         part.close();
@@ -213,9 +307,14 @@ export const createTerrainToolOptions = (
     noiseSeed.wrapper,
     mode.wrapper,
     flammability.wrapper,
+    paintMode.wrapper,
     ...(texturePicker ? [texturePicker.element] : []),
     edge.wrapper,
+    textureMerge.wrapper,
     ...(autoPaint ? [autoPaint.element] : []),
+    cliffClass,
+    softenMerge.wrapper,
+    softenAll,
     overlay,
   );
   show();

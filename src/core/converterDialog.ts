@@ -43,6 +43,12 @@ export interface ConverterDialogContent {
   review: ConverterReview;
 }
 
+export interface DialogImage {
+  width: number;
+  height: number;
+  pixels: Uint8Array;
+}
+
 export type ToConverterDialog =
   | ({ kind: 'show' } & ConverterDialogContent)
   | { kind: 'review'; review: ConverterReview }
@@ -50,7 +56,8 @@ export type ToConverterDialog =
   | { kind: 'progress'; text: string; fraction?: number }
   | { kind: 'log'; text: string; isError?: boolean }
   | { kind: 'finished'; text: string }
-  | { kind: 'decode'; id: number; bytes: Uint8Array };
+  | { kind: 'decode'; id: number; bytes: Uint8Array }
+  | { kind: 'compare'; name: string; before: DialogImage; after: DialogImage };
 
 export type FromConverterDialog =
   | { kind: 'ready' }

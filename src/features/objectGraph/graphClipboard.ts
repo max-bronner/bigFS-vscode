@@ -35,18 +35,9 @@ import { applyFileEdits } from '../../platform/applyFileEdits';
 import { getGamePath } from '../../services/archives/findFileVersions';
 import { listInheritedModuleTags } from '../../services/ini/effectiveObject';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
-import {
-  choosePlacement,
-  findCommonGamePath,
-  openModGame,
-  checkTargetName,
-  findTakenName,
-  pickWriteTarget,
-  readCopyTarget,
-  readModLoads,
-  readPlacementHolder,
-  writeModEdits,
-} from './copyDefinitionIntoMod';
+import { choosePlacement, checkTargetName, findTakenName, pickWriteTarget, readPlacementHolder } from './copyDefinitionIntoMod';
+import { findCommonGamePath, openModGame, readCopyTarget, readModLoads } from '../../services/archives/modGame';
+import { writeModEdits } from '../../services/archives/writeModEdits';
 import type { CopyOutcome, CopyServices, UnwrittenOutcome } from './copyDefinitionIntoMod';
 import { getTargetPrefix } from './writeTarget';
 

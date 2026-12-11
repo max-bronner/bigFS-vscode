@@ -11,13 +11,91 @@ export interface BrushStrokeTarget {
   refuse(): string | undefined;
   begin(at: BrushPoint, isInverted: boolean): void;
   dab(at: BrushPoint, isInverted: boolean): void;
+  dabAtPointer?(at: BrushPoint, isInverted: boolean): void;
   drag?(at: BrushPoint): void;
   flush(): void;
   end(at: BrushPoint): void;
   cancel(): void;
   pick?(at: BrushPoint): string | undefined;
   getDragLine?(): { from: BrushPoint; to: BrushPoint; isWarned: boolean } | undefined;
+  getWait?(): StrokeWait | undefined;
 }
+
+export interface StrokeWait {
+  reason: string;
+  done: Promise<unknown>;
+}
+
+export const holdStroke = (
+  target: BrushStrokeTarget,
+  done: Promise<unknown>,
+  notify: (message: string) => void,
+  onPlayed: () => void = () => undefined,
+): BrushStrokeTarget => {
+  const calls: ((to: BrushStrokeTarget) => void)[] = [];
+  let mode: 'held' | 'live' | 'dropped' = 'held';
+
+  const play = (call: (to: BrushStrokeTarget) => void) => {
+    if (mode === 'live') {
+      call(target);
+    } else if (mode === 'held') {
+      calls.push(call);
+    }
+  };
+  const replay = () => {
+    if (mode !== 'held') {
+      return;
+    }
+
+    const refusal = target.refuse();
+
+    if (refusal) {
+      mode = 'dropped';
+      calls.length = 0;
+      notify(refusal);
+      return;
+    }
+    mode = 'live';
+    onPlayed();
+
+    const held = calls.splice(0);
+
+    held.forEach((call) => call(target));
+    if (held.length) {
+      target.flush();
+    }
+  };
+
+  void done.then(replay, replay);
+  return {
+    kind: target.kind,
+    refuse: () => undefined,
+    begin: (at, isInverted) => play((to) => to.begin(at, isInverted)),
+    dab: (at, isInverted) => play((to) => to.dab(at, isInverted)),
+    ...(target.dabAtPointer && { dabAtPointer: (at: BrushPoint, isInverted: boolean) => play((to) => to.dabAtPointer!(at, isInverted)) }),
+    ...(target.drag && { drag: (at: BrushPoint) => play((to) => to.drag!(at)) }),
+    flush() {
+      if (mode === 'live') {
+        target.flush();
+      }
+    },
+    end(at) {
+      play((to) => {
+        to.flush();
+        to.end(at);
+      });
+    },
+    cancel() {
+      if (mode === 'live') {
+        target.cancel();
+      }
+      mode = 'dropped';
+      calls.length = 0;
+    },
+    ...(target.pick && { pick: (at: BrushPoint) => target.pick!(at) }),
+    getDragLine: () => (mode === 'live' ? target.getDragLine?.() : undefined),
+  };
+};
 
 export interface BrushEngineHost {
   readonly settings: BrushSettings;
@@ -26,6 +104,7 @@ export interface BrushEngineHost {
   getBorder(): number;
   onCursorChanged(): void;
   notify(message: string): void;
+  withdraw?(message: string): void;
   stepSize?(direction: 1 | -1): void;
 }
 
@@ -87,6 +166,9 @@ export const createBrushEngine = (host: BrushEngineHost): BrushEngine => {
         run.dabs.forEach((dab) => stroke!.target.dab(dab, isShift));
         if (!run.dabs.length && stroke.target.kind === 'airbrush') {
           stroke.target.dab(at, isShift);
+        }
+        if (run.carry > 0 && (at[0] !== stroke.last[0] || at[1] !== stroke.last[1])) {
+          stroke.target.dabAtPointer?.(at, isShift);
         }
         stroke.carry = run.carry;
         stroke.last = at;
@@ -156,14 +238,21 @@ export const createBrushEngine = (host: BrushEngineHost): BrushEngine => {
           viewport.element.setPointerCapture?.(event.pointerId);
 
           const at = toPoint(world);
+          const wait = target.getWait?.();
 
-          stroke = { id: event.pointerId, viewport, target, last: at, carry: 0, frame: 0 };
-          frameTimes = [];
-          target.begin(at, isShift);
-          if (target.kind !== 'drag') {
-            target.dab(at, isShift);
+          if (wait) {
+            host.notify(wait.reason);
           }
-          target.flush();
+
+          const held = wait ? holdStroke(target, wait.done, host.notify, () => host.withdraw?.(wait.reason)) : target;
+
+          stroke = { id: event.pointerId, viewport, target: held, last: at, carry: 0, frame: 0 };
+          frameTimes = [];
+          held.begin(at, isShift);
+          if (held.kind !== 'drag') {
+            held.dab(at, isShift);
+          }
+          held.flush();
           stroke.frame = requestAnimationFrame(loop);
           host.onCursorChanged();
         },

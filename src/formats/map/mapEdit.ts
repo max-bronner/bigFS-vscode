@@ -151,6 +151,7 @@ type MapEditBody =
       kind: 'textureClassAdd';
       name: string;
       width: number;
+      firstTile?: number;
     }
   | WaterEdit
   | {
@@ -1002,7 +1003,7 @@ const addEdit = (draft: MapDraft, edit: Exclude<MapEdit, { kind: 'batch' }>): vo
       draft.terrain = applyTerrainPatch(draft.terrain ?? getMapTerrain(map), toTerrainPatch(edit));
       return;
     case 'textureClassAdd':
-      draft.terrain = addTextureClass(draft.terrain ?? getMapTerrain(map), edit.name, edit.width);
+      draft.terrain = addTextureClass(draft.terrain ?? getMapTerrain(map), edit.name, edit.width, edit.firstTile);
       return;
     case 'waterAdd':
     case 'waterSet':

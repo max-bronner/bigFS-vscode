@@ -18,6 +18,10 @@ import { createModelEdits } from './createModelEdits';
 import type { ModelEdits } from './createModelEdits';
 import { createCatalogueStore } from '../node/catalogueStore';
 import { createMapReaders, type MapReaders } from './map/mapReaders';
+import { createTextureOverrides } from './textureOverrides';
+import type { TextureOverrides } from './textureOverrides';
+import { createLocatorModelSource, createTextureModels } from './textureModels';
+import type { TextureModels } from './textureModels';
 
 export interface Services {
   log: LogOutputChannel;
@@ -31,6 +35,8 @@ export interface Services {
   gameLanguage: GameLanguage;
   modelEdits: ModelEdits;
   mapReaders: MapReaders;
+  textureOverrides: TextureOverrides;
+  textureModels: TextureModels;
 }
 
 export const createServices = (context: ExtensionContext): Services => {
@@ -87,6 +93,8 @@ export const createServices = (context: ExtensionContext): Services => {
     iniIndex,
     gameLanguage,
     modelEdits: createModelEdits(),
+    textureOverrides: createTextureOverrides(),
+    textureModels: createTextureModels(createLocatorModelSource(locator)),
     mapReaders: createMapReaders({
       index: iniIndex,
       documents: iniDocuments,

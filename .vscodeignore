@@ -3,11 +3,13 @@
 src/**
 out/**
 node_modules/**
+pnpm-lock.yaml
+pnpm-workspace.yaml
 .gitignore
 .yarnrc
 esbuild.mjs
 **/tsconfig.json
-**/eslint.config.mjs
+**/oxlint.config.mts
 **/*.map
 **/*.ts
 **/.vscode-test.*

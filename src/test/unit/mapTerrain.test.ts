@@ -1,4 +1,5 @@
 import * as assert from 'assert';
+import { createPriorityQueue } from '../../core/createPriorityQueue';
 import { BLEND_TILE_VERSIONS } from '../../formats/map/mapBlendTiles';
 import { parseMap, writeMap } from '../../formats/map/mapFile';
 import { TERRAIN_PLANES } from '../../formats/map/mapTerrain';
@@ -464,7 +465,7 @@ suite('Map terrain', () => {
         (message) => sent.push(message),
       );
 
-      assert.deepStrictEqual(reads, ['art/terrain/TGrass.tga', 'art/terrain/TGrass_nrm.tga', 'art/terrain/TRock.tga']);
+      assert.deepStrictEqual(reads, ['art/terrain/TGrass.tga', 'art/terrain/TGrass_nrm.tga', 'art/terrain/TRock.tga', 'art/terrain/TRock_nrm.tga']);
       assert.deepStrictEqual(
         sent.map(({ textureClass, path, missing }) => [textureClass, path, missing]),
         [
@@ -477,6 +478,24 @@ suite('Map terrain', () => {
       assert.strictEqual(sent[0].bytes?.constructor, Uint8Array);
       assert.deepStrictEqual([...sent[0].bytes!], [1, 2, 3]);
       assert.strictEqual(sent[0].normalBytes, undefined);
+    });
+
+    test('through a load queue, the classes of the prioritised terrain types are read and sent before the rest', async () => {
+      const queue = createPriorityQueue({ concurrency: 1, burst: 3 });
+      const sent: TerrainTextureMessage[] = [];
+
+      queue.prioritise(['rock']);
+      await sendTerrainTextures(
+        ['Grass', 'Sand', 'Mud', 'Rock'].map((name, at) => ({ firstTile: at * 4, tileCount: 4, width: 2, name })),
+        { readTerrainBlock: async (name) => [`Texture = T${name}.tga`], readFile: async () => Buffer.from([1]) },
+        (message) => sent.push(message),
+        { queue },
+      );
+
+      assert.deepStrictEqual(
+        sent.map((message) => message.name),
+        ['Grass', 'Rock', 'Sand', 'Mud'],
+      );
     });
 
     test('a class texture with an _nrm sibling sends its normal map too', async () => {
@@ -494,6 +513,37 @@ suite('Map terrain', () => {
       assert.strictEqual(sent[0].normalPath, 'art/terrain/TRock_nrm.tga');
       assert.strictEqual(sent[0].normalBytes?.constructor, Uint8Array);
       assert.deepStrictEqual([...sent[0].normalBytes!], [9]);
+    });
+
+    test('a texture file just written sends again only the classes drawing it, each replacing what it had, the others not read', async () => {
+      const reads: string[] = [];
+      const sent: TerrainTextureMessage[] = [];
+
+      await sendTerrainTextures(
+        [
+          { firstTile: 0, tileCount: 4, width: 2, name: 'Grass' },
+          { firstTile: 4, tileCount: 4, width: 2, name: 'Rock' },
+          { firstTile: 8, tileCount: 4, width: 2, name: 'GrassCopy' },
+        ],
+        {
+          readTerrainBlock: async (name) => [name === 'Rock' ? 'Texture = TRock.tga' : 'Texture = TGrass.tga'],
+          readFile: async (path) => {
+            reads.push(path);
+            return Buffer.from([7]);
+          },
+        },
+        (message) => sent.push(message),
+        { written: 'tgrass' },
+      );
+
+      assert.deepStrictEqual(reads, ['art/terrain/TGrass.tga', 'art/terrain/TGrass_nrm.tga', 'art/terrain/TGrass.tga', 'art/terrain/TGrass_nrm.tga']);
+      assert.deepStrictEqual(
+        sent.map(({ textureClass, name, isReplacing }) => [textureClass, name, isReplacing]),
+        [
+          [0, 'Grass', true],
+          [2, 'GrassCopy', true],
+        ],
+      );
     });
   });
 });

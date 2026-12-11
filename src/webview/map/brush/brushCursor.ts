@@ -10,11 +10,13 @@ export interface BrushCursor {
   shape: 'circle' | 'square';
   isInverted: boolean;
   drag?: { from: readonly [number, number]; to: readonly [number, number]; isWarned: boolean };
+  bands?: readonly number[];
 }
 
 const RIM = '#FFFFFF';
 const INVERTED_RIM = '#FFB86C';
 const WARNED = '#F14C4C';
+const BAND = '#4FC1FF';
 const CIRCLE_POINTS = 64;
 
 const toRgba = (hex: string, alpha: number): [number, number, number, number] => [
@@ -56,6 +58,9 @@ export const buildCursorPicture = (cursor: BrushCursor, groundHeight: (x: number
       width: 1.25 * ratio,
     });
   }
+  for (const radius of cursor.bands ?? []) {
+    lines.push({ points: drapePolyline(listOutline(cursor.centre, radius, cursor.shape), groundHeight, false), colour: toRgba(BAND, 0.85), width: 1.25 * ratio });
+  }
   if (cursor.drag) {
     lines.push({
       points: drapePolyline([cursor.drag.from, cursor.drag.to], groundHeight, false),
@@ -95,6 +100,12 @@ export const paintCursor2d = (context: CanvasRenderingContext2D, cursor: BrushCu
     context.lineWidth = 1;
     context.stroke();
     context.globalAlpha = 1;
+  }
+  for (const radius of cursor.bands ?? []) {
+    trace(listOutline(cursor.centre, radius, cursor.shape));
+    context.strokeStyle = BAND;
+    context.lineWidth = 1.25;
+    context.stroke();
   }
   if (cursor.drag) {
     trace([[...cursor.drag.from] as [number, number], [...cursor.drag.to] as [number, number]]);

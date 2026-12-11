@@ -96,10 +96,9 @@ export const createMapCreation = (sources: MapCreationSources): MapCreation => {
     return state.built ? state.built !== document.snapshot : !state.isUntitled;
   };
 
-  const confirmReplace = async (document: MapDocument, since: string): Promise<boolean> =>
+  const confirmReplace = async (document: MapDocument, message: string): Promise<boolean> =>
     !isEdited(document) ||
-    (await vscode.window.showWarningMessage(vscode.l10n.t('Replace the map? Your edits since the last {0} are lost; Undo brings them back.', since), { modal: true }, vscode.l10n.t('Replace'))) ===
-      vscode.l10n.t('Replace');
+    (await vscode.window.showWarningMessage(message, { modal: true }, vscode.l10n.t('Replace'))) === vscode.l10n.t('Replace');
 
   const rebuild = async (document: MapDocument, setup: BaseSetup, reply: (message: MapToPage) => void) => {
     const ask = (latest.get(document) ?? 0) + 1;
@@ -115,7 +114,7 @@ export const createMapCreation = (sources: MapCreationSources): MapCreation => {
       reply(toStateMessage(document, false, refusal));
       return;
     }
-    if (!(await confirmReplace(document, vscode.l10n.t('change')))) {
+    if (!(await confirmReplace(document, vscode.l10n.t('Replace the map? Your edits since the last {0} are lost; Undo brings them back.', vscode.l10n.t('change'))))) {
       states.set(document, { ...get(document), setup });
       reply(toStateMessage(document));
       return;
@@ -141,7 +140,7 @@ export const createMapCreation = (sources: MapCreationSources): MapCreation => {
     if ('refusal' in read) {
       return { kind: 'createDone', report: read.refusal, isGenerated: false };
     }
-    if (!(await confirmReplace(document, vscode.l10n.t('Generate')))) {
+    if (!(await confirmReplace(document, vscode.l10n.t('Replace the whole map? Generate replaces its terrain, water, objects, scripts, players, teams and areas; Undo brings them back.')))) {
       return { kind: 'createDone', report: vscode.l10n.t('Not generated'), isGenerated: false };
     }
     try {

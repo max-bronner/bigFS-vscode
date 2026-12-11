@@ -1,7 +1,8 @@
 import type { MapCliffRecord, MapTextureClass } from '../../../formats/map/mapBlendTiles';
 import { isSameCliffRecord } from '../../../formats/map/mapCliffRecords';
 import type { TerrainPatch } from '../../../formats/map/mapTerrain';
-import { rebuildCliffRecords } from '../../../game/terrain/cliffRecords';
+import { getMapCliffClass } from '../../../game/terrain/cellCliff';
+import { rebuildCliffRecords, setCliffTexture } from '../../../game/terrain/cliffRecords';
 import type { TileLayout } from '../../../game/terrain/tileLayout';
 import type { BrushFootprint, CellRect } from './brushCore';
 
@@ -198,6 +199,7 @@ export interface CliffCells {
   cliffs: { [index: number]: number; readonly length: number };
   textureClasses: readonly MapTextureClass[];
   cliffRecords: MapCliffRecord[];
+  isCliffTextureCleared?: boolean;
 }
 
 export const relayCliffRecords = (
@@ -206,16 +208,23 @@ export const relayCliffRecords = (
   layout: TileLayout,
   rect: CellRect,
   isKept?: (x: number, y: number) => boolean,
+  canTakeRecord?: (x: number, y: number) => boolean,
 ): Pick<TerrainPatch, 'cliffs' | 'cliffRecords'> | undefined => {
   const { width } = grid;
   const before = cells.cliffRecords;
+
+  if (cells.isCliffTextureCleared && !before.length) {
+    return undefined;
+  }
+
   const rebuilt = rebuildCliffRecords(
     {
       width,
       height: grid.height,
       heights: grid.samples,
       classes: cells.textureClasses,
-      getCliffClass: (x, y) => layout.getCell(cells.tiles[y * width + x] ?? 0)?.textureClass,
+      getCliffClass: (x, y) => (canTakeRecord && !canTakeRecord(x, y) ? undefined : layout.getCell(cells.tiles[y * width + x] ?? 0)?.textureClass),
+      leadClass: getMapCliffClass(layout, before),
     },
     cells.cliffs,
     before,
@@ -236,4 +245,52 @@ export const relayCliffRecords = (
   before.length = rebuilt.records.length;
   rebuilt.records.forEach((record, at) => (before[at] = record));
   return { cliffs: Array.from(rebuilt.cliffs), cliffRecords: rebuilt.records };
+};
+
+export const relaySculptedCliffRecords = (
+  grid: Pick<SculptGrid, 'width' | 'height'> & { samples: ArrayLike<number> },
+  before: ArrayLike<number>,
+  cells: CliffCells,
+  layout: TileLayout,
+  rect: CellRect,
+): Pick<TerrainPatch, 'cliffs' | 'cliffRecords'> | undefined => {
+  const { width, samples } = grid;
+
+  return relayCliffRecords(grid, cells, layout, rect, (x, y) =>
+    [0, 1, width, width + 1].every((offset) => samples[y * width + x + offset] === before[y * width + x + offset]),
+  );
+};
+
+export const getCliffTexturePatch = (
+  width: number,
+  height: number,
+  cells: Pick<CliffCells, 'cliffs' | 'cliffRecords' | 'textureClasses'>,
+  textureClass: number | undefined,
+): Pick<TerrainPatch, 'rect' | 'cliffs' | 'cliffRecords'> | undefined => {
+  const set = setCliffTexture(cells.cliffs, cells.cliffRecords, cells.textureClasses, textureClass);
+  const isSame = set.records.length === cells.cliffRecords.length && set.records.every((record, at) => isSameCliffRecord(record, cells.cliffRecords[at]));
+  let [x0, y0, x1, y1] = [width, height, -1, -1];
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = y * width + x;
+
+      if (cells.cliffs[at] || set.cliffs[at]) {
+        [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      }
+    }
+  }
+  if (isSame && set.cliffs.every((index, at) => index === cells.cliffs[at])) {
+    return undefined;
+  }
+
+  const rect = x1 < 0 ? { x: 0, y: 0, width: 1, height: 1 } : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+  const out = new Array<number>(rect.width * rect.height);
+
+  for (let row = 0; row < rect.height; row++) {
+    for (let column = 0; column < rect.width; column++) {
+      out[row * rect.width + column] = set.cliffs[(rect.y + row) * width + rect.x + column];
+    }
+  }
+  return { rect, cliffs: out, cliffRecords: set.records };
 };

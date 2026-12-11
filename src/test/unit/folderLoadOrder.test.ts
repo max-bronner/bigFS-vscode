@@ -115,9 +115,11 @@ const makeArchive = (source: ArchiveSource, pathInSource: string, entries: strin
 const makeModel = (
   sources: ArchiveSource[],
   archives: (Archive & { root: VirtualNode })[],
+  moddingGame?: GameId,
 ) => {
   const host = {
     getSources: () => sources,
+    getModdingGame: () => moddingGame,
     getArchivesOf: (id: string) => archives.filter((archive) => archive.sourceId === id),
   };
   const loadOrder = new loadOrders.LoadOrder(host);
@@ -183,6 +185,23 @@ suite('Load order per folder', () => {
       ['oldmod', 'base'],
     );
     assert.deepStrictEqual(ids(buildStacks([workspaceCopy, base]).get(workspaceCopy)!), ['copy']);
+  });
+
+  test('with a game being modded, a file of an install beneath it resolves through the mod', () => {
+    const stacks = buildStacks(sources, 'rotwk');
+
+    assert.deepStrictEqual(ids(stacks.get(bfme2)!), ['edain', 'rotwk', 'bfme2']);
+    assert.deepStrictEqual(ids(stacks.get(rotwk)!), ['edain', 'rotwk', 'bfme2']);
+    assert.deepStrictEqual(ids(stacks.get(bfme2Mod)!), ['oldmod', 'bfme2']);
+    assert.deepStrictEqual(ids(buildStacks(sources, 'bfme2').get(rotwk)!), ['rotwk', 'bfme2']);
+    assert.deepStrictEqual(ids(buildStacks(sources, 'bfme2').get(bfme2)!), ['oldmod', 'bfme2']);
+  });
+
+  test('the game being modded decides what an install file and no file resolve against', () => {
+    const { loadOrder } = makeModel(sources, [makeArchive(bfme2, 'W3D.big', [])], 'bfme2');
+
+    assert.deepStrictEqual(ids(loadOrder.getStack(entryUri(bfme2, 'W3D.big', 'art/a.w3d'))), ['oldmod', 'bfme2']);
+    assert.deepStrictEqual(ids(loadOrder.getStack()), ['oldmod', 'bfme2']);
   });
 
   test('loose files beat archives, and `___a.big` beats `b.big`, inside one layer', () => {

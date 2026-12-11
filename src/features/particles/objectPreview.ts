@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { TextureOverrides, TextureOverrideWatch } from '../../services/textureOverrides';
 import type { EntryLocator } from '../../services/entryLocator';
 import { createDebouncer } from '../../core/debounce';
 import { createSingletonPanel } from '../../platform/webview/singletonPanel';
@@ -70,6 +71,7 @@ const createObjectPreview = (
   uri: vscode.Uri,
   name: string,
   onClose: () => void,
+  overrides?: TextureOverrides,
 ) => {
   const library = new EffectLibrary(index, locator, uri);
   const reader = createObjectSceneReader({ documents, index, locator, uri });
@@ -85,6 +87,8 @@ const createObjectPreview = (
   let partStates: PartStatePicks = {};
   let appearance: AppearanceChoice = {};
   const sender = createSceneSender(reader.getDigest);
+  const drawnStems = new Set<string>();
+  let overrideWatch: TextureOverrideWatch | undefined;
   let filesRevision = locator?.revision;
   let forgetCount = 0;
   let planGeneration = 0;
@@ -130,7 +134,13 @@ const createObjectPreview = (
       );
       const files = vscode.workspace.createFileSystemWatcher(PREVIEWED_FILES);
 
+      overrideWatch?.dispose();
+      overrideWatch = overrides?.watch({
+        draws: (stem) => drawnStems.has(stem),
+        show: (stem, image) => void panel.post({ kind: 'textureOverride', stem, image }),
+      });
       return [
+        { dispose: () => overrideWatch?.dispose() },
         files,
         files.onDidChange(() => forgetSoon.schedule()),
         files.onDidCreate(() => forgetSoon.schedule()),
@@ -492,6 +502,10 @@ const createObjectPreview = (
       ];
 
       await Promise.all(posted);
+      if (built.textureStems?.some((stem) => stem && !drawnStems.has(stem))) {
+        built.textureStems.forEach((stem) => stem && drawnStems.add(stem));
+        overrideWatch?.showHeld();
+      }
     } catch (error) {
       if (asked === forgetCount) {
         await panel.post({ ...reply, error: describeError(error) });
@@ -522,6 +536,7 @@ const showObjectPreview = async (
   locator: EntryLocator | undefined,
   uri: vscode.Uri,
   line: number,
+  overrides?: TextureOverrides,
 ): Promise<void> => {
   const parsed = parseSageIni(
     await readWorkspaceLines(uri),
@@ -542,6 +557,7 @@ const showObjectPreview = async (
     openObjectPreviews.get(key) ??
     createObjectPreview(context, documents, index, locator, uri, name, () =>
       openObjectPreviews.delete(key),
+      overrides,
     );
 
   openObjectPreviews.set(key, preview);
@@ -608,6 +624,7 @@ export const registerObjectPreview = (
   documents: SageIniDocuments,
   index: SageIniIndex,
   locator: EntryLocator | undefined,
+  overrides?: TextureOverrides,
 ): vscode.Disposable[] => [
   vscode.languages.registerCodeLensProvider(
     selector,
@@ -625,7 +642,7 @@ export const registerObjectPreview = (
       uri ??= editor?.document.uri;
       line ??= editor?.selection.active.line;
       if (uri && line !== undefined) {
-        await showObjectPreview(context, documents, index, locator, uri, line);
+        await showObjectPreview(context, documents, index, locator, uri, line, overrides);
       }
     },
   ),

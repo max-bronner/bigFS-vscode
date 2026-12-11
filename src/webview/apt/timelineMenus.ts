@@ -1,5 +1,5 @@
 import type { TimelineOperation } from '../../formats/apt/aptTimelineEdits';
-import type { MenuEntry } from './popupMenu';
+import type { MenuEntry } from '../shared/popupMenu';
 import { l10n } from '../../core/l10n';
 
 export type TimelineForm = 'tween' | 'formula' | 'script' | 'insert' | 'retime';

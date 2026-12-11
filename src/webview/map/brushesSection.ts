@@ -12,6 +12,7 @@ import { addToBrush, createBrushFrom, describeBrushAddOutcome, readBrushAddition
 import type { BrushAdditions } from '../../game/mapbrush/addToBrush';
 import type { PaletteItem } from '../../game/mapbrush/mapPalette';
 import { element } from '../shared/element';
+import { createBrushBandsForm } from './brushBandsForm';
 import { createBrushTextureForm } from './brushTextureForm';
 import type { BrushTexturePicker } from './brushTextureForm';
 import { ITEM_DROP_EVENT, startItemDrag } from './itemDrag';
@@ -89,6 +90,7 @@ interface RowInputs {
   degrees: HTMLInputElement;
   scaleMin: HTMLInputElement;
   scaleMax: HTMLInputElement;
+  band: HTMLSelectElement;
 }
 
 export const createBrushesSection = (host: BrushesSectionHost): BrushesSection => {
@@ -238,6 +240,12 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
     const rowInputs: RowInputs[] = [];
     const options = mapBrush.options;
     const empty = element('div', l10n.t('No objects: strokes paint texture only. Add object… picks one'), 'muted');
+    const bandsForm = createBrushBandsForm(mapBrush.bands, () => {
+      const size = readInput(optionInputs.get('size')!) ?? options.size;
+      const radiusScale = textureForm.getRadiusScale();
+
+      return { objects: size, texture: radiusScale === undefined ? undefined : (size * radiusScale) / 10 };
+    });
 
     name.value = mapBrush.name;
     name.setAttribute('aria-label', l10n.t('Map brush name'));
@@ -254,6 +262,7 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
         degrees: createNumberInput(l10n.t('Degrees: the step of Snap or the angle of Fixed'), row.degrees, SCATTER_BOUNDS.degrees, 1),
         scaleMin: createNumberInput(l10n.t('Least scale'), row.scaleMin, SCATTER_BOUNDS.scale, 0.05),
         scaleMax: createNumberInput(l10n.t('Greatest scale'), row.scaleMax, SCATTER_BOUNDS.scale, 0.05),
+        band: bandsForm.createBandSelect(row.band),
       };
       const remove = createButton('×', l10n.t('Remove this object'), () => {
         rowInputs.splice(rowInputs.indexOf(inputs), 1);
@@ -273,6 +282,7 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
         labelled(l10n.t('Weight'), inputs.weight),
         labelled(l10n.t('Turn'), rotation, inputs.degrees, element('span', '°')),
         labelled(l10n.t('Scale'), inputs.scaleMin, element('span', '–'), inputs.scaleMax),
+        labelled(l10n.t('Band'), inputs.band),
       );
       item.append(head, fields);
       rowInputs.push(inputs);
@@ -331,7 +341,12 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
       return [key, input] as const;
     });
 
-    const textureForm = createBrushTextureForm(mapBrush.texture, host.createTexturePicker, host.createThumbnail && ((texture) => host.createThumbnail!('texture', texture, 20)));
+    const textureForm = createBrushTextureForm(
+      mapBrush.texture,
+      host.createTexturePicker,
+      host.createThumbnail && ((texture) => host.createThumbnail!('texture', texture, 20)),
+      bandsForm.createBandSelect,
+    );
     const picker = host.createTemplatePicker?.((template) => addTemplate(template));
     const close = () => {
       textureForm.close();
@@ -352,12 +367,14 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
           degrees: readInput(inputs.degrees),
           scaleMin: readInput(inputs.scaleMin),
           scaleMax: readInput(inputs.scaleMax),
+          ...(inputs.band.value && { band: Number(inputs.band.value) }),
         })),
         options: {
           ...Object.fromEntries([...optionInputs].map(([key, input]) => [key, readInput(input)])),
           ...Object.fromEntries(checks.map(([key, input]) => [key, input.checked])),
         },
         texture: textureForm.read(),
+        bands: bandsForm.read(),
       };
       const read = readMapBrush(raw);
 
@@ -386,7 +403,9 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
     const saveBar = element('div', undefined, 'toolbar');
 
     saveBar.append(createButton(l10n.t('Save'), l10n.t('Keep the map brush in your user storage'), submit), createButton(l10n.t('Cancel'), l10n.t('Close without saving'), close));
-    form.replaceChildren(nameRow, objects, optionGrid, textureForm.element, saveBar);
+    form.replaceChildren(nameRow, objects, optionGrid, textureForm.element, bandsForm.element, saveBar);
+    form.oninput = () => bandsForm.refresh();
+    bandsForm.refresh();
     templatePicker = picker;
     editing = {
       name: isNew ? undefined : mapBrush.name,

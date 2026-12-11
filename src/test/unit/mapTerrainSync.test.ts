@@ -1,4 +1,5 @@
 import * as assert from 'assert';
+import { buildNewMap } from '../../formats/map/mapBuilder';
 import { applyMapEdit } from '../../formats/map/mapEdit';
 import { parseMap } from '../../formats/map/mapFile';
 import { diffTerrain, toTerrainPatchMessage } from '../../features/map/terrainSync';
@@ -19,6 +20,35 @@ suite('Map terrain sync', () => {
     assert.strictEqual(diffTerrain(map, map), undefined);
     assert.strictEqual(diffTerrain(raised, applyMapEdit(raised, { kind: 'object', index: 0, x: 3 })), undefined);
     assert.strictEqual(toTerrainPatchMessage(map, { x: 2, y: 0, width: 5, height: 1 }), undefined);
+  });
+
+  test('a map replaced by one of the same size, as Generate, its undo and Revert do, is sent whole; an object edit sends nothing', () => {
+    const generate = (baseHeight: number, texture: string) =>
+      parseMap(
+        buildNewMap({
+          width: 60,
+          height: 60,
+          border: 10,
+          baseTexture: { name: texture, width: 4 },
+          baseHeight,
+          players: 2,
+          weather: 0,
+          mapName: 'Map:Test',
+          factions: [],
+          factionSides: new Map(),
+          objects: [{ template: 'TestTree', x: 100, y: 100, angle: 0, owner: 'team' }],
+        }),
+      );
+    const low = generate(20, 'GrassA');
+    const high = generate(100, 'SnowB');
+    const replaced = diffTerrain(low, high)!;
+    const back = diffTerrain(high, low)!;
+
+    assert.deepStrictEqual(replaced.rect, { x: 0, y: 0, width: low.heights!.width, height: low.heights!.height });
+    assert.notDeepStrictEqual([...low.heights!.samples], [...high.heights!.samples]);
+    assert.deepStrictEqual([...replaced.heights], [...high.heights!.samples]);
+    assert.deepStrictEqual([...back.heights], [...low.heights!.samples]);
+    assert.strictEqual(diffTerrain(low, applyMapEdit(low, { kind: 'object', index: 0, x: 120 })), undefined);
   });
 
   test("a stroke's patch echoes the terrain sequence it began at, and one given up writes back terrain received during it", () => {

@@ -16,6 +16,8 @@ import { registerFileCommands } from './fileCommands';
 import { registerExtractCommands } from './extractCommands';
 import { registerClipboardCommands } from './clipboardCommands';
 import { createArchive } from './archiveFileActions';
+import { createArchiveDeleteUndo } from './createArchiveDeleteUndo';
+import type { DeleteStep } from './createArchiveDeleteUndo';
 import { updateAtFirstTarget } from './updateAtFirstTarget';
 
 export const registerExplorer = (
@@ -31,6 +33,9 @@ export const registerExplorer = (
     .whenReady()
     .finally(markScanned)
     .catch((error: unknown) => log.error('Failed to mark the scan done', error));
+  context.subscriptions.push(
+    archives.onDidScan(() => markScanned().catch((error: unknown) => log.error('Failed to mark the scan done', error))),
+  );
 
   const fileSystemProvider = new BigFileSystemProvider(archives);
   const treeDataProvider = new BigTreeDataProvider(archives, gameView);
@@ -73,10 +78,13 @@ export const registerExplorer = (
     explorerSelection,
   );
 
-  registerFileCommands(registerNodeCommand, archives);
+  const deleteUndo = createArchiveDeleteUndo();
+
+  registerFileCommands(registerNodeCommand, archives, deleteUndo);
   registerExtractCommands(registerNodeCommand, archives);
   registerClipboardCommands(registerNodeCommand, archives);
   context.subscriptions.push(
+    registerCommand('bigfs.undoDeleteArchive', (step?: DeleteStep) => deleteUndo.undo(step)),
     registerCommand('bigfs.revealEntry', (uri: Uri) =>
       revealEntry(uri, treeView, archives, gameView),
     ),

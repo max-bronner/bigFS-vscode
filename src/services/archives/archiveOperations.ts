@@ -6,6 +6,7 @@ import path from 'path';
 import { isContainedPath, isPathBelow } from '../../core/paths';
 import { findConflicts, planTransfer } from '../../core/transferPlan';
 import type { ConflictChoice, TransferItem } from '../../core/transferPlan';
+import { ArchiveChangedError } from './archive';
 import type { Archive, EntryChange, EntrySource } from './archive';
 import type { ArchivePolicy } from './archivePolicy';
 import { getChangedPaths } from './getChangedPaths';
@@ -99,6 +100,10 @@ const ensureMovable = (from: string, to: string): void => {
   if (toKey !== fromKey && isPathBelow(toKey, fromKey)) {
     throw FileSystemError.NoPermissions(l10n.t('Cannot move an entry into itself'));
   }
+
+  if (toKey !== fromKey && isPathBelow(fromKey, toKey)) {
+    throw FileSystemError.NoPermissions(l10n.t('Cannot replace a folder with an entry inside it'));
+  }
 };
 
 export const createArchiveOperations = (
@@ -116,6 +121,11 @@ export const createArchiveOperations = (
       await archive.applyChanges(changes);
     } catch (error) {
       log.error(`Failed to save archive ${archive.archivePath}`, error);
+
+      if (error instanceof ArchiveChangedError) {
+        lookup.fireChanged(archive, 'changed');
+      }
+
       throw error;
     }
 

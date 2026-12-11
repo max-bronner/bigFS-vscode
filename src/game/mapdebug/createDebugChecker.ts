@@ -13,7 +13,7 @@ import { l10n } from '../../core/l10n';
 
 export const DEBUG_CHECKS: readonly { id: DebugCheckId; label: string; title: string }[] = [
   { id: 'unreachable', label: l10n.t('Unreachable ground'), title: l10n.t('Walkable ground no ground unit reaches from a start, not marked impassable') },
-  { id: 'seams', label: l10n.t('Hard texture edges'), title: l10n.t('Cell edges where two textures meet with no blend, a visible seam') },
+  { id: 'seams', label: l10n.t('Hard texture edges'), title: l10n.t('Cell edges where the ground shows a cut between two textures: no blend, two blends trading places, or a fade stopping short at a corner') },
   { id: 'waterEdges', label: l10n.t('Visible water edges'), title: l10n.t('Lake edges standing over lower ground, so the water\'s border shows') },
   { id: 'stretchedCliffs', label: l10n.t('Stretched cliffs'), title: l10n.t('Steep cells with no cliff mapping, their texture stretched down the face') },
   { id: 'objects', label: l10n.t('Misplaced objects'), title: l10n.t('Objects off the map, floating or placed twice on one spot') },

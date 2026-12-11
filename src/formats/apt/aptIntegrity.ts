@@ -304,6 +304,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
 
     if (
       file.toLowerCase().startsWith(prefix) &&
+      /^\d+\.\w+$/.test(file.slice(prefix.length)) &&
       !usedTextures.has(path.toLowerCase())
     ) {
       report('warning', l10n.t('{0} is used by no image', path), { file: path });

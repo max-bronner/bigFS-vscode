@@ -15,7 +15,7 @@ import { createArchiveRegistry } from './archiveRegistry';
 import type { ArchiveChange, ArchiveRegistry } from './archiveRegistry';
 import { createArchiveScanner } from './archiveScanner';
 import type { ArchiveScanner } from './archiveScanner';
-import { getInstallFolderKey } from './archiveSource';
+import { getInstallFolderKey, readModdingGame } from './archiveSource';
 import type { ArchiveSource } from './archiveSource';
 import { settings } from '../../platform/settings';
 import { LoadOrder } from './loadOrder';
@@ -116,12 +116,20 @@ export class ArchiveModel {
     });
   }
 
+  public getModdingGame(): ReturnType<typeof readModdingGame> {
+    return readModdingGame();
+  }
+
   public getArchivesOf(sourceId: string): readonly Archive[] {
     return this.registry.getArchivesOf(sourceId);
   }
 
   public isReadOnly(archive: PolicedArchive): boolean {
     return this.policy.isArchiveReadOnly(archive);
+  }
+
+  public isGameArchive(archive: PolicedArchive): boolean {
+    return this.policy.isGameArchive(archive);
   }
 
   public ensureWritable(uri: Uri): void {

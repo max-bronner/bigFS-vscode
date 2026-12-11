@@ -97,4 +97,20 @@ suite('Game view reads', () => {
     );
     view.dispose();
   });
+
+  test("a retail view leaves out a mod archive inside the game folder (key test)", async () => {
+    const game = makeSource('game', true);
+    const { model } = makeModel(
+      [game],
+      [makeArchive('game', 'ini.big', 0), makeArchive('game', '__mymod.big', 0)],
+    );
+    const view = new GameViewModel(
+      Object.assign(model, { isGameArchive: ({ pathInSource }: Archive) => pathInSource === 'ini.big' }),
+    );
+    const readOrigin = async (isRetailOnly: boolean) =>
+      (await view.getStackNames([game], isRetailOnly)).get('weapon.ini')?.winner?.origin;
+
+    assert.deepStrictEqual([await readOrigin(false), await readOrigin(true)], ['__mymod.big', 'ini.big']);
+    view.dispose();
+  });
 });

@@ -68,7 +68,7 @@ export const describeTextureBudgetRefusal = (classCount: number, tileCount: numb
 export const getClassWidth = (pixels: number): number | undefined =>
   pixels >= TILE_PIXELS && pixels <= MAX_TEXTURE_PIXELS ? Math.floor(pixels / TILE_PIXELS) : undefined;
 
-export const addTextureClass = (terrain: MapTerrain, name: string, width: number): MapTerrain => {
+export const addTextureClass = (terrain: MapTerrain, name: string, width: number, firstTile?: number): MapTerrain => {
   const { blend } = terrain;
 
   if (!blend) {
@@ -97,6 +97,9 @@ export const addTextureClass = (terrain: MapTerrain, name: string, width: number
 
   if (refusal) {
     throw new Error(refusal);
+  }
+  if (firstTile !== undefined && firstTile !== list.bitmapTileCount) {
+    throw new Error(l10n.t('The texture {0} was painted from tile {1}, but the map adds it at tile {2}', name, firstTile, list.bitmapTileCount));
   }
 
   const nameBytes = encodeWindows1252(name);

@@ -4,6 +4,7 @@ import { buildImpassablePatch } from '../../game/mapdebug/buildImpassablePatch';
 import { DEBUG_CHECKS, createDebugChecker, getRiverOutline, type DebugMapInput } from '../../game/mapdebug/createDebugChecker';
 import type { DebugCheckId, DebugCheckResult, DebugFinding } from '../../game/mapdebug/debugFinding';
 import type { FarmRule } from '../../game/mapdebug/findFarmRoom';
+import type { HardSeams } from '../../game/mapdebug/findHardSeams';
 import type { UnreachableGround } from '../../game/mapdebug/findUnreachableGround';
 import { element } from '../shared/element';
 import { showNotice } from '../shared/noticeBar';
@@ -45,6 +46,7 @@ export interface DebugViewHost {
   redraw(): void;
   applyPatch(patch: TerrainPatch, label: string): void;
   openSection(): void;
+  softenHardEdges?(): void;
 }
 
 export interface DebugView {
@@ -223,6 +225,15 @@ export const createDebugView = (host: DebugViewHost): DebugView => {
       fix.title = l10n.t('Sets the impassable plane on every unreachable cell, so the pathfinder plans around it; one undo step');
       fix.disabled = state.readOnly;
       fix.onclick = () => view.markUnreachable();
+      row.append(fix);
+    }
+    if (id === 'seams' && host.softenHardEdges && ((result as HardSeams | undefined)?.edgeCount || (result as HardSeams | undefined)?.cornerCount)) {
+      const fix = element('button', l10n.t('Soften all hard edges'), 'debug-fix');
+
+      fix.type = 'button';
+      fix.title = l10n.t('Lays the blends that soften every hard texture edge of the map, keeping each cell\'s texture; one undo step');
+      fix.disabled = state.readOnly;
+      fix.onclick = () => host.softenHardEdges?.();
       row.append(fix);
     }
     row.append(createFindingList(result?.findings ?? []));

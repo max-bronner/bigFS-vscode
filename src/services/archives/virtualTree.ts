@@ -1,4 +1,4 @@
-import { FileType, l10n } from 'vscode';
+import { FileType } from 'vscode';
 import { getParentPath, splitPath } from '../../core/paths';
 
 export interface TreeNode<TArchive> {
@@ -36,7 +36,8 @@ const addChild = <TArchive>(
   isFile: boolean,
 ): TreeNode<TArchive> => {
   if (parentNode.type === FileType.File || !parentNode.children) {
-    throw Error(l10n.t('Node is already a file'));
+    parentNode.type = FileType.Directory;
+    parentNode.children = new Map<string, TreeNode<TArchive>>();
   }
 
   const childKey = childName.toLowerCase();
@@ -134,6 +135,10 @@ export const moveNode = <TArchive>(
     return;
   }
 
+  if (from.toLowerCase() !== to.toLowerCase()) {
+    removeNode(rootNode, to);
+  }
+
   removeNode(rootNode, from);
 
   const name = splitPath(to).at(-1);
@@ -161,16 +166,21 @@ export const copyNode = <TArchive>(
     return;
   }
 
-  if (source.type === FileType.File) {
-    insertFile(rootNode, to);
-    return;
+  const copies: { node: TreeNode<TArchive>; entryPath: string }[] = [];
+  const collect = (node: TreeNode<TArchive>, entryPath: string): void => {
+    copies.push({ node, entryPath });
+    node.children?.forEach((child) => collect(child, `${entryPath}/${child.name}`));
+  };
+
+  collect(source, to);
+
+  for (const { node, entryPath } of copies) {
+    if (node.type === FileType.File) {
+      insertFile(rootNode, entryPath);
+    } else {
+      insertDirectory(rootNode, entryPath);
+    }
   }
-
-  insertDirectory(rootNode, to);
-
-  source.children?.forEach((child) =>
-    copyNode(rootNode, `${from}/${child.name}`, `${to}/${child.name}`),
-  );
 };
 
 export const syncFiles = <TArchive>(

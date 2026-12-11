@@ -6,7 +6,8 @@ import { createObjectToolServices } from '../../services/agentTools/objectToolSe
 import type { ObjectEditCall } from '../../services/agentTools/objectToolServices';
 import { runAgentTool } from '../../services/agentTools/runAgentTool';
 import type { ArchiveSource } from '../../services/archives/archiveSource';
-import { createFixtureContext, makeToken } from './agentToolFixtures';
+import { createFixtureContext, makeToken, resetContents, written } from './agentToolFixtures';
+import { createLooseModContext } from './looseModFixtures';
 import { createFakeEditorWorkspace } from './fakeEditorWorkspace';
 import { loadSageIniSchema } from './loadSageIniSchema';
 import { requireWithVscode } from './requireWithVscode';
@@ -265,4 +266,78 @@ suite('Agent tools: objects', () => {
     assert.strictEqual(isError, true);
     assert.match(text, /copyDefinition needs definition=<the name to copy>\./);
   });
+
+  test("plans an ability on the mod's own object: its power, its button in the command set, the module and its effect", async () => {
+    const { workspace, context, calls } = createWorkspace({
+      '/mod/data/ini/object/unit.ini': UNIT,
+      '/game/data/ini/specialpower.ini': ['SpecialPower SpecialAbilityTestShout', '  Enum = SPECIAL_GENERAL_ABILITY', 'End', ''].join('\n'),
+      '/game/data/ini/attributemodifier.ini': ['ModifierList TestShoutModifier', '  Category = LEADERSHIP', 'End', ''].join('\n'),
+    });
+    const { text, isError } = await call(context, 'bigfs_editObject', { action: 'addAbility', object: 'TestUnit', name: 'War Cry', effect: 'boost', dryRun: true });
+
+    assert.strictEqual(isError, false, text);
+    assert.deepStrictEqual(calls.map((each) => [each.action, each.ability]), [['addAbility', { name: 'War Cry', effect: 'boost' }]]);
+    assert.match(text, /^ {2}change \/mod\/data\/ini\/object\/unit\.ini$/m);
+    assert.match(text, /^ {2}create \/mod\/data\/ini\/specialpower\.ini$/m);
+    assert.match(text, /^ {2}create \/mod\/data\/ini\/commandset\.ini$/m);
+    assert.match(text, /^Once written: .*War Cry/m);
+    assert.deepStrictEqual(workspace.createdFiles, []);
+  });
+
+  test('compares two objects as the game composes them, field by field', async () => {
+    const { text, isError } = await call(createFixtureContext(), 'bigfs_describeObject', { name: 'Pikeman', view: 'compare', compareWith: 'ElitePikeman' });
+
+    assert.strictEqual(isError, false, text);
+    assert.match(text, /^Pikeman \| ElitePikeman, composed with their parents: 2 fields differ of \d+\.$/m);
+    assert.match(text, /^Bogus: \(not written\) \| 1$/m);
+    assert.match(text, /^WeaponSet > Weapon: PRIMARY PikeSpear \| PRIMARY MissingSpear$/m);
+  });
 });
+
+suite('Agent tools: command set buttons', () => {
+  teardown(resetContents);
+
+  const FILES = {
+    'data/ini/commandbutton.ini': ['CommandButton Command_TestA', '  Command = SPECIAL_POWER', 'End', '', 'CommandButton Command_TestB', '  Command = SPECIAL_POWER', 'End', ''].join('\n'),
+    'data/ini/commandset.ini': ['CommandSet TestSet', '  1 = Command_TestA', '  3 = Command_TestB', 'End', ''].join('\n'),
+  };
+  const SET = 'file:/games/mymod/data/ini/commandset.ini';
+  const text = () => Buffer.from(written.get(SET) ?? []).toString('latin1');
+  const edit = (input: Record<string, unknown>) => call(createLooseModContext(FILES), 'bigfs_editObject', { kind: 'CommandSet', definition: 'TestSet', ...input });
+
+  test('placeButton puts a button into the first free slot, through a checked INI edit (key test)', async () => {
+    const context = createLooseModContext({
+      ...FILES,
+      'data/ini/commandset.ini': ['CommandSet TestSet', '  1 = Command_TestA', 'End', ''].join('\n'),
+    });
+    const placed = await call(context, 'bigfs_editObject', { action: 'placeButton', kind: 'CommandSet', definition: 'TestSet', button: 'Command_TestB' });
+
+    assert.strictEqual(placed.isError, false, placed.text);
+    assert.match(placed.text, /^Moved Command_TestB into slot 2 of TestSet\./m);
+    assert.match(placed.text, /^Change \d+: bigfs_revertChange/m);
+    assert.match(text(), /CommandSet TestSet\n {2}1 = Command_TestA\n {2}2 = Command_TestB\nEnd/);
+  });
+
+  test('moveButton swaps with the button already there, and removeButton empties the slot', async () => {
+    const moved = await edit({ action: 'moveButton', slot: 1, toSlot: 3 });
+
+    assert.strictEqual(moved.isError, false, moved.text);
+    assert.match(text(), /CommandSet TestSet\n {2}1 = Command_TestB\n {2}3 = Command_TestA\nEnd/);
+
+    resetContents();
+
+    const removed = await edit({ action: 'removeButton', button: 'Command_TestB' });
+
+    assert.strictEqual(removed.isError, false, removed.text);
+    assert.doesNotMatch(text(), /Command_TestB/);
+    assert.match(text(), /1 = Command_TestA/);
+  });
+
+  test('placeButton refuses a taken slot, a button already in the set and one no CommandButton defines', async () => {
+    assert.match((await edit({ action: 'placeButton', button: 'Command_TestB', slot: 1 })).text, /holds Command_TestB in slot 3 already/);
+    assert.match((await edit({ action: 'placeButton', button: 'Command_Nope' })).text, /No CommandButton named "Command_Nope"/);
+    assert.match((await edit({ action: 'placeButton', button: 'Command_TestA', slot: 3 })).text, /holds Command_TestA in slot 1 already/);
+    assert.match((await edit({ action: 'moveButton', slot: 2, toSlot: 4 })).text, /Slot 2 of TestSet is empty/);
+  });
+});
+

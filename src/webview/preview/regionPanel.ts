@@ -2,12 +2,14 @@ import { element } from '../shared/element';
 import type { Box } from '../shared/pickBox';
 import { listFileUses } from './listFileUses';
 import type { FileUse, TextureRegion } from './protocol';
+import type { TextureModel } from '../../formats/w3d/textureModelIndex';
 import { l10n } from '../../core/l10n';
 
 export interface RegionPanelEvents {
   onSelect(id: string): void;
   onEdit(id: string, rect: Box): void;
   onReveal(source: NonNullable<TextureRegion['source']>): void;
+  onOpenModel(file: string): void;
 }
 
 export interface RegionPanelContent {
@@ -15,6 +17,8 @@ export interface RegionPanelContent {
   regions: readonly TextureRegion[];
   selected?: string;
   loading?: boolean;
+  models?: readonly TextureModel[];
+  modelProgress?: { done: number; total: number };
 }
 
 const FILTER_FROM = 12;
@@ -48,6 +52,15 @@ const createEdgeFields = (
 
   return fields;
 };
+
+const describeModelUse = ({ isTexture, isNormalMap, normalMaps }: TextureModel): string =>
+  isNormalMap && !isTexture
+    ? l10n.t('normal map')
+    : isNormalMap
+      ? l10n.t('texture and normal map')
+      : normalMaps.length
+        ? l10n.t('normal-mapped')
+        : '';
 
 const createDetail = (
   region: TextureRegion,
@@ -98,12 +111,13 @@ export const createRegionPanel = (
   filter.placeholder = l10n.t('Filter what uses this texture');
   root.replaceChildren(heading, filter, detail, list);
 
-  const render = ({ uses = [], regions, selected, loading }: RegionPanelContent) => {
+  const render = ({ uses = [], regions, selected, loading, models = [], modelProgress }: RegionPanelContent) => {
     const wanted = filter.value.trim().toLowerCase();
-    const total = uses.length + regions.length;
+    const total = uses.length + regions.length + models.length;
     const shownUses = uses.filter((use) =>
       (use.owner ?? use.uri).toLowerCase().includes(wanted),
     );
+    const shownModels = models.filter((model) => model.file.includes(wanted));
     const shown = regions
       .filter((region) => region.label.toLowerCase().includes(wanted))
       .sort(
@@ -114,8 +128,16 @@ export const createRegionPanel = (
     const chosen = regions.find((region) => region.id === selected);
     const groups = new Map<string, TextureRegion[]>();
 
-    root.hidden = !total;
-    heading.textContent = l10n.t('Used by ({0}){1}', total, loading ? l10n.t(' · searching…') : '');
+    root.hidden = !total && !modelProgress;
+    heading.textContent = l10n.t(
+      'Used by ({0}){1}',
+      total,
+      modelProgress
+        ? l10n.t(' · reading models {0}/{1}…', modelProgress.done, modelProgress.total)
+        : loading
+          ? l10n.t(' · searching…')
+          : '',
+    );
     filter.hidden = total < FILTER_FROM;
     detail.replaceChildren(...(chosen ? [createDetail(chosen, events)] : []));
     for (const region of shown) {
@@ -127,8 +149,21 @@ export const createRegionPanel = (
       element('h4', l10n.t('INI files ({0})', shownUses.length)),
       ...listFileUses(shownUses, events.onReveal),
     );
+    const modelGroup = element('div', undefined, 'group models');
+
+    modelGroup.append(element('h4', l10n.t('Models ({0})', shownModels.length)));
+    for (const model of shownModels) {
+      const item = element('button', undefined, 'item');
+      const use = describeModelUse(model);
+
+      item.append(element('span', model.file), ...(use ? [element('span', use, 'where')] : []));
+      item.title = l10n.t('Open {0} in its preview', model.file);
+      item.onclick = () => events.onOpenModel(model.file);
+      modelGroup.append(item);
+    }
     list.replaceChildren(
       ...(shownUses.length ? [iniGroup] : []),
+      ...(shownModels.length ? [modelGroup] : []),
       ...[...groups].map(([group, members]) => {
         const section = element('div', undefined, 'group');
 

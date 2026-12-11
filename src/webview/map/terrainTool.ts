@@ -24,7 +24,7 @@ import {
   noiseSamples,
   raiseSamples,
   rampSamples,
-  relayCliffRecords,
+  relaySculptedCliffRecords,
   smoothSamples,
 } from './brush/terrainSculpt';
 import type { CliffCells, SculptGrid } from './brush/terrainSculpt';
@@ -40,8 +40,12 @@ export interface TerrainToolHost {
   onChange(rect: CellRect): void;
   onCursorChanged(): void;
   notify(message: string): void;
+  withdraw?(message: string): void;
   getRules(): BuildRules;
   texturePaint?: BrushStrokeTarget;
+  cliffFacePaint?: BrushStrokeTarget;
+  edgeSoftenPaint?: BrushStrokeTarget;
+  getBandEdges?(): readonly number[] | undefined;
 }
 
 export type TerrainTool = Pick<BrushEngine, 'handlerFor' | 'keydown' | 'keyup' | 'cursor' | 'cancel' | 'hide' | 'isBusy' | 'frameTimes'>;
@@ -50,7 +54,7 @@ const RAISE_UNITS = 2;
 const NOISE_UNITS = 40;
 const NOISE_RATE = 0.35;
 
-const SCULPT_LABELS: Record<Exclude<TerrainSubTool, 'passability' | 'texture'>, string> = {
+const SCULPT_LABELS: Record<Exclude<TerrainSubTool, 'passability' | 'texture' | 'softenEdges'>, string> = {
   raise: l10n.t('Raise terrain'),
   lower: l10n.t('Lower terrain'),
   flatten: l10n.t('Flatten terrain'),
@@ -268,6 +272,11 @@ export const createTerrainTool = (host: TerrainToolHost): TerrainTool => {
       }
       recomputeCliffs(grid, footprint.rect);
     },
+    dabAtPointer(at, isInverted) {
+      if (stroke?.subTool === 'passability') {
+        target.dab(at, isInverted);
+      }
+    },
     drag(at) {
       if (stroke?.ramp) {
         stroke.ramp.to = at;
@@ -324,16 +333,22 @@ export const createTerrainTool = (host: TerrainToolHost): TerrainTool => {
       if (!rect) {
         return;
       }
-      if (done.subTool !== 'passability' && done.subTool !== 'texture') {
+      if (done.subTool !== 'passability' && done.subTool !== 'texture' && done.subTool !== 'softenEdges') {
         const heights = copyRect(grid.samples as ArrayLike<number>, grid.width, rect);
 
         if (heights.some((value, at) => value !== done.samples[(rect.y + Math.floor(at / rect.width)) * grid.width + rect.x + (at % rect.width)])) {
           const textures = state.terrain?.textures;
           const cliffs =
             textures &&
-            relayCliffRecords(
+            relaySculptedCliffRecords(
               grid,
-              { ...textures, cliffs: textures.cliffs as CliffCells['cliffs'], cliffRecords: textures.cliffRecords as MapCliffRecord[] },
+              done.samples,
+              {
+                ...textures,
+                cliffs: textures.cliffs as CliffCells['cliffs'],
+                cliffRecords: textures.cliffRecords as MapCliffRecord[],
+                isCliffTextureCleared: state.isCliffTextureCleared,
+              },
               createTileLayout(textures.textureClasses),
               rect,
             );
@@ -419,12 +434,27 @@ export const createTerrainTool = (host: TerrainToolHost): TerrainTool => {
     },
   };
 
-  return createBrushEngine({
+  const engine = createBrushEngine({
     settings: values.brush,
     onSettingsChanged: () => host.options.refresh(),
-    getTarget: () => (values.subTool === 'texture' && host.texturePaint) || target,
+    getTarget: () =>
+      (values.subTool === 'texture' && (values.texturePaintMode === 'texture' ? host.texturePaint : host.cliffFacePaint)) ||
+      (values.subTool === 'softenEdges' && host.edgeSoftenPaint) ||
+      target,
     getBorder: () => state.heights?.border ?? 0,
     onCursorChanged: host.onCursorChanged,
     notify: host.notify,
+    withdraw: host.withdraw,
   });
+  const getEngineCursor = Object.getOwnPropertyDescriptor(engine, 'cursor')!.get!.bind(engine);
+
+  Object.defineProperty(engine, 'cursor', {
+    get() {
+      const cursor = getEngineCursor();
+      const edges = values.subTool === 'texture' && values.texturePaintMode === 'texture' ? host.getBandEdges?.() : undefined;
+
+      return cursor && edges ? { ...cursor, bands: edges.slice(0, -1).map((edge) => edge * cursor.radius) } : cursor;
+    },
+  });
+  return engine;
 };

@@ -6,12 +6,13 @@ import { MAP_VIEW_TYPE, MapEditorProvider } from './mapEditorProvider';
 import { readGivenMapTarget } from './newMap';
 import { createMapCacheSources } from '../../services/map/newMapCache';
 import { registerOpenOnMap } from './openOnMap';
+import { createWriteTargetStore } from '../../services/archives/writeTargets';
 import { readRetailUsageFile } from '../../node/readRetailUsageFile';
 import { provideRetailUsageTable } from '../../game/mapgen/catalogue/retailUsageTable';
 
 export const registerMap = (
   context: ExtensionContext,
-  { iniIndex, iniDocuments, locator, archives, gameView, mapReaders }: Services,
+  { iniIndex, iniDocuments, locator, archives, gameView, mapReaders, textureOverrides }: Services,
 ): void => {
   provideRetailUsageTable(() => readRetailUsageFile(context.extensionPath));
   const provider = new MapEditorProvider(iniIndex, iniDocuments, locator, context.extensionUri, context.globalState, {
@@ -25,6 +26,8 @@ export const registerMap = (
     },
     readers: mapReaders,
     workspaceState: context.workspaceState,
+    terrainImport: { archives, gameView, index: iniIndex, targets: createWriteTargetStore(context.workspaceState) },
+    textureOverrides,
   });
   const saving = { archives, workspaceState: context.workspaceState, mapCache: createMapCacheSources(archives, gameView) };
 

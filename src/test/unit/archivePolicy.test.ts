@@ -96,6 +96,7 @@ const recordPolicy = (inner: ArchivePolicy) => {
   const policy: ArchivePolicy = {
     isProtectedPath: (archivePath) => inner.isProtectedPath(archivePath),
     isFileReadOnly: (uri, sources) => inner.isFileReadOnly(uri, sources),
+    isGameArchive: (archive) => inner.isGameArchive(archive),
     isArchiveReadOnly: (archive) => {
       asked.push(archive.sourceId);
       return inner.isArchiveReadOnly(archive);
@@ -212,6 +213,23 @@ suite('archive policy', () => {
     assert.doesNotThrow(() => policy.ensureArchiveWritable(game));
   });
 
+  test("the game's own archives are told apart from a mod's whether or not they are protected", () => {
+    let isProtecting = true;
+    const policy = policies.createArchivePolicy(
+      () => [sourceOf('install', false, 'rotwk'), sourceOf('mod', false)],
+      () => isProtecting,
+    );
+    const shipped = [
+      { sourceId: 'install', pathInSource: 'INI.big', name: 'INI.big' },
+      { sourceId: 'install', pathInSource: '___mymod.big', name: '___mymod.big' },
+      { sourceId: 'mod', pathInSource: 'INI.big', name: 'INI.big' },
+    ];
+
+    assert.deepStrictEqual(shipped.map((archive) => policy.isGameArchive(archive)), [true, false, false]);
+    isProtecting = false;
+    assert.deepStrictEqual(shipped.map((archive) => policy.isGameArchive(archive)), [true, false, false]);
+  });
+
   test('an archive whose source a scan dropped is read-only', () => {
     const policy = policies.createArchivePolicy(() => [sourceOf('mod', false)]);
     const dropped = { sourceId: 'base', pathInSource: 'data.big', name: 'data.big' };
@@ -288,5 +306,15 @@ suite('archive policy', () => {
 
     assert.deepStrictEqual(asked, ['mod', 'mod']);
     assert.strictEqual(mod.applied.length, 2);
+  });
+
+  test('a move onto a folder above the entry is refused, since replacing it would take the entry along', async () => {
+    const { operations, mod } = setUp();
+
+    await assert.rejects(
+      operations.rename(uriOf('/mod/data.big/data/ini/c.ini'), uriOf('/mod/data.big/data/ini')),
+      /Cannot replace a folder with an entry inside it/,
+    );
+    assert.strictEqual(mod.applied.length, 0);
   });
 });

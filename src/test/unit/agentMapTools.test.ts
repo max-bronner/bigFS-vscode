@@ -184,7 +184,7 @@ suite('Agent map tools', function () {
     );
 
     assert.strictEqual(plan.refusal, undefined);
-    assert.deepStrictEqual(plan.files, [
+    assert.deepStrictEqual(plan.files.map(({ path, change }) => ({ path, change })), [
       { path: '/games/mymod/maps/Planned/Planned.map', change: 'create' },
       { path: '/games/mymod/maps/Planned/map.str', change: 'create' },
       { path: '/games/mymod/maps/Planned/Planned_art.tga', change: 'create' },

@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { mkdtemp, readFile, rm, stat, utimes, writeFile } from 'fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import path from 'path';
 import { writeArchiveFile } from '../../node/archiveFile';
@@ -21,7 +21,7 @@ const vscodeStub = {
 };
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { Archive } = requireWithVscode(
+const { Archive, ArchiveChangedError } = requireWithVscode(
   vscodeStub,
   () => require('../../services/archives/archive') as typeof import('../../services/archives/archive'),
 );
@@ -136,6 +136,58 @@ suite('Archive reload', () => {
     assert.strictEqual(await archive.reloadIfChanged(), false);
     assert.ok(archive.getEntry('a.ini'));
     assert.ok(archive.getEntry('b.ini'));
+  });
+
+  test('a save into an archive changed on disk is refused, reads it again and the next save lands in the new file', async () => {
+    const put = (name: string, text: string) => ({
+      kind: 'put' as const,
+      path: name,
+      source: { kind: 'data' as const, content: Buffer.from(text) },
+    });
+
+    await writeArchive(file, ['a.ini', 'b.ini']);
+    const archive = Archive.create(file, 'mod', 'mod.big');
+
+    await archive.ensureLoaded();
+    await archive.applyChanges([put('a.ini', 'first')]);
+    await archive.applyChanges([put('a.ini', 'second')]);
+
+    await writeArchive(file, ['art/new.tga', 'a.ini', 'b.ini']);
+    await keepMtime(file, Date.now() + 2000);
+    const repacked = await readFile(file);
+
+    await assert.rejects(
+      archive.applyChanges([put('a.ini', 'saved')]),
+      ArchiveChangedError,
+    );
+    assert.deepStrictEqual(await readFile(file), repacked);
+    assert.ok(archive.getEntry('art/new.tga'));
+
+    await archive.applyChanges([put('a.ini', 'saved')]);
+
+    assert.strictEqual(Buffer.from((await archive.readEntry('a.ini'))!).toString(), 'saved');
+    assert.strictEqual(Buffer.from((await archive.readEntry('b.ini'))!).toString(), 'b.ini');
+    assert.strictEqual(Buffer.from((await archive.readEntry('art/new.tga'))!).toString(), 'art/new.tga');
+  });
+
+  test('a save the system refuses leaves the archive as read, so the next save is no outside change', async () => {
+    const put = { kind: 'put' as const, path: 'a.ini', source: { kind: 'data' as const, content: Buffer.from('saved') } };
+
+    await writeArchive(file, ['a.ini']);
+    const archive = Archive.create(file, 'mod', 'mod.big');
+
+    await archive.ensureLoaded();
+    await chmod(file, 0o444);
+    await chmod(directory, 0o555);
+    try {
+      await assert.rejects(archive.applyChanges([put]), (error) => !(error instanceof ArchiveChangedError));
+    } finally {
+      await chmod(directory, 0o755);
+      await chmod(file, 0o666);
+    }
+
+    await archive.applyChanges([put]);
+    assert.strictEqual(Buffer.from((await archive.readEntry('a.ini'))!).toString(), 'saved');
   });
 
   test('an outside write after an own save is read by the next rescan', async () => {

@@ -12,6 +12,6 @@ export const registerAgentTools = (context: ExtensionContext, services: Services
 
   context.subscriptions.push(
     ...registerLanguageModelTools(lm as Partial<typeof lm> | undefined, AGENT_TOOL_CATALOGUE, toolContext),
-    ...registerAgentServer(AGENT_TOOL_CATALOGUE, toolContext, version, services.log),
+    ...registerAgentServer(AGENT_TOOL_CATALOGUE, toolContext, version, services.log, context),
   );
 };

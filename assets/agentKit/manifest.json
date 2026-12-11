@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "source": "skills/art-hookup/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/art-hookup/SKILL.md",
+        "agents": ".agents/skills/art-hookup/SKILL.md"
+      }
+    },
+    {
+      "source": "skills/bigfs-modding/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/bigfs-modding/SKILL.md",
+        "agents": ".agents/skills/bigfs-modding/SKILL.md"
+      }
+    },
+    {
+      "source": "skills/debug-mod/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/debug-mod/SKILL.md",
+        "agents": ".agents/skills/debug-mod/SKILL.md"
+      }
+    },
+    {
+      "source": "skills/fx-and-audio/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/fx-and-audio/SKILL.md",
+        "agents": ".agents/skills/fx-and-audio/SKILL.md"
+      }
+    },
+    {
+      "source": "skills/maps/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/maps/SKILL.md",
+        "agents": ".agents/skills/maps/SKILL.md"
+      }
+    },
+    {
+      "source": "skills/new-unit/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/new-unit/SKILL.md",
+        "agents": ".agents/skills/new-unit/SKILL.md"
+      }
+    },
+    {
+      "source": "skills/package-and-test/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/package-and-test/SKILL.md",
+        "agents": ".agents/skills/package-and-test/SKILL.md"
+      }
+    },
+    {
+      "source": "skills/sage-ini/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/sage-ini/SKILL.md",
+        "agents": ".agents/skills/sage-ini/SKILL.md"
+      }
+    },
+    {
+      "source": "skills/strings/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/strings/SKILL.md",
+        "agents": ".agents/skills/strings/SKILL.md"
+      }
+    },
+    {
+      "source": "skills/ui-wnd-apt/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/ui-wnd-apt/SKILL.md",
+        "agents": ".agents/skills/ui-wnd-apt/SKILL.md"
+      }
+    },
+    {
+      "source": "skills/ui-wnd-apt/references/apt-format.md",
+      "targets": {
+        "claude": ".claude/skills/ui-wnd-apt/references/apt-format.md",
+        "agents": ".agents/skills/ui-wnd-apt/references/apt-format.md"
+      }
+    },
+    {
+      "source": "skills/ui-wnd-apt/references/apt-recipes.md",
+      "targets": {
+        "claude": ".claude/skills/ui-wnd-apt/references/apt-recipes.md",
+        "agents": ".agents/skills/ui-wnd-apt/references/apt-recipes.md"
+      }
+    },
+    {
+      "source": "skills/ui-wnd-apt/references/wnd-format.md",
+      "targets": {
+        "claude": ".claude/skills/ui-wnd-apt/references/wnd-format.md",
+        "agents": ".agents/skills/ui-wnd-apt/references/wnd-format.md"
+      }
+    },
+    {
+      "source": "skills/ui-wnd-apt/references/wnd-recipes.md",
+      "targets": {
+        "claude": ".claude/skills/ui-wnd-apt/references/wnd-recipes.md",
+        "agents": ".agents/skills/ui-wnd-apt/references/wnd-recipes.md"
+      }
+    },
+    {
+      "source": "skills/upgrades-and-abilities/SKILL.md",
+      "targets": {
+        "claude": ".claude/skills/upgrades-and-abilities/SKILL.md",
+        "agents": ".agents/skills/upgrades-and-abilities/SKILL.md"
+      }
+    },
+    {
+      "source": "agents/asset-scout.md",
+      "targets": {
+        "claude": ".claude/agents/asset-scout.md"
+      }
+    },
+    {
+      "source": "agents/mod-reviewer.md",
+      "targets": {
+        "claude": ".claude/agents/mod-reviewer.md"
+      }
+    },
+    {
+      "source": "agents/bigfs-modder.agent.md",
+      "targets": {}
+    },
+    {
+      "source": "instructions/bigfs.instructions.md",
+      "targets": {}
+    },
+    {
+      "source": "prompts/add-unit.md",
+      "targets": {}
+    },
+    {
+      "source": "prompts/add-upgrade.md",
+      "targets": {}
+    },
+    {
+      "source": "prompts/fix-problem.md",
+      "targets": {}
+    },
+    {
+      "source": "prompts/review-mod.md",
+      "targets": {}
+    },
+    {
+      "source": "prompts/new-hero.md",
+      "targets": {}
+    },
+    {
+      "source": "prompts/package-mod.md",
+      "targets": {}
+    },
+    {
+      "source": "templates/agents-md.md",
+      "write": "section",
+      "targets": {
+        "claude": "AGENTS.md",
+        "agents": "AGENTS.md"
+      }
+    },
+    {
+      "source": "templates/claude-md.md",
+      "write": "section",
+      "targets": {
+        "claude": "CLAUDE.md"
+      }
+    },
+    {
+      "source": "templates/mcp-json.json",
+      "write": "merge",
+      "targets": {
+        "claude": ".mcp.json"
+      }
+    }
+  ],
+  "denyRules": {
+    "choice": "guard",
+    "path": ".claude/settings.local.json"
+  },
+  "record": ".bigfs/agent-kit.json"
+}

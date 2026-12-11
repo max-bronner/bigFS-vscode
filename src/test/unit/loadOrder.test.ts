@@ -12,7 +12,7 @@ import {
   parseRegistryPath,
 } from '../../game/install/installLayers';
 import { scanInstall, scanInstalls } from '../../node/installScan';
-import { compareWithBase, indexBaseGame } from '../../node/modDiff';
+import { listBaseArchives } from '../../node/modDiff';
 import { getDefaultPackageFolder, buildOverrideReport } from '../../node/modPackage';
 
 const writeArchive = async (
@@ -184,55 +184,20 @@ suite('Load order', () => {
     assert.strictEqual(byName.get('x.tga')?.path, 'data/x.tga');
   });
 
-  test('the base game index follows the layers and takes loose files first', async () => {
-    const rotwk = await folder('rotwk');
-    const bfme2 = await folder('bfme2');
-
-    await writeArchive(path.join(bfme2, 'a.big'), {
-      'data/ini/GameData.ini': 'bfme2 archived',
-      'data/ini/Only.ini': 'only',
-    });
-    await writeArchive(path.join(rotwk, 'a.big'), {
-      'data/ini/GameData.ini': 'rotwk archived',
-    });
-    await writeLoose(rotwk, 'data/INI/GameData.ini', 'rotwk loose!');
-
-    const { index } = await indexBaseGame([rotwk, bfme2]);
-    const game = index.get('data/ini/gamedata.ini');
-
-    assert.strictEqual(game?.loose, true);
-    assert.ok(game?.archive.startsWith(rotwk));
-    assert.ok(index.get('data/ini/only.ini')?.archive.startsWith(bfme2));
-
-    const [result] = await compareWithBase(
-      [
-        {
-          entryPath: 'data/ini/GameData.ini',
-          size: 12,
-          read: () => Promise.resolve(Buffer.from('rotwk loose!')),
-        },
-      ],
-      index,
-    );
-
-    assert.strictEqual(result.change, 'same');
-  });
-
   test('an archive bigFS packed is not part of the base game', async () => {
     const install = await folder('install');
-    const packed = path.join(install, '!Mod.big');
+    const packed = path.join(install, '__Mod.big');
 
     await writeArchive(path.join(install, 'a.big'), { 'data/a.ini': 'a' });
     await writeArchive(packed, { 'data/a.ini': 'mine', 'data/b.ini': 'b' });
 
-    const withIt = await indexBaseGame(install);
-    const without = await indexBaseGame(install, {
+    const withIt = await listBaseArchives(install);
+    const without = await listBaseArchives(install, {
       exclude: new Set([packed.toLowerCase()]),
     });
 
-    assert.ok(withIt.index.has('data/b.ini'));
-    assert.ok(!without.index.has('data/b.ini'));
-    assert.ok(without.index.get('data/a.ini')?.archive.endsWith('a.big'));
+    assert.deepStrictEqual(withIt.archives.map((each) => each.path).sort(), ['__Mod.big', 'a.big']);
+    assert.deepStrictEqual(without.archives.map((each) => each.path), ['a.big']);
   });
 
   test('the package archive is offered beside the mod, never in the base game', () => {
@@ -273,7 +238,7 @@ suite('Load order', () => {
       },
     ];
     const files = ['data/a.ini', 'data/b.ini', 'data/c.ini'];
-    const inGameFolder = buildOverrideReport(files, '!Mod.big', base, 'gameFolder');
+    const inGameFolder = buildOverrideReport(files, '__Mod.big', base, 'gameFolder');
 
     assert.deepStrictEqual(inGameFolder.ignored, [
       { path: 'data/a.ini', keptBy: 'rotwk (loose files)' },

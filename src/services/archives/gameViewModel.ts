@@ -3,6 +3,7 @@ import type { Disposable } from 'vscode';
 import { createDebouncer } from '../../core/debounce';
 import type { ArchiveModel } from './archiveModel';
 import type { ArchiveSource } from './archiveSource';
+import { createRetailTest } from './createRetailTest';
 import { getFileNodes } from './virtualTree';
 import type { VirtualNode } from './virtualNode';
 import { buildGameTree, indexByName, orderInstallFiles } from '../../game/install/gameView';
@@ -19,6 +20,11 @@ export type GameFileRef =
 export type GameViewNode = GameNode<GameFileRef>;
 
 export const REBUILD_DELAY = 250;
+
+const getStackKey = (stack: readonly ArchiveSource[]): string => stack.map(({ id }) => id).join('\n');
+
+const getViewKey = (stack: readonly ArchiveSource[], isRetailOnly: boolean): string =>
+  `${isRetailOnly ? 'retail:' : ''}${getStackKey(stack)}`;
 
 export class GameViewModel implements Disposable {
   private readonly trees = new Map<string, Promise<GameViewNode>>();
@@ -76,12 +82,17 @@ export class GameViewModel implements Disposable {
   public async getRoot(from?: Uri): Promise<GameViewNode> {
     await this.archiveModel.whenReady();
 
-    const { loadOrder } = this.archiveModel;
-    const key = loadOrder.getStackKey(from);
+    return this.getStackRoot(this.archiveModel.loadOrder.getStack(from));
+  }
+
+  public async getStackRoot(stack: readonly ArchiveSource[], isRetailOnly = false): Promise<GameViewNode> {
+    await this.archiveModel.whenReady();
+
+    const key = getViewKey(stack, isRetailOnly);
     let tree = this.trees.get(key);
 
     if (!tree) {
-      tree = this.build(loadOrder.getStack(from));
+      tree = this.build(stack, isRetailOnly);
       this.trees.set(key, tree);
     }
     return tree;
@@ -90,11 +101,17 @@ export class GameViewModel implements Disposable {
   public async getNames(from?: Uri): Promise<Map<string, GameViewNode>> {
     await this.archiveModel.whenReady();
 
-    const key = this.archiveModel.loadOrder.getStackKey(from);
+    return this.getStackNames(this.archiveModel.loadOrder.getStack(from));
+  }
+
+  public async getStackNames(stack: readonly ArchiveSource[], isRetailOnly = false): Promise<Map<string, GameViewNode>> {
+    await this.archiveModel.whenReady();
+
+    const key = getViewKey(stack, isRetailOnly);
     let names = this.names.get(key);
 
     if (!names) {
-      names = this.getRoot(from).then(indexByName);
+      names = this.getStackRoot(stack, isRetailOnly).then(indexByName);
       this.names.set(key, names);
     }
     return names;
@@ -102,7 +119,9 @@ export class GameViewModel implements Disposable {
 
   private async build(
     sources: readonly ArchiveSource[],
+    isRetailOnly: boolean,
   ): Promise<GameViewNode> {
+    const retail = isRetailOnly ? await createRetailTest(this.archiveModel, sources) : undefined;
     const installs: InstallFiles<GameFileRef>[] = [];
     const topFolders = new Set(GAME_FOLDERS);
 
@@ -167,7 +186,14 @@ export class GameViewModel implements Disposable {
       }));
     }
 
-    return buildGameTree(orderInstallFiles(installs));
+    const kept = retail
+      ? installs.map(({ loose, archives }) => ({
+          loose: loose.filter(retail.isRetailCopy),
+          archives: archives.map((archive) => ({ ...archive, files: archive.files.filter(retail.isRetailCopy) })),
+        }))
+      : installs;
+
+    return buildGameTree(orderInstallFiles(kept));
   }
 }
 

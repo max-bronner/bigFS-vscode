@@ -3,7 +3,7 @@ import type * as vscode from 'vscode';
 import { renderAptPage } from '../../features/apt/aptPage';
 import type { Character } from '../../formats/apt/aptMovie';
 import { listCharacterRows, matchesFilter } from '../../webview/apt/characterGroups';
-import type { MenuAction, MenuEntry } from '../../webview/apt/popupMenu';
+import type { MenuAction, MenuEntry } from '../../webview/shared/popupMenu';
 import { buildTimelineContextMenu, buildTimelineMenus } from '../../webview/apt/timelineMenus';
 import type { TimelineMenuContext } from '../../webview/apt/timelineMenus';
 import type { TimelineOperation } from '../../formats/apt/aptTimelineEdits';

@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { getArchiveOrderKey } from '../game/install/gameView';
+import { compareArchivePaths } from '../game/install/gameView';
 import { l10n } from '../core/l10n';
 
 export type Delivery = 'gameFolder' | 'modFolder';
@@ -28,12 +28,11 @@ export const buildOverrideReport = (
   delivery: Delivery,
 ): OverrideReport => {
   const report: OverrideReport = { added: [], overrides: [], ignored: [] };
-  const mine = getArchiveOrderKey(archiveName);
   const ordered = [...base].sort(
     (a, b) =>
       (a.layer ?? 0) - (b.layer ?? 0) ||
       Number(!!b.loose) - Number(!!a.loose) ||
-      (getArchiveOrderKey(a.path) < getArchiveOrderKey(b.path) ? -1 : 1),
+      compareArchivePaths(a.path, b.path),
   );
 
   for (const file of files) {
@@ -50,7 +49,7 @@ export const buildOverrideReport = (
     if (
       delivery === 'gameFolder' &&
       (first.layer ?? 0) === 0 &&
-      (first.loose || getArchiveOrderKey(first.path) < mine)
+      (first.loose || compareArchivePaths(first.path, archiveName) < 0)
     ) {
       report.ignored.push({ path: file, keptBy: first.path });
     } else {

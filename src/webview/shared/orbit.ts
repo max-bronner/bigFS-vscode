@@ -8,6 +8,8 @@ export interface Orbit {
   getViewProjection(basis: CameraBasis, aspect: number): Float32Array;
   frame(target: Vec3, radius: number): void;
   setTarget(target: Vec3): void;
+  getPlace(): OrbitPlace;
+  setPlace(place: OrbitPlace): void;
 }
 
 const INITIAL_YAW = -Math.PI / 4;
@@ -23,6 +25,7 @@ export const createOrbit = (
   target: Vec3,
   radius: number,
   onChange: () => void,
+  onInput?: () => void,
 ): Orbit => {
   const framed = { target, radius };
   const place: OrbitPlace = {
@@ -70,6 +73,7 @@ export const createOrbit = (
       place.pitch = Math.max(-1.5, Math.min(1.5, place.pitch + dy * ORBIT_SPEED));
     }
     onChange();
+    onInput?.();
   });
   canvas.addEventListener(
     'wheel',
@@ -83,10 +87,14 @@ export const createOrbit = (
         ),
       );
       onChange();
+      onInput?.();
     },
     { passive: false },
   );
-  canvas.addEventListener('dblclick', reset);
+  canvas.addEventListener('dblclick', () => {
+    reset();
+    onInput?.();
+  });
 
   return {
     getBasis: (shake = 0) =>
@@ -112,6 +120,11 @@ export const createOrbit = (
     },
     setTarget: (nextTarget) => {
       place.target = nextTarget;
+      onChange();
+    },
+    getPlace: () => ({ ...place, target: [...place.target] as Vec3 }),
+    setPlace: (next) => {
+      Object.assign(place, next, { target: [...next.target] as Vec3 });
       onChange();
     },
   };

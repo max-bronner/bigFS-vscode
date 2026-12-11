@@ -5,10 +5,11 @@ import { DEFAULT_BASE_SETUP } from '../../game/mapgen/baseSetup';
 import { requireWithVscode } from './requireWithVscode';
 
 let replaceAnswer: string | undefined = 'Replace';
+const asked: string[] = [];
 
 const fakeVscode = {
   window: {
-    showWarningMessage: async () => replaceAnswer,
+    showWarningMessage: async (message: string) => (asked.push(message), replaceAnswer),
     showErrorMessage: async () => undefined,
     withProgress: async (_options: unknown, task: () => Promise<unknown>) => task(),
   },
@@ -136,6 +137,7 @@ suite('Map Create panel host', () => {
     }
     assert.strictEqual(replies[1].isGenerated, false);
     assert.strictEqual(steps.length, 1);
+    assert.match(asked.at(-1) ?? '', /scripts, players, teams and areas/);
   });
 
   test('an edited untitled map is replaced by a base setup change or unticking Generation only once the user agrees', async () => {

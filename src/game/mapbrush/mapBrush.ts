@@ -10,6 +10,7 @@ export interface ScatterRow {
   degrees: number;
   scaleMin: number;
   scaleMax: number;
+  band?: number;
 }
 
 export interface ScatterOptions {
@@ -28,6 +29,8 @@ export interface ScatterOptions {
 
 export type BrushEdge = 'hard' | 'soft' | 'noise';
 
+export type BrushMerge = 'mixed' | 'outwards' | 'inwards';
+
 export type BrushTextureCondition = 'slopeAbove' | 'heightBelow' | 'heightAbove';
 
 export interface BrushTexture {
@@ -35,11 +38,22 @@ export interface BrushTexture {
   weight: number;
   condition?: BrushTextureCondition;
   value?: number;
+  band?: number;
+}
+
+export type BandMode = 'radial' | 'path';
+
+export interface BrushBands {
+  mode: BandMode;
+  edges: number[];
+  ragged: number;
+  density: number[];
 }
 
 export interface BrushTexturePart {
   textures: BrushTexture[];
   edge: BrushEdge;
+  merge?: BrushMerge;
   radiusScale: number;
 }
 
@@ -48,6 +62,7 @@ export interface MapBrush {
   rows: ScatterRow[];
   options: ScatterOptions;
   texture?: BrushTexturePart;
+  bands?: BrushBands;
 }
 
 export const SCATTER_BOUNDS = {
@@ -62,9 +77,17 @@ export const SCATTER_BOUNDS = {
   percent: { min: 0, max: 100 },
   slope: { min: 0, max: 90 },
   radiusScale: { min: 0.5, max: 2 },
+  bandEdge: { min: 0.05, max: 1 },
+  bandDensity: { min: 0, max: 400 },
 } as const;
 
-export const MAP_BRUSH_VERSION = 2;
+export const MAP_BRUSH_VERSION = 3;
+
+export const MAX_BRUSH_BANDS = 6;
+
+export const RAGGED_REACH = 0.2;
+
+export const DEFAULT_BRUSH_BANDS: Readonly<BrushBands> = { mode: 'path', edges: [0.5, 1], ragged: 0, density: [100, 100] };
 
 export const MAX_BRUSH_TEXTURES = 8;
 
@@ -150,6 +173,47 @@ const isTerrainName = (value: unknown): value is string =>
 
 const CONDITIONS: readonly BrushTextureCondition[] = ['slopeAbove', 'heightBelow', 'heightAbove'];
 
+const readBand = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < MAX_BRUSH_BANDS ? value : undefined;
+
+const LEAST_BAND_WIDTH = SCATTER_BOUNDS.bandEdge.min;
+
+export const readBrushBands = (value: unknown, name: string): { bands: BrushBands | undefined } | { error: string } => {
+  if (value === undefined || value === null) {
+    return { bands: undefined };
+  }
+  if (!isRecord(value) || !Array.isArray(value.edges) || !value.edges.length || value.edges.length > MAX_BRUSH_BANDS) {
+    return { error: l10n.t('Map brush {0}: bands hold a list of 1 to {1} edges', name, MAX_BRUSH_BANDS) };
+  }
+
+  const raw = value.edges as unknown[];
+
+  if (!raw.every((edge) => typeof edge === 'number' && Number.isFinite(edge))) {
+    return { error: l10n.t('Map brush {0}: each band edge is a number, a share of the radius', name) };
+  }
+
+  const density = Array.isArray(value.density) ? (value.density as unknown[]) : [];
+  const sorted = (raw as number[])
+    .map((edge, at) => ({ edge: Math.round(readNumber(edge, SCATTER_BOUNDS.bandEdge, 1) * 100) / 100, density: density[at] }))
+    .sort((a, b) => a.edge - b.edge);
+  const kept: typeof sorted = [];
+
+  for (const each of sorted) {
+    if (each.edge - (kept.at(-1)?.edge ?? 0) >= LEAST_BAND_WIDTH - 1e-9) {
+      kept.push(each);
+    }
+  }
+  kept[kept.length - 1].edge = 1;
+  return {
+    bands: {
+      mode: value.mode === 'radial' ? 'radial' : 'path',
+      edges: kept.map((each) => each.edge),
+      ragged: Math.round(readNumber(value.ragged, SCATTER_BOUNDS.percent, 0)),
+      density: kept.map((each) => Math.round(readNumber(each.density, SCATTER_BOUNDS.bandDensity, 100))),
+    },
+  };
+};
+
 export const readTexturePart = (value: unknown, name: string): { texture: BrushTexturePart | undefined } | { error: string } => {
   if (value === undefined || value === null) {
     return { texture: undefined };
@@ -172,6 +236,12 @@ export const readTexturePart = (value: unknown, name: string): { texture: BrushT
       texture.condition = condition;
       texture.value = readNumber(raw.value, condition === 'slopeAbove' ? SCATTER_BOUNDS.slope : SCATTER_BOUNDS.height, condition === 'slopeAbove' ? 30 : 0);
     }
+
+    const band = readBand(raw.band);
+
+    if (band !== undefined) {
+      texture.band = band;
+    }
     textures.push(texture);
   }
   if (!textures.length) {
@@ -181,6 +251,7 @@ export const readTexturePart = (value: unknown, name: string): { texture: BrushT
     texture: {
       textures,
       edge: value.edge === 'hard' || value.edge === 'soft' || value.edge === 'noise' ? value.edge : DEFAULT_TEXTURE_PART.edge,
+      ...((value.merge === 'outwards' || value.merge === 'inwards') && { merge: value.merge }),
       radiusScale: Math.round(readNumber(value.radiusScale, SCATTER_BOUNDS.radiusScale, DEFAULT_TEXTURE_PART.radiusScale) * 100) / 100,
     },
   };
@@ -211,6 +282,7 @@ export const readMapBrush = (value: unknown): { mapBrush: MapBrush } | { error: 
 
     const scaleMin = readNumber(raw.scaleMin, SCATTER_BOUNDS.scale, 1);
     const scaleMax = readNumber(raw.scaleMax, SCATTER_BOUNDS.scale, scaleMin);
+    const band = readBand(raw.band);
 
     rows.push({
       template: raw.template.trim(),
@@ -219,6 +291,7 @@ export const readMapBrush = (value: unknown): { mapBrush: MapBrush } | { error: 
       degrees: readNumber(raw.degrees, SCATTER_BOUNDS.degrees, 90),
       scaleMin: Math.min(scaleMin, scaleMax),
       scaleMax: Math.max(scaleMin, scaleMax),
+      ...(band !== undefined && { band }),
     });
   }
   const texture = readTexturePart(value.texture, name);
@@ -226,7 +299,34 @@ export const readMapBrush = (value: unknown): { mapBrush: MapBrush } | { error: 
   if ('error' in texture) {
     return texture;
   }
-  return { mapBrush: { name, rows, options: readScatterOptions(value.options), ...(texture.texture && { texture: texture.texture }) } };
+
+  const bands = readBrushBands(value.bands, name);
+
+  if ('error' in bands) {
+    return bands;
+  }
+
+  const count = bands.bands?.edges.length ?? 0;
+  const dropStrayBand = <T extends { band?: number }>(entry: T): T => {
+    if (entry.band === undefined || entry.band < count) {
+      return entry;
+    }
+
+    const copy = { ...entry };
+
+    delete copy.band;
+    return copy;
+  };
+
+  return {
+    mapBrush: {
+      name,
+      rows: rows.map(dropStrayBand),
+      options: readScatterOptions(value.options),
+      ...(texture.texture && { texture: { ...texture.texture, textures: texture.texture.textures.map(dropStrayBand) } }),
+      ...(bands.bands && { bands: bands.bands }),
+    },
+  };
 };
 
 export const readMapBrushes = (value: unknown): { brushes: MapBrush[] } | { error: string } => {

@@ -305,6 +305,25 @@ suite('APT document', () => {
     assert.ok(!fixture.files.has(TEXTURE));
   });
 
+  test('Revert File then Save keeps the files an earlier save wrote', async () => {
+    const fixture = createFixture();
+    const { provider, document, close } = await openInEditor(fixture);
+
+    await document.addTexture(1, 1, Uint8Array.of(10, 20, 30, 255));
+    await document.save();
+
+    const saved = new Map(fixture.files);
+
+    assert.ok(saved.has(TEXTURE));
+    close();
+    await provider.revertCustomDocument(document);
+    await document.save();
+    assert.deepStrictEqual([...fixture.files.keys()].sort(), [...saved.keys()].sort());
+    for (const [key, bytes] of saved) {
+      assert.deepStrictEqual(fixture.files.get(key), bytes, `${key} is as the save wrote it`);
+    }
+  });
+
   test('scripts that start inside one another are not each decoded in full', async () => {
     const overlapping = buildOverlappingScripts();
     const { movie } = await (await createFixture(overlapping).open()).build();

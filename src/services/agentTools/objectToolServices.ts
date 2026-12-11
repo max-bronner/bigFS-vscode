@@ -2,6 +2,7 @@ import type { Uri } from 'vscode';
 import type { SageIniSchema } from '../../formats/ini/sageIniSchema';
 import type { OverviewFacts } from '../../game/objects/objectFacts';
 import type { GraphPlace, ObjectGraph } from '../../game/objects/objectGraph';
+import type { AbilityRecipeEffect } from '../../game/objects/planAbilityRecipe';
 import type { UpgradeRecipeAnswers } from '../../game/objects/planUpgradeRecipe';
 import type { ModTarget } from '../archives/modTargets';
 import { readObjectGraph } from '../ini/readObjectGraph';
@@ -10,7 +11,7 @@ import type { ParseCache } from '../ini/workspaceText';
 
 export const OBJECT_EDIT_COMMAND = 'bigfs.editObjectForAgent';
 
-export type ObjectEditAction = 'addUpgrade' | 'copyDefinition' | 'ownFile' | 'renameDefinition' | 'createDefinition';
+export type ObjectEditAction = 'addUpgrade' | 'addAbility' | 'copyDefinition' | 'ownFile' | 'renameDefinition' | 'createDefinition';
 
 export interface ObjectEditCall {
   action: ObjectEditAction;
@@ -22,6 +23,7 @@ export interface ObjectEditCall {
   rewire?: boolean;
   leaveBroken?: boolean;
   upgrade?: UpgradeRecipeAnswers;
+  ability?: { name: string; effect?: AbilityRecipeEffect['kind'] };
   dryRun: boolean;
 }
 

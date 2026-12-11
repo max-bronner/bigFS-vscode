@@ -1,4 +1,6 @@
-import type { MapFile } from '../../formats/map/mapFile';
+import { isSameBytes } from '../../core/isSameBytes';
+import { findChunk } from '../../formats/map/mapFile';
+import type { MapChunk, MapFile } from '../../formats/map/mapFile';
 import type { MapBlendRecord, MapCliffRecord } from '../../formats/map/mapBlendTiles';
 import { readBlendRecordRuns } from '../../formats/map/mapBlendRecords';
 import { isSameCliffRecord, readCliffRecords } from '../../formats/map/mapCliffRecords';
@@ -15,7 +17,7 @@ import { getMapTerrain } from '../../formats/map/mapTerrainEdit';
 import type { PassabilityView, TerrainClassesMessage, TerrainPatchMessage } from '../../webview/map/protocol';
 
 export const diffTerrain = (shown: MapFile, current: MapFile): TerrainPatchMessage | undefined => {
-  if (shown.terrain === current.terrain) {
+  if (shown.terrain ? shown.terrain === current.terrain : !current.terrain && isSameTerrainChunks(shown, current)) {
     return undefined;
   }
   try {
@@ -31,6 +33,21 @@ export const diffTerrain = (shown: MapFile, current: MapFile): TerrainPatchMessa
     return undefined;
   }
 };
+
+const isSameTerrainChunks = (shown: MapFile, current: MapFile): boolean =>
+  shown === current ||
+  ['HeightMapData', 'BlendTileData'].every((name) => {
+    const was = findChunk(shown.chunks, name);
+    const now = findChunk(current.chunks, name);
+
+    if (!was || !now) {
+      return was === now;
+    }
+
+    const bytesOf = (map: MapFile, chunk: MapChunk) => map.body.subarray(chunk.start, chunk.end);
+
+    return was.version === now.version && isSameBytes(bytesOf(shown, was), bytesOf(current, now));
+  });
 
 const isSameRecord = (a: MapBlendRecord, b: MapBlendRecord) =>
   a === b ||

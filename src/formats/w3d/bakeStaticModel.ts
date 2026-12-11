@@ -33,6 +33,7 @@ export interface StaticModel {
   meshes: StaticMesh[];
   textures: SceneTexture[];
   addressing: SceneTextureAddressing[];
+  textureStems: string[];
   bounds: { min: [number, number, number]; max: [number, number, number] };
   triangles: number;
   missing: string[];
@@ -110,6 +111,7 @@ export const bakeStaticModel = (scenes: readonly ModelScene[], { withBones = fal
     meshes: [],
     textures: [],
     addressing: [],
+    textureStems: [],
     bounds: { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] },
     triangles: 0,
     missing: [],
@@ -124,6 +126,7 @@ export const bakeStaticModel = (scenes: readonly ModelScene[], { withBones = fal
     model.addressing.push(
       ...scene.textures.map((_, at) => scene.addressing?.[at] ?? { clampU: false, clampV: false }),
     );
+    model.textureStems.push(...scene.textures.map((_, at) => scene.textureStems?.[at] ?? ''));
     model.missing.push(...scene.missing.filter((name) => !model.missing.includes(name)));
     scene.meshes.forEach((mesh, at) => {
       const vertexCount = Math.floor(mesh.positions.length / 3);

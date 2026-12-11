@@ -7,10 +7,13 @@ export const INDEX_WAIT_MS = 60_000;
 export const INDEX_BUILDING =
   'The INI index is still building (a full install takes a while the first time). Try the same call again in a minute.';
 
+export const formatIndexWait = (waitMs: number): string =>
+  `Waiting for the INI index to finish building (a full install takes a while the first time); the call goes on by itself, at most ${Math.round(waitMs / 1000)} s.`;
+
 export const CANCELLED = 'Cancelled.';
 
 export const waitForIndex = async (
-  context: Pick<AgentToolContext, 'isIndexReady' | 'whenIndexReady'>,
+  context: Pick<AgentToolContext, 'isIndexReady' | 'whenIndexReady' | 'reportProgress'>,
   token: CancellationToken,
   waitMs = INDEX_WAIT_MS,
 ): Promise<void> => {
@@ -20,6 +23,8 @@ export const waitForIndex = async (
   if (context.isIndexReady()) {
     return;
   }
+
+  context.reportProgress?.(formatIndexWait(waitMs));
 
   let timer: NodeJS.Timeout | undefined;
   let subscription: { dispose(): void } | undefined;

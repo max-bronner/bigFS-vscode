@@ -28,7 +28,9 @@ const regions = createRegionEditor(
 const showTexture = createTexturePage(main, regions, textureSettings, {
   onPopOut: () => vscode.postMessage({ kind: 'popOut' }),
   onEditImage: () => vscode.postMessage({ kind: 'editImage' }),
+  onUpscale: () => vscode.postMessage({ kind: 'upscale' }),
 });
+document.getElementById('normal-map')?.addEventListener('click', () => vscode.postMessage({ kind: 'normalMap' }));
 let modelPage: ModelPage | undefined;
 let showUses: ((uses: readonly FileUse[]) => void) | undefined;
 let movie: MovieControl | undefined;
@@ -71,6 +73,15 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPreviewPage>) => {
     case 'animation':
       modelPage?.play(data);
       break;
+    case 'textureOverride':
+      modelPage?.overrideTexture(data.stem, data.image);
+      break;
+    case 'textureReload':
+      modelPage?.replaceTexture(data.stem, data.image);
+      break;
+    case 'textureSources':
+      modelPage?.setTextureSources(data.sources);
+      break;
     case 'modelError':
       modelPage?.showModelError(data.message);
       break;
@@ -83,6 +94,9 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPreviewPage>) => {
       break;
     case 'regions':
       regions.show(data);
+      break;
+    case 'textureModels':
+      regions.showModels(data);
       break;
     case 'audio':
       showUses = showAudio(main, data, ({ uri, line }) =>

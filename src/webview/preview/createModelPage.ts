@@ -1,3 +1,5 @@
+import type { RgbaImage } from '../../formats/texture/textureTools';
+import type { SceneTexture } from '../../formats/w3d/w3dSceneDraws';
 import type { W3dAnimation } from '../../formats/w3d/w3dAnimation';
 import type { ForeignClip } from '../../formats/w3d/w3dModelFinder';
 import type { SceneSkeleton } from '../../formats/w3d/w3dScene';
@@ -9,13 +11,14 @@ import type { ClipChoice } from '../shared/viewer/createClipPicker';
 import { chooseRelatedStep } from './chooseRelatedStep';
 import { createRelatedPicker } from './createRelatedPicker';
 import { createTexturePicker } from './createTexturePicker';
+import { createTextureList } from './createTextureList';
 import { createDetailPicker } from '../shared/viewer/createDetailPicker';
 import type { DetailLevel } from '../../game/objects/detailModels';
 import { listFileClips } from './listFileClips';
 import { listFileUses } from './listFileUses';
 import type { PreviewSettings } from '../shared/createPreviewSettings';
 import { MODEL_PAGE_SECTION, MODEL_PAGE_SETTINGS } from './previewPageSettings';
-import type { FileUse, FromPreviewPage, ModelMessage } from './protocol';
+import type { FileUse, FromPreviewPage, ModelMessage, TextureSource } from './protocol';
 import { l10n } from '../../core/l10n';
 
 const OWN = '#own';
@@ -23,7 +26,7 @@ const PARTS_HINT =
   l10n.t('A .w3d alone knows only its own HIDDEN flags. The game hides more from the object\'s INI and scripts: use ▶ Preview object under Used in to see those.');
 const OBJECT_DEFINITION = /^(Object|ChildObject|ObjectReskin)\s/i;
 
-type SectionKey = 'uses' | 'related' | 'textures';
+type SectionKey = 'uses' | 'related' | 'textures' | 'drawnTextures';
 
 const setSectionTitle = (section: HTMLDetailsElement, title: string) => {
   section.querySelector('summary')!.textContent = title;
@@ -41,6 +44,9 @@ export interface ModelPage {
   showModelError(text: string): void;
   setUses(uses: readonly FileUse[]): void;
   setRelated(openedFile: string, files: RelatedModel[], textures: TextureVariant[]): void;
+  overrideTexture(stem: string, image: RgbaImage | undefined): void;
+  replaceTexture(stem: string, image: SceneTexture): void;
+  setTextureSources(sources: readonly TextureSource[]): void;
 }
 
 export const createModelPage = (
@@ -49,7 +55,7 @@ export const createModelPage = (
   post: (
     message: Extract<
       FromPreviewPage,
-      { kind: 'animation' | 'reveal' | 'previewObject' | 'showModel' | 'editModel' }
+      { kind: 'animation' | 'reveal' | 'previewObject' | 'showModel' | 'editModel' | 'openTexture' | 'textureAction' }
     >,
   ) => void,
 ): ModelPage => {
@@ -105,6 +111,18 @@ export const createModelPage = (
       setSectionTitle(texturesSection, l10n.t('Texture sets ({0})', count + 1));
     },
   });
+  const textureList = createTextureList({
+    onOpen: (texture) => post({ kind: 'openTexture', texture }),
+    onAction: (texture, action) =>
+      post({ kind: 'textureAction', texture, action, file: message?.relatedFile ?? message?.shownOn }),
+  });
+  const listDrawnTextures = (shown: ModelMessage) => {
+    const textures = shown.drawnTextures ?? [];
+
+    textureList.show(textures, shown.textures);
+    texturesListSection.hidden = !textures.length;
+    setSectionTitle(texturesListSection, l10n.t('Textures ({0})', textures.length));
+  };
   let detailSwitch: { file?: string } | undefined;
   const detailPicker = createDetailPicker((level) => {
     const file = message?.detail?.files[level];
@@ -172,17 +190,24 @@ export const createModelPage = (
   const usesSection = addSection('uses', l10n.t('Used in'), [usedIn]);
   const relatedSection = addSection('related', l10n.t('Related files'), [related.list]);
   const texturesSection = addSection('textures', l10n.t('Texture sets'), [texturePicker.list]);
+  const texturesListSection = addSection('drawnTextures', l10n.t('Textures'), [textureList.list]);
 
   relatedSection.hidden = true;
   texturesSection.hidden = true;
-  viewer.side.prepend(usesSection, relatedSection, texturesSection);
+  texturesListSection.hidden = true;
+  viewer.side.prepend(usesSection, relatedSection, texturesSection, texturesListSection);
   viewer.viewBar.prepend(detailPicker.select);
 
   const editModel = element('button', l10n.t('Edit Model…'));
 
   editModel.title = l10n.t('Edit this model, its skeleton, clips and textures in Blender or another 3D program; each save there comes back as an unsaved edit here, written into a mod you pick with Ctrl+S');
   editModel.onclick = () => post({ kind: 'editModel' });
-  viewer.bar.append(editModel);
+  const editTexture = element('button', l10n.t('Edit Texture…'));
+
+  editTexture.title = l10n.t('Pick one of this model\'s textures to edit in an image program, build or edit its normal map, or upscale; the model shows each saved change');
+  editTexture.setAttribute('aria-haspopup', 'menu');
+  editTexture.onclick = () => textureList.openPicker(editTexture);
+  viewer.bar.append(editModel, editTexture);
 
   return {
     show: (next) => {
@@ -191,6 +216,7 @@ export const createModelPage = (
           return;
         }
         viewer.setModel(next, true);
+        listDrawnTextures(next);
         viewer.showStatus(
           next.missing.length ? l10n.t('Not found: {0}', next.missing.join(', ')) : '',
         );
@@ -209,6 +235,7 @@ export const createModelPage = (
       viewer.setModel(next, true);
       related.show(next.relatedFile);
       listTextures();
+      listDrawnTextures(next);
       thisFile =
         next.animation && next.skeleton
           ? [{ id: OWN, label: l10n.t('{0} (this file)', next.animation.name) }]
@@ -251,6 +278,15 @@ export const createModelPage = (
       }
     },
     showNotice: viewer.showStatus,
+    overrideTexture: (stem, image) => {
+      viewer.overrideTexture(stem, image);
+      textureList.overrideImage(stem, image);
+    },
+    replaceTexture: (stem, image) => {
+      viewer.replaceTexture(stem, image);
+      textureList.replaceImage(stem, image);
+    },
+    setTextureSources: (sources) => textureList.setSources(sources),
     showModelError: (text) => {
       pendingClip = undefined;
       detailSwitch = undefined;

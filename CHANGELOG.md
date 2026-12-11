@@ -1,5 +1,72 @@
 # Changelog
 
+## 0.4.1
+
+### New
+
+#### Map editor
+
+- **Bands** for map brushes: textures and objects laid in rings by distance from the brush's middle, each band with its own textures, objects and density, for roads with verges, river beds with reeds along the banks and paths. **Path** measures from the line the stroke draws, **Radial** from each dab. Borders are dragged or typed, can wander with **Ragged edges %** and show as rings on the cursor.
+- **Soften edges** in the Terrain tool takes the hard texture edges out of the ground under the brush, keeping every cell's texture, cliff faces, heights and passability. **Merge** picks which way they fade (**Auto**, **Outwards**, **Inwards**, or **Hard** to take the blends away). **Soften all hard edges**, in its options and on the debug view's *Hard texture edges*, does the whole map in one undo step.
+- **Merge** in the Texture options and in a map brush's texture says which way a soft or Noise edge fades: **Mixed**, **Outwards** or **Inwards**.
+- **Cliff texture** in the Texture options picks the texture every cliff face of the map draws, or **None**. **Paint** adds **Cliff face** and **No cliff face** to lay cliff faces on steep cells or take them away.
+- The Texture picker lists the **Map brushes** that paint textures: picking one paints its cover, rules and bands without its objects.
+- **Import textures…** makes images (PNG, TGA, DDS, JPEG, BMP, picked or dropped) new terrain types in one go: each is fitted to a terrain texture, written into your mod with its normal map and its `Terrain` block in terrain.ini, and added to the map.
+- **Edit texture…** (✎ beside each of the map's textures) opens it in the new terrain texture editor, and **New terrain texture…** starts one from a texture of the map or an image file. Nothing is written into the mod until you save.
+
+#### Textures and models
+
+- **Terrain texture editor** (also **Edit Terrain Texture…** in the Command Palette): see a texture tiled up to 8×8, make it seamless, even out its lighting, match its colours to other textures, adjust it and resize it, each step undoable, with the open 3D views and maps showing the edit live. A texture the game ships is saved into a mod; **Save As…** writes TGA, DDS or PNG.
+- **Create Normal Map…** builds a normal map from a texture and **Edit Normal Map…** changes an existing one, with a lit view you can move the light in, a before and after wipe, and a view on a model that draws the texture. **Save to Mod…** writes it at the name the game looks it up by.
+- **Upscale…** makes TGA, DDS and PNG textures two or four times larger (**Lanczos3**, or **xBRZ** for flat art), with optional sharpening, an option that keeps tiling textures seamless and a before and after view. It is in the Converters view, the texture preview and a texture's menu.
+- The model preview's **Textures** section lists every texture the model draws, where each comes from and which are missing, and **Edit Texture…** opens one in an image editor, the normal map editor or Upscale. Textures that change on disk are redrawn at once.
+- The texture preview's **Used by** panel lists the models that draw the texture.
+- **Compare Assets** shows a mod's model or texture beside the original it replaces, with camera, animation, zoom and channels locked together until you unlock them. Open it with **Compare with Other Version…**, now offered on `.w3d`, `.tga` and `.dds` files too.
+
+#### Archives and mods
+
+- **Mod for This Game**, on a ROTWK or BFME II install in the explorer (or the `bigfs.moddingGame` setting), says which game you are modding: files opened from its installs load their assets through your mod, and the INI grammar follows that game.
+- **Mod Changes**, a view in the bigFS sidebar, shows everything a mod changes against the retail game as source control does: files **Changed**, **Added**, **Not loaded** (another copy wins) and **Same as retail**, with the lines added and removed, diffs for text files, textures and models side by side, and changed INI definitions field by field.
+- **Undo Delete Archive** (Windows): a deleted archive comes back from the Recycle Bin with **Undo** on the notification or Ctrl+Z in the BIG Archives view.
+
+#### AI agents
+
+- **Modding skills for agents**: GitHub Copilot in VS Code gets eleven modding skills and a **bigfs-modder** agent from bigFS in a workspace holding a mod or a game, with nothing written into the mod.
+- **bigFS: Set Up AI Agents for This Mod…** writes the same into a mod folder for Claude Code, Codex, Grok Build and other agents reading `AGENTS.md`, with rules that keep Claude Code from editing the game installs. Running it again leaves the files you edited alone.
+- Agents can edit INI definitions by name (`bigfs_editIni`), game text in every language (`bigfs_setStrings`), APT movies (`bigfs_editApt`) and WND layouts (`bigfs_editWnd`). Every write is checked and reports the problems it brought in, and `bigfs_revertChange` takes it back.
+- `bigfs_checkMod` says whether a mod will load and what stops it.
+- `bigfs_describeAsset` reads models, textures, effects, audio events, WND layouts and APT movies; nothing is played.
+- `bigfs_package` reports what packaging a mod would do, compares it with the base game and packs it after you allow it; `bigfs_assetCatalogue` checks and syncs `asset.dat`.
+- `bigfs_editObject` adds abilities and arranges command buttons, `bigfs_describeObject` compares two objects, and several tools take many names or changes in one call.
+- `bigfs_renderPreview` shows an agent a small picture of a texture or a map, only with the new `bigfs.agent.previewImages` setting on (off by default, since the picture goes to the agent's model provider).
+- The agent server also offers resources, workflow prompts such as `/bigfs:add-unit` and `/bigfs:review-mod`, the modding skills, progress and cancelling, and speaks MCP 2026-07-28 beside the 2025 versions.
+
+### Changed
+
+- **Compare with Base Game** fills the **Mod Changes** view instead of opening a report page.
+- A write by an agent outside VS Code now waits for you to confirm it in VS Code, with its plan and **Review Changes**. Set `bigfs.agentServer.confirmWrites` to `client` to leave this to the agent's own approval.
+- The agent server keeps its address and token across restarts, so an agent is set up once. The window's terminals get them as `BIGFS_MCP_URL` and `BIGFS_MCP_TOKEN`, and **bigFS: Rotate Agent Server Token** replaces the token.
+- The agent tools show in Copilot's tool picker only once the workspace holds an archive.
+- Map brushes export in a new format (version 3); bigFS 0.4.0 imports a banded brush without its bands.
+
+### Fixed
+
+- Saving into an archive that another program had changed since bigFS read it corrupted the archive. The save is now refused and the archive read again; save once more to write into the new version.
+- Moving a file or folder onto one of the same name in an archive and choosing Replace kept the old one too, and a folder moved onto a file left an archive that no longer opened. Pasting a folder into its own subfolder no longer fails.
+- **Package Mod…** could write over one of the game's own archives; it now refuses.
+- New mod archives are suggested as `__name.big` instead of with a leading `!`, which does not put an archive first in the game.
+- An agent tool whose planned change failed or was refused could still write, without asking. It now writes nothing and says why.
+- A texture your ROTWK mod replaces did not show on a model only BFME II holds; with **Mod for This Game** set, it does.
+- F2 rename in an INI file could write the new name several times over one reference, and changed the game's read-only files and other mod folders too. It now changes each place once, only in the files of that mod's load order.
+- In the APT editor, **Revert File** followed by a save deleted or rolled back textures and other files an earlier save had written.
+- **Rename APT Movie…** and **Delete APT Movie…** on a movie `foo` also renamed or deleted the textures of a movie `foo_bar` beside it.
+- After a map was replaced by one of the same size (Generate, Regenerate, undo, redo or Revert File), the map editor kept showing the old terrain and the next brush stroke wrote it into the new map.
+- Generate's confirmation now says that it replaces the whole map, scripts, players, teams and areas included.
+- A map brush whose textures the map lacks now paints them all at the first stroke, as one undo step.
+- Textures load first for the brush you pick, so a stroke shows the real texture instead of a flat colour.
+- Texture and passability strokes follow the cursor instead of lagging behind it.
+- Soft and Noise texture strokes no longer leave hard corners and cuts along their rim.
+
 ## 0.4.0
 
 ### New

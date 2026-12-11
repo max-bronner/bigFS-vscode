@@ -1,3 +1,5 @@
+import type { GameId, InstallKind } from '../../game/install/installLayers';
+
 export type RowContextKind =
   | 'source'
   | 'diskFolder'
@@ -20,6 +22,13 @@ const CONTEXT_PREFIXES: Record<RowContextKind, string> = {
 };
 
 const ORIGINAL_SUFFIX = '+original';
+
+export const getSourceContextValue = (kind: InstallKind, moddingGame?: GameId): string => {
+  if (kind === 'mod') {
+    return CONTEXT_PREFIXES.source;
+  }
+  return `${CONTEXT_PREFIXES.source}:${kind === moddingGame ? 'modding' : 'install'}`;
+};
 
 export const getContextValue = (
   kind: RowContextKind,

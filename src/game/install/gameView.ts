@@ -71,10 +71,16 @@ const getArchiveRank = (pathInInstall: string): { key: string; patch: number } =
   return patch ? { key: `${patch[1]}.big`, patch: Number(patch[2]) } : { key, patch: -1 };
 };
 
+const startsWithMark = (key: string): boolean => key.slice(key.lastIndexOf('\\') + 1).startsWith('!');
+
 export const compareArchivePaths = (a: string, b: string): number => {
   const rankA = getArchiveRank(a);
   const rankB = getArchiveRank(b);
+  const marked = Number(startsWithMark(rankA.key)) - Number(startsWithMark(rankB.key));
 
+  if (marked !== 0) {
+    return marked;
+  }
   return rankA.key < rankB.key ? -1 : rankA.key > rankB.key ? 1 : rankB.patch - rankA.patch;
 };
 

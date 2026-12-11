@@ -120,7 +120,7 @@ export const registerIniLanguage = (
     ),
     languages.registerRenameProvider(
       selector,
-      createSageIniRenameProvider(documents, index),
+      createSageIniRenameProvider(documents, index, (uri) => archives.isReadOnlyUri(uri)),
     ),
   );
 };

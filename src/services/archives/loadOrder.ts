@@ -4,9 +4,11 @@ import { compareLoadPositions } from '../../game/install/gameView';
 import type { LoadPosition } from '../../game/install/gameView';
 import {
   buildStacks,
+  findModdingLayer,
   isInsideSource,
   orderLayers,
 } from '../../game/install/installLayers';
+import type { GameId } from '../../game/install/installLayers';
 import type { Archive } from './archive';
 import type { ArchiveSource } from './archiveSource';
 import { parseNodeUri } from './nodeAddress';
@@ -15,6 +17,7 @@ import { l10n } from '../../core/l10n';
 export interface LoadOrderHost {
   getSources(): readonly ArchiveSource[];
   getArchivesOf(sourceId: string): readonly Archive[];
+  getModdingGame?(): GameId | undefined;
 }
 
 interface FileOrigin {
@@ -39,8 +42,9 @@ export class LoadOrder {
     const sources = this.host.getSources();
 
     if (this.built?.sources !== sources) {
-      const stacks = buildStacks(sources);
-      const [highest] = orderLayers(sources);
+      const moddingGame = this.host.getModdingGame?.();
+      const stacks = buildStacks(sources, moddingGame);
+      const top = (moddingGame && findModdingLayer(sources, moddingGame)) ?? orderLayers(sources)[0];
 
       this.origins.clear();
       this.built = {
@@ -48,7 +52,7 @@ export class LoadOrder {
         bySource: new Map(
           [...stacks].map(([source, stack]) => [source.id, stack]),
         ),
-        fallback: highest ? (stacks.get(highest) ?? []) : [],
+        fallback: top ? (stacks.get(top) ?? []) : [],
       };
     }
     return this.built;

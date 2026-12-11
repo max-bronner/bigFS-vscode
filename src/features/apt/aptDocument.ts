@@ -225,6 +225,13 @@ export class AptDocument implements vscode.CustomDocument {
     this.files = new Map(snapshot.files);
   }
 
+  public revertTo(fresh: AptDocument): void {
+    this.restore(fresh.snapshot());
+    this.savedConst = this.constBytes;
+    this.touchedBySave.clear();
+    this.cache.clear();
+  }
+
   private async loadTexture(path: string, problems: string[]) {
     const bytes = await this.read(path);
     const decoded = this.textures.get(path);

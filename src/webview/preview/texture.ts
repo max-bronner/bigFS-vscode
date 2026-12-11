@@ -15,7 +15,7 @@ export const createTexturePage = (
   main: HTMLElement,
   regions: RegionEditor,
   settings: SettingsSection<TextureSettings>,
-  events: { onPopOut(): void; onEditImage(): void },
+  events: { onPopOut(): void; onEditImage(): void; onUpscale(): void },
 ) => {
   const toolbar = byId('toolbar');
   const status = byId('status');
@@ -134,6 +134,7 @@ export const createTexturePage = (
   };
   byId('popout').onclick = events.onPopOut;
   byId('edit-image').onclick = events.onEditImage;
+  byId('upscale').onclick = events.onUpscale;
   new ResizeObserver(() => canvas && layout()).observe(main);
   main.addEventListener('scroll', () => canvas && fitRegions());
 

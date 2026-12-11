@@ -4,7 +4,9 @@ import { formatCount } from '../../core/messages';
 import { findSeenBlock } from '../../game/objects/objectBlockEdits';
 import type { BuiltObjectGraph } from '../../game/objects/objectGraph';
 import { getGamePath } from '../../services/archives/findFileVersions';
-import { countDefinitionUses, findGameNode, getFileUri, openModGame, pickWriteTarget, readOwnedFile, writeModEdits } from './copyDefinitionIntoMod';
+import { countDefinitionUses, pickWriteTarget, readOwnedFile } from './copyDefinitionIntoMod';
+import { findGameNode, getFileUri, openModGame } from '../../services/archives/modGame';
+import { writeModEdits } from '../../services/archives/writeModEdits';
 import type { CopyOutcome, CopyServices } from './copyDefinitionIntoMod';
 
 export const ownNodeFile = async (

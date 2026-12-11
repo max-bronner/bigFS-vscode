@@ -247,6 +247,14 @@ suite('Map texture paint', () => {
       assert.throws(() => addTextureClass(terrain, 'Wide', 17), /1 to 16 tiles across/);
     });
 
+    test('a class a stroke painted from another tile than the map adds it at is refused, so its cells never name tiles of nothing', () => {
+      const terrain = getMapTerrain(buildMap());
+      const end = readTextureClassList(terrain.blend!.tail).bitmapTileCount;
+
+      assert.throws(() => addTextureClass(terrain, 'SandC', 2, end + 4), new RegExp(`painted from tile ${end + 4}, but the map adds it at tile ${end}`));
+      assert.strictEqual(readTextureClassList(addTextureClass(terrain, 'SandC', 2, end).blend!.tail).classes.at(-1)?.firstTile, end);
+    });
+
     test('a map whose BlendTileData is too old to paint takes no texture class either', () => {
       assert.throws(() => addTextureClass(getMapTerrain(buildMap(BLEND_TILES, 8)), 'SandC', 2), /too old to edit terrain/);
     });

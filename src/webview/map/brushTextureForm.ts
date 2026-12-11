@@ -1,5 +1,6 @@
 import { DEFAULT_TEXTURE_PART, MAX_BRUSH_TEXTURES, SCATTER_BOUNDS, getNewTextureWeight } from '../../game/mapbrush/mapBrush';
 import type { BrushEdge, BrushTexture, BrushTextureCondition, BrushTexturePart } from '../../game/mapbrush/mapBrush';
+import { TEXTURE_MERGES } from './brush/texturePaint';
 import { element } from '../shared/element';
 import { l10n } from '../../core/l10n';
 
@@ -13,6 +14,7 @@ export interface BrushTextureForm {
   readonly element: HTMLElement;
   read(): unknown;
   add(name: string): boolean;
+  getRadiusScale(): number | undefined;
   close(): void;
 }
 
@@ -40,19 +42,31 @@ export const createBrushTextureForm = (
   part: BrushTexturePart | undefined,
   createPicker: ((onPick: (name: string) => void) => BrushTexturePicker) | undefined,
   createSwatch?: (name: string) => HTMLElement,
+  createBandSelect?: (band: number | undefined) => HTMLSelectElement,
 ): BrushTextureForm => {
   const root = element('fieldset', undefined, 'brush-texture');
   const table = element('table', undefined, 'dict brush-rows');
   const header = element('tr');
-  const rows: { name: HTMLInputElement; weight: HTMLInputElement; rule: HTMLSelectElement; value: HTMLInputElement }[] = [];
+  const rows: { name: HTMLInputElement; weight: HTMLInputElement; rule: HTMLSelectElement; value: HTMLInputElement; band: HTMLSelectElement | undefined }[] = [];
   const empty = element('div', l10n.t('No texture: strokes lay objects only. Add one to paint the ground too'), 'muted');
   const edge = element('select');
+  const merge = element('select');
   const scale = element('input');
   const toolbar = element('div', undefined, 'toolbar');
   const optionGrid = element('div', undefined, 'brush-options');
 
   root.append(element('legend', l10n.t('Texture')));
-  [createSwatch ? '' : undefined, l10n.t('Texture'), l10n.t('Cover %'), l10n.t('Rule'), l10n.t('Value'), ''].filter((text) => text !== undefined).forEach((text) => header.append(element('th', text)));
+  const columns: [string, string | undefined][] = [
+    ['swatch', createSwatch ? '' : undefined],
+    ['name', l10n.t('Texture')],
+    ['cover', l10n.t('Cover %')],
+    ['rule', l10n.t('Rule')],
+    ['value', l10n.t('Value')],
+    ['band', createBandSelect ? l10n.t('Band') : undefined],
+    ['remove', ''],
+  ];
+
+  columns.filter(([, text]) => text !== undefined).forEach(([column, text]) => header.append(element('th', text, `column-${column}`)));
   table.append(header);
 
   const showEmpty = () => {
@@ -90,7 +104,8 @@ export const createBrushTextureForm = (
       value.disabled = rule.value === '';
       weight.disabled = rule.value !== '';
     };
-    const inputs = { name, weight, rule, value };
+    const band = createBandSelect?.(texture.band);
+    const inputs = { name, weight, rule, value, band };
     const remove = element('button', '×');
 
     rule.onchange = showRule;
@@ -103,7 +118,7 @@ export const createBrushTextureForm = (
     };
     showRule();
     rows.push(inputs);
-    tr.append(...(createSwatch ? [cell(createSwatch(texture.name))] : []), cell(name), cell(weight), cell(rule), cell(value), cell(remove));
+    tr.append(...(createSwatch ? [cell(createSwatch(texture.name))] : []), cell(name), cell(weight), cell(rule), cell(value), ...(band ? [cell(band)] : []), cell(remove));
     table.append(tr);
     showEmpty();
   };
@@ -121,6 +136,10 @@ export const createBrushTextureForm = (
   edge.value = part?.edge ?? DEFAULT_TEXTURE_PART.edge;
   edge.setAttribute('aria-label', l10n.t('Edge'));
   edge.title = l10n.t('How the painted texture meets the ground around it');
+  merge.append(...TEXTURE_MERGES.map((choice) => Object.assign(element('option', choice.label), { value: choice.value })));
+  merge.value = part?.merge ?? 'mixed';
+  merge.setAttribute('aria-label', l10n.t('Merge'));
+  merge.title = l10n.t('Which way a soft edge fades: Mixed sinks part of the rim under the ground so it breaks up, Outwards fades the texture out over the ground, Inwards fades the ground in over it');
   scale.type = 'number';
   scale.min = String(SCATTER_BOUNDS.radiusScale.min * 100);
   scale.max = String(SCATTER_BOUNDS.radiusScale.max * 100);
@@ -130,11 +149,16 @@ export const createBrushTextureForm = (
   scale.title = l10n.t('The texture brush against the scatter area: 120 paints a rim a fifth wider than the objects reach');
 
   const edgeLabel = element('label');
+  const mergeLabel = element('label');
   const scaleLabel = element('label');
+  const showMerge = () => (mergeLabel.hidden = edge.value === 'hard');
 
   edgeLabel.append(l10n.t('Edge '), edge);
+  mergeLabel.append(l10n.t('Merge '), merge);
   scaleLabel.append(l10n.t('Texture size % '), scale);
-  optionGrid.append(edgeLabel, scaleLabel);
+  edge.addEventListener('change', showMerge);
+  showMerge();
+  optionGrid.append(edgeLabel, mergeLabel, scaleLabel);
   if (picker) {
     toolbar.append(picker.element);
   } else {
@@ -161,11 +185,14 @@ export const createBrushTextureForm = (
           name: row.name.value,
           weight: row.weight.value.trim() === '' ? undefined : Number(row.weight.value),
           ...(row.rule.value && { condition: row.rule.value, value: row.value.value.trim() === '' ? undefined : Number(row.value.value) }),
+          ...(row.band?.value && { band: Number(row.band.value) }),
         })),
       edge: edge.value,
+      merge: merge.value,
       radiusScale: Number(scale.value) / 100,
     }),
     add,
+    getRadiusScale: () => (rows.some((row) => row.name.value.trim()) ? Number(scale.value) / 100 || DEFAULT_TEXTURE_PART.radiusScale : undefined),
     close: () => picker?.close(),
   };
 };

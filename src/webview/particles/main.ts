@@ -479,6 +479,10 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPage>) => {
     planPreload();
     return;
   }
+  if (data.kind === 'textureOverride') {
+    viewer.overrideTexture(data.stem, data.image);
+    return;
+  }
   if (data.kind === 'partModel') {
     const { name, textures, detail, scene, error } = data;
 

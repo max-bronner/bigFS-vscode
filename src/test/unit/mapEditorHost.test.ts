@@ -518,6 +518,102 @@ suite('Map editor host', () => {
     assert.deepStrictEqual([reply?.name, reply?.image, typeof reply?.missing], ['GrassB', undefined, 'string']);
   });
 
+  test('a picked map brush\'s types are answered with their images and their widths, the map left as it is; the stroke adding the class is one undo step and its image is not sent again (key test)', async () => {
+    const host = createHost();
+    const page = await openReady(host);
+
+    await page.send({ kind: 'prepareTerrainTypes', widths: ['GrassB', 'Nowhere'], textures: ['GrassB'] } as FromMapPage);
+
+    const prepared = page.take();
+    const widths = prepared.filter((message) => message.kind === 'textureClassWidth');
+    const images = prepared.filter((message) => message.kind === 'terrainTypeTexture');
+
+    assert.deepStrictEqual(
+      images.map((message) => [message.name, message.path, message.bytes?.constructor]),
+      [['GrassB', 'art/terrain/grassb.tga', Uint8Array]],
+    );
+
+    assert.deepStrictEqual(
+      widths.map(({ name, width, refusal }) => [name, width, typeof refusal]).sort(),
+      [
+        ['GrassB', 2, 'undefined'],
+        ['Nowhere', undefined, 'string'],
+      ],
+    );
+    assert.strictEqual(host.steps.length, 0, 'arming a map brush changes nothing');
+
+    await page.send({
+      kind: 'terrainPatch',
+      id: 5,
+      patch: { rect: { x: 0, y: 0, width: 1, height: 1 }, tiles: [4 << 2] },
+      label: 'Paint Meadow',
+      edits: [{ kind: 'textureClassAdd', name: 'GrassB', width: 2, firstTile: 4 }],
+    } as FromMapPage);
+
+    const replies = page.take();
+
+    assert.deepStrictEqual(replies.find((message) => message.kind === 'terrainApplied'), { kind: 'terrainApplied', id: 5 });
+    assert.deepStrictEqual(
+      replies.filter((message) => message.kind === 'terrainTexture'),
+      [],
+      'the page holds the image sent ahead',
+    );
+    assert.strictEqual(host.steps.length, 1);
+    assert.deepStrictEqual(page.document.snapshot.blendTiles!.textureClasses.map((entry) => entry.name), ['GrassA', 'GrassB']);
+    host.steps[0].undo();
+    assert.deepStrictEqual(page.document.snapshot.blendTiles!.textureClasses.map((entry) => entry.name), ['GrassA']);
+
+    await page.send({ kind: 'loadTerrainTextures' } as FromMapPage);
+    page.take();
+    await page.send({
+      kind: 'terrainPatch',
+      id: 6,
+      patch: { rect: { x: 0, y: 0, width: 1, height: 1 }, tiles: [4 << 2] },
+      label: 'Paint Meadow',
+      edits: [{ kind: 'textureClassAdd', name: 'GrassB', width: 2, firstTile: 4 }],
+    } as FromMapPage);
+    assert.deepStrictEqual(
+      page.take().filter((message) => message.kind === 'terrainTexture').map((message) => [message.textureClass, message.name]),
+      [[1, 'GrassB']],
+    );
+  });
+
+  test('Add texture sends the type\'s image ahead of its class', async () => {
+    const host = createHost();
+    const page = await openReady(host);
+
+    await page.send({ kind: 'addTextureClass', name: 'GrassB' } as FromMapPage);
+
+    const replies = page.take();
+    const image = replies.findIndex((message) => message.kind === 'terrainTypeTexture' && message.name === 'GrassB');
+
+    assert.ok(image >= 0 && image < replies.findIndex((message) => message.kind === 'terrainClasses'), kinds(replies).join(', '));
+    assert.ok(!replies.some((message) => message.kind === 'terrainTexture'), 'not sent again with the class');
+  });
+
+  test('a stroke whose class the map adds at another tile is refused, and the page gets the classes back with its cells', async () => {
+    const host = createHost();
+    const page = await openReady(host);
+
+    await page.send({
+      kind: 'terrainPatch',
+      id: 6,
+      patch: { rect: { x: 0, y: 0, width: 1, height: 1 }, tiles: [8 << 2] },
+      label: 'Paint Meadow',
+      edits: [{ kind: 'textureClassAdd', name: 'GrassB', width: 2, firstTile: 8 }],
+    } as FromMapPage);
+
+    const replies = page.take();
+
+    assert.match(String(replies.find((message) => message.kind === 'terrainApplied')?.error), /painted from tile 8, but the map adds it at tile 4/);
+    assert.deepStrictEqual(
+      (replies.find((message) => message.kind === 'terrainClasses')?.textureClasses as { name: string }[]).map((entry) => entry.name),
+      ['GrassA'],
+    );
+    assert.ok(replies.some((message) => message.kind === 'terrainPatch'), 'the cells put back');
+    assert.strictEqual(host.steps.length, 0);
+  });
+
   test('Add texture adds the class at the width its texture gives, and an old map refuses it as painting does', async () => {
     const host = createHost();
     const page = await openReady(host);
@@ -532,7 +628,11 @@ suite('Map editor host', () => {
     const old = await openReady(host, buildBlendMap(8));
 
     await old.send({ kind: 'addTextureClass', name: 'GrassB' } as FromMapPage);
-    assert.match(String(old.take().find((message) => message.kind === 'notice')?.message), /too old to edit terrain/);
+
+    const refused = old.take();
+
+    assert.match(String(refused.find((message) => message.kind === 'notice')?.message), /too old to edit terrain/);
+    assert.match(String(refused.find((message) => message.kind === 'textureClassWidth' && message.name === 'GrassB')?.refusal), /too old to edit terrain/);
     assert.strictEqual(host.steps.length, 1);
   });
 });

@@ -31,6 +31,20 @@ export const getLooseGamePath = (
   );
 };
 
+export const findModCopy = async (
+  archives: { loadOrder: Pick<LoadOrder, 'findSource'>; resolveNode(uri: Uri): Promise<VirtualNode | undefined> },
+  uri: Uri,
+): Promise<ModCopy | undefined> => {
+  if (uri.scheme === 'file') {
+    const gamePath = getLooseGamePath(archives.loadOrder, uri);
+
+    return gamePath ? { gamePath, source: { kind: 'loose', uri } } : undefined;
+  }
+  const node = await archives.resolveNode(uri);
+
+  return node?.entryPath ? { gamePath: node.entryPath, source: { kind: 'entry', node } } : undefined;
+};
+
 const listGameViewCopies = (node: GameViewNode): ModCopy[] => {
   if (node.children) {
     return [...node.children.values()].flatMap(listGameViewCopies);

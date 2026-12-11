@@ -62,7 +62,7 @@ const collectDroppedUris = requireWithVscode(
 );
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-const NONE_LISTED = { image: [], cursor: [], video: [], strings: [] };
+const NONE_LISTED = { image: [], upscale: [], cursor: [], video: [], strings: [] };
 
 const makeTransfer = (data: Record<string, string>) => ({
   types: Object.keys(data),

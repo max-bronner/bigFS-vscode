@@ -7,7 +7,7 @@ import {
   serializeIndexTable,
 } from '../../formats/big/bigFormat';
 import type { BigFileEntry } from '../../formats/big/bigFormat';
-import { compareWithBase, indexBaseGame } from '../../node/modDiff';
+import { listBaseArchives } from '../../node/modDiff';
 
 const buildArchive = (files: [string, string][]): Buffer => {
   const entries = new Map<string, BigFileEntry>();
@@ -35,7 +35,7 @@ const buildArchive = (files: [string, string][]): Buffer => {
   return archive;
 };
 
-suite('Mod against the base game', () => {
+suite('Base game archives', () => {
   let folder: string;
 
   suiteSetup(async () => {
@@ -61,40 +61,11 @@ suite('Mod against the base game', () => {
 
   suiteTeardown(() => rm(folder, { recursive: true, force: true }));
 
-  test('the base game follows the engine order and reports what it cannot read', async () => {
-    const { index, archives, unreadable } = await indexBaseGame(folder);
+  test('lists every archive by its path in the install and reports what it cannot read', async () => {
+    const { archives, unreadable } = await listBaseArchives(folder);
 
-    assert.strictEqual(archives, 3);
     assert.deepStrictEqual(unreadable, ['broken.big']);
-    assert.ok(index.get('data/ini/a.ini')?.archive.endsWith('ini.big'));
-    assert.strictEqual(index.get('data/lotr.str')?.size, 3);
-  });
-
-  test("the mod's files sort into added, changed and the same", async () => {
-    const { index } = await indexBaseGame(folder);
-    const file = (entryPath: string, content: string) => ({
-      entryPath,
-      size: content.length,
-      read: () => Promise.resolve(Buffer.from(content, 'latin1')),
-    });
-    const results = await compareWithBase(
-      [
-        file('data/ini/a.ini', 'new'),
-        file('data/ini/b.ini', 'same'),
-        file('data/ini/c.ini', 'mine'),
-        file('data/lotr.str', 'longer'),
-      ],
-      index,
-    );
-
-    assert.deepStrictEqual(
-      results.map((result) => [result.entryPath, result.change]),
-      [
-        ['data/ini/a.ini', 'changed'],
-        ['data/ini/b.ini', 'same'],
-        ['data/ini/c.ini', 'added'],
-        ['data/lotr.str', 'changed'],
-      ],
-    );
+    assert.deepStrictEqual(archives.map((each) => each.path.replace(/\\/g, '/')).sort(), ['ini.big', 'lang/patch.big']);
+    assert.ok(archives.every((each) => each.entries.size > 0));
   });
 });

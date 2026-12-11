@@ -1,3 +1,4 @@
+import type { Uri } from 'vscode';
 import { DEFAULT_OBJECT_LIMITS, type MapCheckFacts } from '../../formats/map/mapCheck';
 import { getClimateHint, type ObjectEntry, type TextureEntry } from '../../game/mapgen/catalogue/catalogueModel';
 import type { MergedCatalogue } from '../../game/mapgen/catalogue/userCatalogue';
@@ -83,7 +84,7 @@ export const createFakeMapServices = (files: Map<string, Uint8Array>, options: F
   generate: options.generate ?? (async () => Promise.reject(new Error('no generator in this test'))),
   planNewMap: async (target, name) =>
     target.kind === 'folder'
-      ? { files: listNewMapPaths(target.fsPath, name).map((path) => ({ path, exists: files.has(`file:${path}`) })) }
+      ? { files: listNewMapPaths(target.fsPath, name).map((path) => ({ path, exists: files.has(`file:${path}`), uri: { scheme: 'file', path, fsPath: path, toString: () => `file:${path}` } as unknown as Uri })) }
       : { files: [], refusal: 'the fake writes folders only' },
   writeNewMap: async (target, { name, bytes }, { addToMapCache }) => {
     const paths = listNewMapPaths(target.fsPath, name);

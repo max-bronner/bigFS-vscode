@@ -1,5 +1,6 @@
 import type { FileVersion, VersionCandidate, VersionLayer } from './listFileVersions';
 import { l10n } from '../../core/l10n';
+import { formatFileSize } from '../../core/formatFileSize';
 
 export interface VersionDescription {
   label: string;
@@ -28,13 +29,6 @@ const toOrdinal = (place: number): string => {
   return `${place}${suffix}`;
 };
 
-const formatSize = (size: number): string =>
-  size < 1024
-    ? l10n.t('{0} bytes', size)
-    : size < 1024 * 1024
-      ? `${(size / 1024).toFixed(1)} KB`
-      : `${(size / 1024 / 1024).toFixed(1)} MB`;
-
 const describePlace = ({ place, stack, isOtherStack }: FileVersion<unknown>): string => {
   if (!isOtherStack) {
     return place === 1 ? 'wins' : l10n.t('{0} in load order', toOrdinal(place));
@@ -57,12 +51,15 @@ export const describeFileVersion = (
   ].join(' · '),
   detail: [
     version.layer.label,
-    ...(facts.size === undefined ? [] : [formatSize(facts.size)]),
+    ...(facts.size === undefined ? [] : [formatFileSize(facts.size)]),
     ...(facts.modified ? [facts.modified.toLocaleString()] : []),
   ].join(' · '),
 });
 
+export const getSidePlace = (side: Pick<VersionCandidate<unknown>, 'archive' | 'layer'>): string =>
+  `${getContainer(side)} · ${getGameName(side.layer)}`;
+
 export const getSideTitle = (
   fileName: string,
   side: Pick<VersionCandidate<unknown>, 'archive' | 'layer'>,
-): string => `${fileName} (${getContainer(side)} · ${getGameName(side.layer)})`;
+): string => `${fileName} (${getSidePlace(side)})`;

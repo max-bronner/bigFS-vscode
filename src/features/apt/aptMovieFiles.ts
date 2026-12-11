@@ -67,7 +67,8 @@ export const listMovieFiles = async (aptUri: vscode.Uri): Promise<MovieFile[]> =
     for (const [file, type] of await listBeside(aptUri, 'art/textures')) {
       if (
         type & vscode.FileType.File &&
-        file.toLowerCase().startsWith(prefix)
+        file.toLowerCase().startsWith(prefix) &&
+        /^\d+\.\w+$/.test(file.slice(prefix.length))
       ) {
         files.push({
           uri: vscode.Uri.joinPath(textures, file),

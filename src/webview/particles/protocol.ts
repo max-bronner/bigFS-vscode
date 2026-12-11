@@ -10,6 +10,7 @@ import type { ObjectScene, SceneFocus } from '../../game/objects/objectScene';
 import type { AbilityGroup } from '../../game/objects/objectAbilities';
 import type { AppearanceChoice } from '../../game/objects/objectAppearance';
 import type { TextureLayers } from '../../formats/w3d/w3dTextureSwaps';
+import type { TextureOverrideMessage } from '../shared/textureOverrideMessage';
 import type { DetailLevel } from '../../game/objects/detailModels';
 import type { PreloadPlan } from '../../game/objects/listPreloads';
 import type { SentScene } from '../../formats/w3d/w3dSceneTransfer';
@@ -83,7 +84,8 @@ export type ToPage =
       name: string;
       animation?: W3dAnimation;
       skeleton?: SceneSkeleton;
-    };
+    }
+  | TextureOverrideMessage;
 
 export type FromPage =
   | { kind: 'ready' }

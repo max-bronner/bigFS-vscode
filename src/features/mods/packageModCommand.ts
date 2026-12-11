@@ -14,8 +14,10 @@ import { decodeWindows1252 } from '../../core/windows1252';
 import { diagnoseIniText } from '../../services/ini/diagnoseIniText';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
+import { findBaseGameFolders } from '../../services/archives/baseGameFolders';
 import { listFiles, packFolderInto } from './modCommands';
 import { registerCommand } from '../../platform/commands';
+import { settings } from '../../platform/settings';
 
 export interface PackageRequest {
   folder: vscode.Uri;
@@ -24,6 +26,31 @@ export interface PackageRequest {
   target?: vscode.Uri;
   confirm?: boolean;
 }
+
+const getBaseFolder = async (): Promise<string | undefined> => {
+  const configured = settings.baseGameFolder.get();
+
+  if (configured) {
+    return configured;
+  }
+
+  const [picked] =
+    (await vscode.window.showOpenDialog({
+      canSelectFiles: false,
+      canSelectFolders: true,
+      openLabel: vscode.l10n.t('Use as Base Game'),
+      title: vscode.l10n.t('The install folder of the unmodded game'),
+    })) ?? [];
+
+  if (picked) {
+    await settings.baseGameFolder.update(picked.fsPath, vscode.ConfigurationTarget.Global);
+  }
+
+  return picked?.fsPath;
+};
+
+const findBaseLayers = async (): Promise<string[]> =>
+  (await getBaseFolder()) ? findBaseGameFolders() : [];
 
 const findIniErrors = async (
   files: { uri: vscode.Uri; relativePath: string }[],
@@ -78,8 +105,8 @@ const askPackageRequest = async (): Promise<PackageRequest | undefined> => {
   const name = await vscode.window.showInputBox({
     title: vscode.l10n.t('Package mod: archive name'),
     prompt:
-      vscode.l10n.t('In the game folder an archive overrides only those whose names sort after it: ! and _ sort first'),
-    value: `!${path.basename(folder.fsPath)}.big`,
+      vscode.l10n.t('In the game folder an archive overrides only those whose names sort after it: start the name with _ to sort first'),
+    value: `__${path.basename(folder.fsPath)}.big`,
     validateInput: (value) =>
       /^[^\\/:*?"<>|]+\.big$/i.test(value)
         ? undefined
@@ -110,7 +137,6 @@ const askPackageRequest = async (): Promise<PackageRequest | undefined> => {
 };
 
 export const registerPackageMod = (
-  baseLayers: () => Promise<string[]>,
   documents: SageIniDocuments,
   archiveModel: ArchiveModel,
 ): vscode.Disposable =>
@@ -125,7 +151,7 @@ export const registerPackageMod = (
         return undefined;
       }
 
-      const layers = await baseLayers();
+      const layers = await findBaseLayers();
       const listed = (await listFiles(request.folder)).filter(
         (file) => !isSkippedFromPackage(file.relativePath),
       );
@@ -184,6 +210,14 @@ export const registerPackageMod = (
         }));
 
       if (!target) {
+        return { report, packed: 0 };
+      }
+
+      if (archiveModel.isReadOnlyUri(target)) {
+        void vscode.window.showErrorMessage(
+          vscode.l10n.t('{0} was not packed: {1} is one of the game\'s own archives, which bigFS keeps read-only. Save it under another name or folder, or turn off the bigfs.protectGameArchives setting.', path.basename(target.fsPath), target.fsPath),
+        );
+
         return { report, packed: 0 };
       }
 

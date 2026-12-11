@@ -6,6 +6,7 @@ import type {
 } from '../../core/converterDialog';
 import { element } from '../shared/element';
 import { getVsCodeApi } from '../shared/vscodeApi';
+import { createCompare } from './createCompare';
 import { createForm } from './createForm';
 import type { ConverterForm } from './createForm';
 import { l10n } from '../../core/l10n';
@@ -23,6 +24,7 @@ const progressText = element('div');
 const progressBar = element('progress');
 const done = element('div', undefined, 'done');
 const log = element('div', undefined, 'log');
+const compare = element('div');
 let hasErrors = false;
 let isRunning = false;
 
@@ -77,6 +79,7 @@ const show = (content: ConverterDialogContent) => {
     messages,
     actions,
     progress,
+    compare,
   );
   showReview(content.review);
 };
@@ -124,6 +127,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToConverterDialog>) =
       progressBar.hidden = false;
       done.textContent = '';
       log.replaceChildren();
+      compare.replaceChildren();
       setRunning(true);
       break;
     case 'progress':
@@ -159,6 +163,15 @@ window.addEventListener('message', ({ data }: MessageEvent<ToConverterDialog>) =
             id: data.id,
             message: error instanceof Error ? error.message : String(error),
           }),
+      );
+      break;
+    case 'compare':
+      compare.replaceChildren(
+        createCompare(
+          data.name,
+          { width: data.before.width, height: data.before.height, pixels: new Uint8Array(data.before.pixels) },
+          { width: data.after.width, height: data.after.height, pixels: new Uint8Array(data.after.pixels) },
+        ),
       );
       break;
   }
