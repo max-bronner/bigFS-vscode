@@ -5,6 +5,7 @@ import {
   readConstItem,
   readPoolItem,
   readRegister,
+  toConstValue,
   writeRegister,
 } from '../operands';
 import type { Value } from '../value';
@@ -61,7 +62,7 @@ export const STACK_OPS: OperationGroup = {
         frame,
         typeof item === 'number' && item >= 0
           ? readRegister(vm, frame, item)
-          : item,
+          : toConstValue(frame, item),
       );
     }
     return undefined;

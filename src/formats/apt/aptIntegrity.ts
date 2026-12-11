@@ -68,6 +68,7 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
   const { characters } = movie;
   const isKind = (id: number | undefined, ...kinds: Character['type'][]) =>
     id !== undefined && kinds.includes(characters[id]?.type);
+  const imported = new Set(movie.imports.map((entry) => entry.character));
   const datName = `${name}.dat`;
   const datBytes = await access.read(datName);
   let dat = new Map<number, DatLocation>();
@@ -160,7 +161,8 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
           for (const run of parseRu(decodeWindows1252(bytes))) {
             if (
               run.style.kind === 'texture' &&
-              !isKind(run.style.character, 'image')
+              !isKind(run.style.character, 'image') &&
+              !imported.has(run.style.character)
             ) {
               report(
                 'error',

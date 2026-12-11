@@ -1,3 +1,4 @@
+import type { ConstValue } from '../aptConstant';
 import { PLACE_FLAGS } from '../aptMovie';
 import type { Matrix2, Rect } from '../aptMovie';
 
@@ -113,7 +114,7 @@ export type CharacterText = Origin & { id: number } & (
     | { type: 'unknown'; characterType: number }
   );
 
-export type ConstText = Origin & { index: number; value: string | number };
+export type ConstText = Origin & { index: number; value: ConstValue };
 export type ImportText = Origin & {
   character: number;
   movie: string;

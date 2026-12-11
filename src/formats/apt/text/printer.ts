@@ -1,3 +1,5 @@
+import { formatTypedConst } from '../aptConstant';
+import type { ConstValue } from '../aptConstant';
 import { PLACE_FLAGS } from '../aptMovie';
 import type { Rect } from '../aptMovie';
 import {
@@ -266,6 +268,13 @@ const characterLines = (character: CharacterText): string[] => {
   }
 };
 
+const constantText = (value: ConstValue): string =>
+  typeof value === 'string'
+    ? quote(value)
+    : typeof value === 'number'
+      ? String(value)
+      : `${value.type} ${formatTypedConst(value)}`;
+
 export const printMovieText = (movie: MovieText, name?: string): string =>
   [
     TEXT_HEADER,
@@ -278,8 +287,7 @@ export const printMovieText = (movie: MovieText, name?: string): string =>
     '',
     'const',
     ...movie.constants.map(
-      (item) =>
-        `  ${item.index} ${typeof item.value === 'string' ? quote(item.value) : item.value}`,
+      (item) => `  ${item.index} ${constantText(item.value)}`,
     ),
     '',
     ...movie.imports.map(

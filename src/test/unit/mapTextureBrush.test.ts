@@ -5,10 +5,12 @@ import { encodeTga } from '../../formats/texture/textureEncode';
 import type { TerrainPatch } from '../../formats/map/mapTerrain';
 import { DEFAULT_SCATTER_OPTIONS, createScatterRow } from '../../game/mapbrush/mapBrush';
 import type { MapBrush } from '../../game/mapbrush/mapBrush';
+import { getCellCliff } from '../../game/terrain/cellCliff';
 import { createTileLayout, getStampedTile } from '../../game/terrain/tileLayout';
 import { DEFAULT_BRUSH } from '../../webview/map/brush/brushCore';
 import type { TerrainToolOptions, TerrainToolValues } from '../../webview/map/terrainToolOptions';
 import type { ToolViewport } from '../../webview/map/toolViewport';
+import { createTerrainEdits } from '../../webview/map/terrainEdits';
 
 const loadPage = () => {
   const global = globalThis as { acquireVsCodeApi?: () => unknown; requestAnimationFrame?: unknown; cancelAnimationFrame?: unknown };
@@ -95,6 +97,8 @@ const createTool = (mapBrush: MapBrush | undefined, size = 4, onClasses: () => v
     textureMerge: 'outwards',
     softenMerge: 'auto',
     texturePaintMode: 'texture',
+    isMarkingCliffs: true,
+    cliffSlope: 9.8,
   };
   const options: TerrainToolOptions = { element: undefined as never, values, refresh: () => undefined, setOverlay: () => undefined };
   const getMapBrush = () => (values.mapBrushName === undefined ? undefined : listTextureBrushes(mapBrush ? [mapBrush] : []).find((each) => each.name === values.mapBrushName));
@@ -346,19 +350,39 @@ suite('Map brush in Texture', () => {
     assert.strictEqual(classAt(20, 20), 'Moss');
   });
 
-  test('the steep cells a brush stroke paints take cliff records of their new class, as any texture stroke\'s do', () => {
-    const samples = new Uint16Array(SIZE * SIZE).fill(10);
+  test('a stroke leaves a cliff face as it was, paints the ground around it and lays no faces, whether auto-paint or a map brush paints', () => {
+    for (const mapBrush of [undefined, road({ bands: undefined, texture: { textures: [{ name: 'Gravel', weight: 100 }], edge: 'hard', radiusScale: 1 } })]) {
+      const samples = new Uint16Array(SIZE * SIZE).fill(10);
 
-    samples.fill(10 + FACE, 21 * SIZE);
-    setPage(CLASSES, samples);
+      samples.fill(10 + FACE, 21 * SIZE);
+      setPage(CLASSES, samples);
 
-    const { stroke } = createTool(road({ bands: undefined, texture: { textures: [{ name: 'Gravel', weight: 100 }], edge: 'hard', radiusScale: 1 } }));
-    const { cliffs, cliffRecords } = state.terrain!.textures!;
+      const textures = state.terrain!.textures!;
+      const records = textures.cliffRecords as MapCliffRecord[];
+      const face = 20 * SIZE + 20;
+      const record: MapCliffRecord = { tile: GRASS.firstTile << 2, uvs: [0, 0.5, 0.25, 0.5, 0.25, 0, 0, 0], flip: 0, unknown: 0 };
+      const tile = textures.tiles[face];
+      const paintedClass = mapBrush ? 'Gravel' : 'Mud';
 
-    stroke([200, 200]);
-    assert.strictEqual(classAt(20, 20), 'Gravel');
-    assert.ok(cliffs[20 * SIZE + 20] > 0, 'the face cell takes a record');
-    assert.strictEqual(layout.getCell((cliffRecords as MapCliffRecord[])[cliffs[20 * SIZE + 20] - 1].tile)?.textureClass, CLASSES.indexOf(GRAVEL));
+      records.push(record);
+      (textures.cliffs as Uint32Array)[face] = 1;
+
+      const isFaceAsItWas = () =>
+        textures.tiles[face] === tile &&
+        textures.cliffs[face] === 1 &&
+        records.length === 1 &&
+        records[0] === record &&
+        getCellCliff(layout, records, 1, layout.getCell(tile)?.textureClass)?.textureClass === CLASSES.indexOf(GRASS);
+      const { sent, handler, pointer } = createTool(mapBrush);
+
+      handler.pointerdown!(pointer(200, 200));
+      assert.ok(isFaceAsItWas(), `${paintedClass}: the face is as it was while the stroke is held`);
+      assert.deepStrictEqual([classAt(19, 20), classAt(21, 20), classAt(20, 18)], [paintedClass, paintedClass, paintedClass], `${paintedClass}: the cells around it take the paint`);
+      assert.deepStrictEqual([textures.cliffs[face - 1], textures.cliffs[face + 1]], [0, 0], `${paintedClass}: the steep cells beside it take no face`);
+      handler.pointerup!(pointer(200, 200));
+      assert.ok(isFaceAsItWas(), `${paintedClass}: the face is as it was after release`);
+      assert.strictEqual(sent[0].patch.cliffRecords, undefined, `${paintedClass}: the patch lays no records`);
+    }
   });
 
   test('the cursor shows the brush\'s band rings at the Texture tool\'s size, and none with the class picked', () => {
@@ -433,5 +457,118 @@ suite('Brush strokes keep up with the pointer', () => {
       assert.strictEqual(classAt(x, 25), 'Moss', `the verge at ${x}`);
       assert.strictEqual(classAt(x, 15), 'Moss', `the other verge at ${x}`);
     }
+  });
+});
+
+suite('Cliff slope in the Terrain tool', () => {
+  const getSteepest = () => {
+    const { samples } = state.heights!;
+    let steepest = 0;
+
+    for (let y = 0; y < SIZE - 1; y++) {
+      for (let x = 0; x < SIZE - 1; x++) {
+        const corners = [samples[y * SIZE + x], samples[y * SIZE + x + 1], samples[(y + 1) * SIZE + x], samples[(y + 1) * SIZE + x + 1]];
+
+        steepest = Math.max(steepest, Math.max(...corners) - Math.min(...corners));
+      }
+    }
+    return steepest;
+  };
+  const countImpassable = () => state.terrain!.passability!.flags.filter((flags) => flags & 1).length;
+  const raise = (isMarkingCliffs: boolean, cliffSlope: number) => {
+    setPage();
+
+    const { sent, stroke, values } = createTool(undefined);
+
+    Object.assign(values, { subTool: 'raise', isMarkingCliffs, cliffSlope, brush: { ...values.brush, strength: 1 } });
+    for (let count = 0; count < 4; count++) {
+      stroke([200, 200]);
+    }
+    return sent;
+  };
+
+  test("a sculpt stroke marks cliffs by the options' slope, sends it unless it is the game's, and sends 0 with Mark cliffs off", () => {
+    const sent = raise(true, 9.8);
+    const steepest = getSteepest();
+
+    assert.ok(steepest > 9.8 && steepest < 499, `the raise climbs ${steepest} a cell`);
+    assert.ok(countImpassable() > 0, "the game's slope marks the raised edge");
+    assert.strictEqual(sent[0].patch.cliffRange, undefined, "the game's slope is the store's default");
+
+    const gentler = raise(true, Math.ceil(steepest) + 1);
+
+    assert.strictEqual(countImpassable(), 0, 'a slope above the steepest marks nothing');
+    assert.strictEqual(gentler[0].patch.cliffRange, Math.ceil(steepest) + 1);
+
+    const unmarked = raise(false, 9.8);
+
+    assert.strictEqual(countImpassable(), 0, 'Mark cliffs off leaves passability alone');
+    assert.strictEqual(unmarked[0].patch.cliffRange, 0);
+
+    const posted: { patch: TerrainPatch }[] = [];
+    const edits = createTerrainEdits({
+      getHeights: () => state.heights,
+      getTerrain: () => state.terrain,
+      post: (message) => posted.push(message as { patch: TerrainPatch }),
+      onChange: () => undefined,
+      onRefused: () => undefined,
+    });
+
+    edits.send(unmarked[0].patch, 'Raise terrain');
+    assert.strictEqual(posted[0].patch.cliffRange, 0);
+  });
+
+  test('with Place cliffs automatically off a sculpt stroke lays no cliff faces and leaves those there alone', () => {
+    const raiseWall = (isMarkingCliffs: boolean) => {
+      const samples = new Uint16Array(SIZE * SIZE).fill(10);
+
+      for (let y = 0; y < SIZE; y++) {
+        samples.fill(10 + FACE, y * SIZE + 22, (y + 1) * SIZE);
+      }
+      setPage(CLASSES, samples);
+
+      const cliffs = state.terrain!.textures!.cliffs as Uint32Array;
+      const cliffRecords = state.terrain!.textures!.cliffRecords;
+
+      cliffs[20 * SIZE + 20] = 1;
+      (cliffRecords as MapCliffRecord[]).push({ tile: GRASS.firstTile << 2, uvs: [0, 0, 1, 0, 1, 1, 0, 1], flip: 0, unknown: 0 });
+
+      const { sent, stroke, values } = createTool(undefined);
+
+      Object.assign(values, { subTool: 'raise', isMarkingCliffs, brush: { ...values.brush, strength: 1 } });
+      stroke([200, 200]);
+      return { sent, cliffs, cliffRecords };
+    };
+
+    const marked = raiseWall(true);
+
+    assert.ok(marked.sent.some(({ patch }) => Array.from(patch.cliffs ?? []).some((index) => index > 1)), 'on, the step the stroke moved takes cliff records');
+
+    const unmarked = raiseWall(false);
+
+    assert.ok(unmarked.sent.every(({ patch }) => patch.cliffs === undefined && patch.cliffRecords === undefined));
+    assert.deepStrictEqual(Array.from(unmarked.cliffs).filter((index) => index > 0), [1], 'only the face there, with its record');
+    assert.strictEqual(unmarked.cliffs[20 * SIZE + 20], 1);
+    assert.strictEqual(unmarked.cliffRecords.length, 1);
+  });
+
+  test('a ramp steeper than the slope is warned of only while Mark cliffs is on', () => {
+    const notify = (isMarkingCliffs: boolean) => {
+      const samples = new Uint16Array(SIZE * SIZE).fill(10);
+
+      for (let y = 0; y < SIZE; y++) {
+        samples.fill(10 + FACE, y * SIZE + 24, (y + 1) * SIZE);
+      }
+      setPage(CLASSES, samples);
+
+      const { notices, stroke, values } = createTool(undefined);
+
+      Object.assign(values, { subTool: 'ramp', isMarkingCliffs });
+      stroke([220, 200], [260, 200]);
+      return notices;
+    };
+
+    assert.match(notify(true).join('\n'), /This ramp climbs/);
+    assert.doesNotMatch(notify(false).join('\n'), /This ramp climbs/);
   });
 });

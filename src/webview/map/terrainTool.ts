@@ -129,17 +129,19 @@ export const createTerrainTool = (host: TerrainToolHost): TerrainTool => {
     }
   };
 
+  const getCliffRange = () => (host.options.values.isMarkingCliffs ? host.options.values.cliffSlope : 0);
+
   const recomputeCliffs = (grid: SculptGrid, rect: CellRect) => {
     const flags = state.terrain?.passability?.flags;
 
     if (stroke?.flags && flags) {
-      recomputeCliffPlane(stroke.samples, stroke.flags, grid.samples as ArrayLike<number>, flags, grid.width, grid.height, rect, getScale());
+      recomputeCliffPlane(stroke.samples, stroke.flags, grid.samples as ArrayLike<number>, flags, grid.width, grid.height, rect, getScale(), getCliffRange());
       touch(growRect(rect, 1, grid.width, grid.height));
     }
   };
 
   const isRampTooSteep = (from: BrushPoint, to: BrushPoint, fromHeight: number, toHeight: number) =>
-    getRampSlope({ from, to, fromHeight, toHeight }) * getScale() > CLIFF_RANGE;
+    getCliffRange() > 0 && getRampSlope({ from, to, fromHeight, toHeight }) * getScale() > getCliffRange();
 
   const warnAboveLakes = (rect: CellRect, before: ArrayLike<number>) => {
     const heights = state.heights;
@@ -323,7 +325,7 @@ export const createTerrainTool = (host: TerrainToolHost): TerrainTool => {
         if (isRampTooSteep(done.ramp.from, at, done.ramp.fromHeight, toHeight)) {
           const slope = getRampSlope({ from: done.ramp.from, to: at, fromHeight: done.ramp.fromHeight, toHeight }) * getScale();
 
-          host.notify(l10n.t('This ramp climbs {0} a cell, more than the {1} units can climb: its cells are impassable', slope.toFixed(1), CLIFF_RANGE));
+          host.notify(l10n.t('This ramp climbs {0} a cell, more than the cliff slope of {1}: its cells are impassable', slope.toFixed(1), getCliffRange()));
         }
       }
       stroke = undefined;
@@ -340,6 +342,7 @@ export const createTerrainTool = (host: TerrainToolHost): TerrainTool => {
           const textures = state.terrain?.textures;
           const cliffs =
             textures &&
+            host.options.values.isMarkingCliffs &&
             relaySculptedCliffRecords(
               grid,
               done.samples,
@@ -356,7 +359,9 @@ export const createTerrainTool = (host: TerrainToolHost): TerrainTool => {
           if (cliffs) {
             host.onChange(rect);
           }
-          host.send({ rect, heights, ...cliffs }, SCULPT_LABELS[done.subTool]);
+          const cliffRange = getCliffRange();
+
+          host.send({ rect, heights, ...cliffs, ...(cliffRange !== CLIFF_RANGE && { cliffRange }) }, SCULPT_LABELS[done.subTool]);
           warnAboveLakes(rect, done.samples);
         }
         return;

@@ -548,8 +548,8 @@ where the stroke starts, or the one **I** picks under the pointer; **Clamp to
 buildable** keeps the ground under the brush within the height a building
 allows), **Smooth**, **Noise** (its **Scale** in cells and a **Seed**: the same
 seed lays the same hills), **Ramp** (drag from the foot to the top; the line
-turns red, and a note says so, when it climbs more than 9.8 a cell, steeper
-than units can climb) and **Passability**, which paints **Impassable**, **Passable**
+turns red, and a note says so, when it climbs more than the cliff slope a
+cell) and **Passability**, which paints **Impassable**, **Passable**
 (clears impassable and sets extra passable, which the game reads as
 overriding a cliff), **Impassable to players**, **Narrow passage**, **Not
 taintable** or **Flammability** (Grass, Highly flammable, Undefined), each
@@ -559,8 +559,17 @@ lowers, paint clears). **Size** runs 1 to 64 cells (8), **Strength** 1 to 100%
 strength, Alt+wheel size, **I** picks, Escape gives the stroke up. Each stroke
 is one undo step (*Raise terrain*, *Paint impassable*, *Clear narrow
 passage*), objects on the ground move with it, and a height stroke updates
-the impassable plane where the 9.8 cliff rule's answer changes, keeping
-cells painted by hand. A stroke that raises the ground above a lake's surface
+the impassable plane where the cliff rule's answer changes, keeping
+cells painted by hand. The rule is the game's, a cell whose corners differ by
+more than 9.8. The **Cliffs ▾** menu in the top bar, shown while you sculpt
+or paint a texture, holds **Place cliffs automatically** (on by default: a sculpt
+or ramp stroke makes the cells it steepens past the slope impassable and lays
+their cliff faces, and levels them back; off, it lays no cliffs at all, and
+the impassable cells and cliff faces already there stay as they are until
+you paint them passable or take the faces away), **Cliff slope**, the number
+that rule uses (shown but disabled while the box is off), and **Cliff
+texture**. The box and the slope apply to your strokes until the map editor
+is closed. A stroke that raises the ground above a lake's surface
 inside it says so. Heights stay within what the map stores (0 to 65535). Maps
 whose `BlendTileData` is older than version 9, which the game works its
 cliffs out for again, refuse with *Map version too old to edit terrain*.
@@ -632,16 +641,23 @@ only. When the tool's options do not fit the top bar, they wrap onto a
 second row.
 
 A map has one cliff texture, which every cliff face draws whatever texture
-its cell is painted with: **Cliff texture** in Texture's options shows it and
-picks another of the map's classes, or **None**, which takes every cliff
+its cell is painted with. A texture stroke leaves the cells that show a
+face alone, so painting never covers a cliff, and lays no faces of its own:
+**Cliff face** below or sculpting lays them. **Cliff texture**, in the
+**Cliffs ▾** menu and in Texture's options alike, shows it with its
+thumbnail and opens a list like Texture's own: **None**, the map's classes
+with their thumbnails, and a search of terrain.ini for any other terrain
+type, which it adds to
+the map within the texture budget (or says why it cannot, as **Add
+texture…** does), or **None**, which takes every cliff
 record away as a map WorldBuilder saved with no cliff texture has none, as
 one undo step (*Set cliff texture*). After None, strokes lay no cliff records
 until a texture is picked again. **Paint** says what a stroke paints:
 **Texture**, **Cliff face**, which lays cliff faces on the steep cells under
 the brush that have none, or **No cliff face**, which takes them away so those
 cells draw their own texture stretched, as many steep slopes in the shipped
-maps do; Shift turns the two round. A cell without a face stays so until a
-texture stroke paints it or a height stroke moves its corners.
+maps do; Shift turns the two round. A cell without a face stays so until
+**Cliff face** lays it again or a height stroke moves its corners.
 
 **Soften edges**, the last entry of the Terrain list, takes the hard texture
 edges out of the ground under the brush without changing which texture any

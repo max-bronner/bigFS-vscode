@@ -324,6 +324,46 @@ suite('APT document', () => {
     }
   });
 
+  test('a shape not beside the movie is read from its own geometry folder, never another movie\'s', async () => {
+    const fixture = createFixture();
+    const { EntryLocator } = requireWithVscode(
+      fixture.api,
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      () => require('../../services/entryLocator') as typeof import('../../services/entryLocator'),
+    );
+    const hold = (path: string, text: string) => {
+      const uri = Uri.parse(`file:/game/${path}`);
+
+      fixture.files.set(uri.toString(), Buffer.from(text));
+      return { winner: { ref: { kind: 'loose', uri } } };
+    };
+    const folder = (name: string, node: object) => ({ children: new Map([[name, node]]) });
+    const others = hold('other_geometry/1.ru', 'other');
+    const own = hold('menu_geometry/2.ru', 'own');
+    const gameView = {
+      onDidChange: subscribe,
+      getRoot: async () => ({
+        children: new Map([
+          ['other_geometry', folder('1.ru', others)],
+          ['menu_geometry', folder('2.ru', own)],
+        ]),
+      }),
+      getNames: async () => new Map([['1.ru', others], ['2.ru', own]]),
+    };
+    const locator = new EntryLocator(
+      { whenReady: async () => undefined, onDidChangeArchive: subscribe } as never,
+      gameView as never,
+    );
+    const document = await fixture.modules.document.AptDocument.open(
+      Uri.parse(MOVIE) as unknown as vscode.Uri,
+      locator,
+      fixture.tools as never,
+    );
+
+    assert.strictEqual(await document.readBeside('Menu_geometry/1.ru'), undefined);
+    assert.strictEqual(String(await document.readBeside('Menu_geometry/2.ru')), 'own');
+  });
+
   test('scripts that start inside one another are not each decoded in full', async () => {
     const overlapping = buildOverlappingScripts();
     const { movie } = await (await createFixture(overlapping).open()).build();

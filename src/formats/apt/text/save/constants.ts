@@ -1,4 +1,5 @@
-import type { ConstItem } from '../../aptMovie';
+import { isSameConst, isTypedConst } from '../../aptConstant';
+import { createConstItem } from '../../aptMovie';
 import type { MovieText } from '../textModel';
 import type { SaveSession } from './saveSession';
 import { TextSaveError } from './textSaveError';
@@ -19,20 +20,18 @@ export const saveConstants = (
   after.constants.forEach((item, index) => {
     const was = before.constants[index];
 
-    if (was && was.value !== item.value) {
-      const change = { index, value: item.value };
-
-      session.changeConstant(change);
+    if (was && !isSameConst(was.value, item.value)) {
+      session.changeConstant({
+        index,
+        value: item.value,
+        ...(isTypedConst(was.value) &&
+          typeof item.value === 'number' && { asRegister: true }),
+      });
     }
   });
   session.addConstants(
     after.constants
       .slice(before.constants.length)
-      .map(
-        (item): ConstItem =>
-          typeof item.value === 'string'
-            ? { kind: 'string', value: item.value, offset: 0 }
-            : { kind: 'number', value: item.value },
-      ),
+      .map((item) => createConstItem(item.value)),
   );
 };

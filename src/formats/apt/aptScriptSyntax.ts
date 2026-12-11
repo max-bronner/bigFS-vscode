@@ -1,3 +1,6 @@
+import { formatTypedConst, isTypedConstType } from './aptConstant';
+import type { ConstValue, TypedConst } from './aptConstant';
+
 export type Operand =
   | { k: 'num'; v: number }
   | { k: 'str'; v: string }
@@ -13,6 +16,7 @@ export type Expr =
   | { k: 'num'; v: number; hex?: boolean }
   | { k: 'kw'; v: Keyword }
   | { k: 'reg'; n: number }
+  | { k: 'const'; v: TypedConst }
   | { k: 'var'; name: string }
   | { k: 'eval'; name: Expr }
   | { k: 'member'; obj: Expr; name: string }
@@ -50,7 +54,7 @@ export type Stmt =
   | { k: 'label'; name: string }
   | { k: 'return'; e: Expr }
   | { k: 'func'; def: FuncDef }
-  | { k: 'pool'; items: (string | number)[] }
+  | { k: 'pool'; items: ConstValue[] }
   | { k: 'block'; cond: Expr; then: Stmt[]; else?: Stmt[] }
   | { k: 'while'; cond: Expr; body: Stmt[] };
 
@@ -86,7 +90,8 @@ const KEYWORDS = new Set([
 export const isPlainName = (name: string): boolean =>
   /^[A-Za-z_$][\w$]*$/.test(name) &&
   !KEYWORDS.has(name) &&
-  !/^\$r\d+$/.test(name);
+  !/^\$r\d+$/.test(name) &&
+  !(name.startsWith('$') && isTypedConstType(name.slice(1)));
 
 export const quoteText = (text: string, mark = '"'): string =>
   `${mark}${text.replace(/[\\"`\x00-\x1f\x7f-\xff]/g, (char) =>
@@ -100,6 +105,9 @@ export const quoteText = (text: string, mark = '"'): string =>
             ? '\\t'
             : `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`,
   )}${mark}`;
+
+const printTypedConst = (value: TypedConst): string =>
+  `$${value.type}(${formatTypedConst(value)})`;
 
 const printName = (name: string): string =>
   isPlainName(name) ? name : quoteText(name, '`');
@@ -179,6 +187,8 @@ export const printExpr = (expr: Expr, parent = 0): string => {
       return expr.v;
     case 'reg':
       return `$r${expr.n}`;
+    case 'const':
+      return printTypedConst(expr.v);
     case 'var':
       return printName(expr.name);
     case 'eval':
@@ -284,7 +294,11 @@ const printStatement = (stmt: Stmt, indent: string): string => {
     case 'pool':
       return `constants ${stmt.items
         .map((item) =>
-          typeof item === 'string' ? quoteText(item) : printNumber(item),
+          typeof item === 'string'
+            ? quoteText(item)
+            : typeof item === 'number'
+              ? printNumber(item)
+              : printTypedConst(item),
         )
         .join(', ')};`;
     case 'block': {

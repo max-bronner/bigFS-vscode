@@ -1,3 +1,4 @@
+import type { ConstValue } from '../../../formats/apt/aptConstant';
 import type { AptInstruction } from '../../../formats/apt/aptBytecode';
 import type { Instance } from '../instance';
 import type { PageMovie } from '../protocol';
@@ -30,7 +31,7 @@ export interface EngineVm extends NativeHost {
 export interface Frame {
   movie: PageMovie;
   scope: Scope;
-  pool: Value[];
+  pool: ConstValue[];
   self: Value;
   target?: Instance;
   base?: Instance;

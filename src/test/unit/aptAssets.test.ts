@@ -78,4 +78,42 @@ suite('APT files beside the movie', () => {
       'the third row lands where it was, padding to its right',
     );
   });
+
+  test("a BFME1 .dat keeps its form, and a new texture is written in it", () => {
+    const { image, movieOffset } = createMovie();
+    const { id, files } = addTexture(
+      image,
+      movieOffset,
+      'Menu',
+      '; File created automatically by AptToBigc.pl\r\n101=218 39 (256 64)\r\n',
+      { width: 5, height: 3, pixels: new Uint8Array(60) },
+    );
+    const lines = String.fromCharCode(...files.get('Menu.dat')!).split('\r\n');
+
+    assert.deepStrictEqual(
+      lines.filter((line) => line && !line.startsWith(';')),
+      [`${id}=5 3 (8 4)`, '101=218 39 (256 64)'],
+    );
+    assert.strictEqual(lines[0], '; File created automatically by AptToBigc.pl');
+  });
+
+  test('a BFME1 .dat with no image yet, only its opening comment, takes the first in its form', () => {
+    const { image, movieOffset } = createMovie();
+    const { id, files } = addTexture(
+      image,
+      movieOffset,
+      'Menu',
+      '; File created automatically by AptToBigc.pl\r\n; Used to remember original sizes of textures since it is needed\r\n; in calculations to set the UV coords.\r\n',
+      { width: 5, height: 3, pixels: new Uint8Array(60) },
+    );
+    const lines = String.fromCharCode(...files.get('Menu.dat')!).split('\r\n');
+
+    assert.deepStrictEqual(lines, [
+      '; File created automatically by AptToBigc.pl',
+      '; Used to remember original sizes of textures since it is needed',
+      '; in calculations to set the UV coords.',
+      `${id}=5 3 (8 4)`,
+      '',
+    ]);
+  });
 });

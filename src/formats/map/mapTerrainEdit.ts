@@ -101,6 +101,10 @@ const CELL_FIELDS = ['heights', 'tiles', 'blends', 'extraBlends', 'cliffs', 'pla
 export const toTerrainPatch = (patch: TerrainPatch): TerrainPatch => {
   const out: TerrainPatch = { rect: patch.rect, planeMask: patch.planeMask };
 
+  if (patch.cliffRange !== undefined) {
+    out.cliffRange = patch.cliffRange;
+  }
+
   for (const field of CELL_FIELDS) {
     const values: unknown = patch[field];
 

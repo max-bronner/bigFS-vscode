@@ -1,4 +1,4 @@
-import { PAINTED_BIT, TERRAIN_PLANES, isCliffCell } from '../../../formats/map/mapTerrain';
+import { CLIFF_RANGE, PAINTED_BIT, TERRAIN_PLANES, isCliffCell } from '../../../formats/map/mapTerrain';
 import type { BrushFootprint, CellRect } from './brushCore';
 import { l10n } from '../../../core/l10n';
 
@@ -84,7 +84,12 @@ export const recomputeCliffPlane = (
   height: number,
   rect: CellRect,
   scale: number,
+  cliffRange = CLIFF_RANGE,
 ): void => {
+  if (cliffRange <= 0) {
+    return;
+  }
+
   const x0 = Math.max(rect.x - 1, 0);
   const y0 = Math.max(rect.y - 1, 0);
   const x1 = Math.min(rect.x + rect.width - 1, width - 2);
@@ -100,8 +105,8 @@ export const recomputeCliffPlane = (
         continue;
       }
 
-      const isCliff = isCliffCell(sampleAfter, scale, x, y);
-      const isBlocked = isCliff === isCliffCell(sampleBefore, scale, x, y) ? (beforeFlags[index] & 1) !== 0 : isCliff;
+      const isCliff = isCliffCell(sampleAfter, scale, x, y, cliffRange);
+      const isBlocked = isCliff === isCliffCell(sampleBefore, scale, x, y, cliffRange) ? (beforeFlags[index] & 1) !== 0 : isCliff;
 
       flags[index] = isBlocked ? flags[index] | 1 : flags[index] & ~1;
     }

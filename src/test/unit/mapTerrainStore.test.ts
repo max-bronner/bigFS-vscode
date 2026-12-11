@@ -17,7 +17,7 @@ import {
   writeHeightMapData,
   type MapTerrain,
 } from '../../formats/map/mapTerrain';
-import { getMapTerrain, withTerrain } from '../../formats/map/mapTerrainEdit';
+import { getMapTerrain, toTerrainPatch, withTerrain } from '../../formats/map/mapTerrainEdit';
 import { recomputeCliffPlane } from '../../webview/map/brush/passabilityPaint';
 import { buildMap } from './mapSynth';
 
@@ -246,6 +246,16 @@ suite('Map terrain store', () => {
     }
     assert.strictEqual(isPlaneSet(above, TERRAIN_PLANES.impassable, 2, 2), false);
     assert.strictEqual(isPlaneSet(applyTerrainPatch(above, { rect: { x: 1, y: 1, width: 1, height: 1 }, heights: [1000] }), 0, 0, 0), false);
+  });
+
+  test("a patch's own cliff slope decides which cells turn impassable, and 0 turns none", () => {
+    const terrain = getMapTerrain(parseMap(buildTerrainBody({ width: 4, height: 4, heights: new Uint16Array(16).fill(1000), isRuleCliffPlane: true })));
+    const isCliff = (height: number, cliffRange: number) =>
+      isPlaneSet(applyTerrainPatch(terrain, toTerrainPatch({ rect: { x: 1, y: 1, width: 1, height: 1 }, heights: [height], cliffRange })), TERRAIN_PLANES.impassable, 1, 1);
+
+    assert.strictEqual(isCliff(1251, 20), false);
+    assert.strictEqual(isCliff(1200, 5), true);
+    assert.strictEqual(isCliff(1251, 0), false);
   });
 
   test('a height change keeps the impassable plane of cells whose slope stays on the same side of the rule', () => {

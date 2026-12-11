@@ -1,4 +1,7 @@
+import type { MapTextureClass } from '../../../formats/map/mapBlendTiles';
+import { describeTextureBudgetRefusal } from '../../../formats/map/mapTextureClasses';
 import type { TextureClassWidthMessage } from '../protocol';
+import { countTextureTiles } from '../texturePicker';
 
 export type ClassWidthAnswer = { width: number } | { refusal: string };
 
@@ -70,4 +73,36 @@ export const createClassWidths = (post: (names: string[]) => void): ClassWidths 
   };
 
   return widths;
+};
+
+export interface ClassAddPlan {
+  added: MapTextureClass[];
+  refusal?: { name: string; reason: string };
+}
+
+export const planClassAdds = (classes: readonly MapTextureClass[], names: readonly string[], widths: Pick<ClassWidths, 'get'>): ClassAddPlan => {
+  const added: MapTextureClass[] = [];
+  let tileCount = countTextureTiles(classes);
+
+  for (const name of names) {
+    const answer = widths.get(name);
+
+    if (!answer) {
+      continue;
+    }
+
+    if ('refusal' in answer) {
+      return { added, refusal: { name, reason: answer.refusal } };
+    }
+
+    const { width } = answer;
+    const reason = describeTextureBudgetRefusal(classes.length + added.length, tileCount, width);
+
+    if (reason) {
+      return { added, refusal: { name, reason } };
+    }
+    added.push({ firstTile: tileCount, tileCount: width * width, width, name });
+    tileCount += width * width;
+  }
+  return { added };
 };

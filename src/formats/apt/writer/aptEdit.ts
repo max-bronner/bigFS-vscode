@@ -1,3 +1,4 @@
+import type { ConstValue } from '../aptConstant';
 import type { Matrix2, Rect } from '../aptMovie';
 import type { FrameSpec } from '../aptTimeline';
 import type { TimelineOperation } from '../aptTimelineEdits';
@@ -57,7 +58,8 @@ export interface TextRecordChange {
 
 export interface ConstItemChange {
   index: number;
-  value: string | number;
+  value: ConstValue;
+  asRegister?: boolean;
 }
 
 export type AptEdit =

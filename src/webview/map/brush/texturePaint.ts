@@ -2,7 +2,6 @@ import type { MapBlendRecord, MapCliffRecord, MapTextureClass } from '../../../f
 import { PAINTED_CLIFF_VERSION, TOO_OLD_TO_EDIT } from '../../../formats/map/mapTerrain';
 import type { TerrainPatch } from '../../../formats/map/mapTerrain';
 import type { MapEdit } from '../../../formats/map/mapEdit';
-import { describeTextureBudgetRefusal } from '../../../formats/map/mapTextureClasses';
 import { getFractalNoise } from '../../../game/mapgen/noise';
 import { findAutoPaintRule, readCellGround } from '../../../game/terrain/autoPaint';
 import type { AutoPaintRule } from '../../../game/terrain/autoPaint';
@@ -14,15 +13,16 @@ import { softenEdges } from '../../../game/terrain/softenEdges';
 import type { BrushMerge, MapBrush } from '../../../game/mapbrush/mapBrush';
 import { getMixSeed, isMixEmpty, pickBandedClass, pickMixedClass, resolveTextureMix } from '../../../game/terrain/textureMix';
 import type { TextureMix } from '../../../game/terrain/textureMix';
+import { getCellCliff } from '../../../game/terrain/cellCliff';
 import { createTileLayout, getStampedTile } from '../../../game/terrain/tileLayout';
 import type { TileLayout } from '../../../game/terrain/tileLayout';
 import type { HeightsView, TerrainView } from '../protocol';
-import { countTextureTiles } from '../texturePicker';
 import { createBandRuler } from './bandRuler';
 import type { BandRuler } from './bandRuler';
 import { getFootprint, joinRects } from './brushCore';
 import type { BrushFootprint, BrushSettings, CellRect } from './brushCore';
 import type { BrushPoint, BrushStrokeTarget, StrokeWait } from './brushEngine';
+import { planClassAdds } from './classWidths';
 import type { ClassWidths } from './classWidths';
 import { relayCliffRecords } from './terrainSculpt';
 import { l10n } from '../../../core/l10n';
@@ -430,47 +430,16 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
       return l10n.t('Add {0} to the map\'s textures first', resolved.missing[0]);
     }
 
-    const classes = getClasses();
-    let classCount = classes.length;
-    let tileCount = countTextureTiles(classes);
+    const { refusal } = planClassAdds(getClasses(), resolved.missing, widths);
 
-    for (const name of resolved.missing) {
-      const answer = widths.get(name);
-
-      if (!answer) {
-        continue;
-      }
-
-      if (!('width' in answer)) {
-        return l10n.t('This map brush paints {0}, which the map cannot take: {1}', name, answer.refusal);
-      }
-
-      const refusal = describeTextureBudgetRefusal(classCount, tileCount, answer.width);
-
-      if (refusal) {
-        return l10n.t('This map brush paints {0}, which the map cannot take: {1}', name, refusal);
-      }
-      classCount++;
-      tileCount += answer.width * answer.width;
-    }
-    return undefined;
+    return refusal && l10n.t('This map brush paints {0}, which the map cannot take: {1}', refusal.name, refusal.reason);
   };
 
   const addMissingClasses = (missing: readonly string[]): AddedClasses | undefined => {
     const before = getClasses();
-    const added: MapTextureClass[] = [];
-    let firstTile = countTextureTiles(before);
+    const { added, refusal } = host.classWidths ? planClassAdds(before, missing, host.classWidths) : { added: [] };
 
-    for (const name of missing) {
-      const answer = host.classWidths?.get(name);
-
-      if (!answer || !('width' in answer)) {
-        return undefined;
-      }
-      added.push({ firstTile, tileCount: answer.width * answer.width, width: answer.width, name });
-      firstTile += answer.width * answer.width;
-    }
-    if (!added.length) {
+    if (refusal || !added.length || added.length !== missing.length) {
       return undefined;
     }
     host.setTextureClasses!([...before, ...added]);
@@ -551,6 +520,12 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
     const rules = getRules();
     const byRules = mix ? pickByMix(mix, ruler) : rules.length ? pickByRules(rules) : undefined;
     const textureClass = host.getTextureClass()!;
+    const cliffRecords = (host.getTerrain()?.textures?.cliffRecords ?? []) as MapCliffRecord[];
+    const isFace = (at: number) => {
+      const index = pass.readBefore('cliffs', at);
+
+      return index > 0 && !!getCellCliff(pass.layout, cliffRecords, index, pass.layout.getCell(pass.readBefore('tiles', at))?.textureClass);
+    };
     let changed: CellRect;
 
     try {
@@ -558,7 +533,7 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
         const weight = weights[(y - rect.y) * rect.width + x - rect.x];
         const isPainted = pass.edge === 'noise' ? isNoisePainted(weight, x, y, noise.scale, noise.seed) : weight > 0;
 
-        if (!isPainted) {
+        if (!isPainted || isFace(y * pass.width + x)) {
           return undefined;
         }
 
@@ -649,13 +624,7 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
         return;
       }
 
-      const cliffRecords = relayCliffs(done.pass, done.dirty);
-
-      if (cliffRecords) {
-        host.onChange(done.dirty);
-      }
-
-      const patch = toPatch(done.pass, done.dirty, done.recordsFrom, cliffRecords);
+      const patch = toPatch(done.pass, done.dirty, done.recordsFrom);
 
       if (!patch) {
         takeBackClasses(done.added);

@@ -1,3 +1,5 @@
+import { isTypedConstType, parseTypedConst } from './aptConstant';
+import type { ConstValue, TypedConst, TypedConstType } from './aptConstant';
 import {
   Expr,
   FuncDef,
@@ -233,6 +235,30 @@ export const parseScript = (source: string): Stmt[] => {
 
   const isRegisterName = (text: string) => /^\$r\d+$/.test(text);
 
+  const typedConstName = (token: Token): TypedConstType | undefined => {
+    const type = token.text.slice(1);
+
+    return token.kind === 'name' &&
+      token.text.startsWith('$') &&
+      isTypedConstType(type)
+      ? type
+      : undefined;
+  };
+
+  const typedConst = (type: TypedConstType): TypedConst => {
+    expect('(');
+
+    const sign = accept('-') ? '-' : '';
+    const token = next();
+    const value =
+      parseTypedConst(type, sign + token.text) ??
+      fail(l10n.t('{0} is not a value of a {1} constant', sign + token.text, type), token);
+
+    expect(')');
+
+    return value;
+  };
+
   const operand = (): Operand => {
     const token = peek();
 
@@ -392,8 +418,14 @@ export const parseScript = (source: string): Stmt[] => {
         return { k: 'var', name: token.value as string };
       case 'end':
         return fail(l10n.t('Unexpected end of script'), token);
-      case 'name':
+      case 'name': {
+        const type = typedConstName(token);
+
+        if (type && is('(')) {
+          return { k: 'const', v: typedConst(type) };
+        }
         break;
+      }
       case 'punct':
         if (token.text === '(') {
           const inner = expression();
@@ -625,14 +657,18 @@ export const parseScript = (source: string): Stmt[] => {
         case 'constants': {
           next();
 
-          const items: (string | number)[] = [];
+          const items: ConstValue[] = [];
 
           while (!accept(';')) {
             const item = peek();
+            const type = typedConstName(item);
 
             if (item.kind === 'string') {
               next();
               items.push(item.value as string);
+            } else if (type) {
+              next();
+              items.push(typedConst(type));
             } else {
               items.push(signed());
             }

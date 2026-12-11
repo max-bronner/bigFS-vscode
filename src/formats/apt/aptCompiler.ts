@@ -4,8 +4,10 @@ import {
   OPCODE_BY_NAME,
   getOperandShape,
 } from './aptBytecode';
+import { isSameConst } from './aptConstant';
+import type { ConstValue, TypedConst } from './aptConstant';
 import { OPERATORS, STACK_EFFECT } from './aptDecompiler';
-import { ConstItem } from './aptMovie';
+import { ConstItem, createConstItem } from './aptMovie';
 import { Expr, FuncDef, Keyword, Operand, Stmt } from './aptScriptSyntax';
 import { AptImage } from './writer/aptImage';
 import { l10n } from '../../core/l10n';
@@ -44,22 +46,16 @@ export class CompileError extends Error {}
 class ConstTable {
   public constructor(public readonly items: ConstItem[]) {}
 
-  public getOrAddIndex(value: string | number): number {
+  public getOrAddIndex(value: ConstValue): number {
     const found = this.items.findIndex((item) =>
-      typeof value === 'string'
-        ? item.kind === 'string' && item.value === value
-        : item.kind === 'number' && item.value === value,
+      isSameConst(item.value, value),
     );
 
     if (found >= 0) {
       return found;
     }
 
-    this.items.push(
-      typeof value === 'string'
-        ? { kind: 'string', value, offset: -1 }
-        : { kind: 'number', value },
-    );
+    this.items.push(createConstItem(value, -1));
 
     return this.items.length - 1;
   }
@@ -72,7 +68,7 @@ class Lowering {
 
   public constructor(
     private readonly constants: ConstTable,
-    private pool: (string | number)[],
+    private pool: ConstValue[],
   ) {}
 
   private emit(
@@ -86,8 +82,8 @@ class Lowering {
     return `%${++this.fresh}`;
   }
 
-  private poolIndex(text: string): number | undefined {
-    const index = this.pool.indexOf(text);
+  private poolIndex(value: string | TypedConst): number | undefined {
+    const index = this.pool.findIndex((item) => isSameConst(item, value));
 
     return index >= 0 && index < 256 ? index : undefined;
   }
@@ -135,7 +131,20 @@ class Lowering {
   }
 
   private pushRegister(register: number): void {
-    const index = this.constants.getOrAddIndex(register);
+    this.pushData(this.constants.getOrAddIndex(register));
+  }
+
+  private pushTypedConst(value: TypedConst): void {
+    const index = this.poolIndex(value);
+
+    if (index === undefined) {
+      this.pushData(this.constants.getOrAddIndex(value));
+    } else {
+      this.emit('EA_PushConstant', index);
+    }
+  }
+
+  private pushData(index: number): void {
     const last = this.out[this.out.length - 1];
 
     if (last && 'op' in last && last.op === 'PushData') {
@@ -160,6 +169,8 @@ class Lowering {
         return this.emit(KEYWORD_OPCODES[expr.v]);
       case 'reg':
         return this.pushRegister(expr.n);
+      case 'const':
+        return this.pushTypedConst(expr.v);
       case 'var': {
         const index = this.poolIndex(expr.name);
 
@@ -726,7 +737,7 @@ export const compileScript = (
 export const normalize = (
   code: AptInstruction[],
   constants: readonly ConstItem[],
-  pool: (string | number | undefined)[] = [],
+  pool: (ConstValue | undefined)[] = [],
 ): unknown[] => {
   const out: unknown[][] = [];
   const starts = new Map<number, number>();

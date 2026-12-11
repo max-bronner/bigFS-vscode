@@ -1,6 +1,7 @@
 import type { MapCliffRecord, MapTextureClass } from '../../../formats/map/mapBlendTiles';
 import { isSameCliffRecord } from '../../../formats/map/mapCliffRecords';
 import type { TerrainPatch } from '../../../formats/map/mapTerrain';
+import type { MapEdit } from '../../../formats/map/mapEdit';
 import { getMapCliffClass } from '../../../game/terrain/cellCliff';
 import { rebuildCliffRecords, setCliffTexture } from '../../../game/terrain/cliffRecords';
 import type { TileLayout } from '../../../game/terrain/tileLayout';
@@ -293,4 +294,16 @@ export const getCliffTexturePatch = (
     }
   }
   return { rect, cliffs: out, cliffRecords: set.records };
+};
+
+export const getAddedCliffTexturePatch = (
+  width: number,
+  height: number,
+  cells: Pick<CliffCells, 'cliffs' | 'cliffRecords' | 'textureClasses'>,
+  added: MapTextureClass,
+): { classes: MapTextureClass[]; patch: Pick<TerrainPatch, 'rect' | 'cliffs' | 'cliffRecords'>; edits: MapEdit[] } => {
+  const classes = [...cells.textureClasses, added];
+  const patch = getCliffTexturePatch(width, height, { ...cells, textureClasses: classes }, classes.length - 1)!;
+
+  return { classes, patch, edits: [{ kind: 'textureClassAdd', name: added.name, width: added.width, firstTile: added.firstTile }] };
 };

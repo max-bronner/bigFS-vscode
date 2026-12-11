@@ -13,7 +13,7 @@ export interface TerrainEditsHost {
 }
 
 export interface TerrainEdits {
-  apply(patch: TerrainPatch, label?: string): number;
+  apply(patch: TerrainPatch, label?: string, edits?: MapEdit[]): number;
   send(patch: TerrainPatch, label?: string, edits?: MapEdit[]): number;
   receive(message: TerrainPatchMessage): void;
   settle(message: TerrainAppliedMessage): void;
@@ -99,6 +99,7 @@ export const createTerrainEdits = (host: TerrainEditsHost): TerrainEdits => {
         planes: toList(patch.planes),
         planeMask: patch.planeMask,
         flammability: toList(patch.flammability),
+        ...(patch.cliffRange !== undefined && { cliffRange: patch.cliffRange }),
         ...(patch.blendRecords && { blendRecords: { from: patch.blendRecords.from, records: patch.blendRecords.records.map((record) => ({ ...record })) } }),
         ...(patch.cliffRecords && { cliffRecords: patch.cliffRecords.map((record) => ({ ...record, uvs: [...record.uvs] })) }),
       },
@@ -144,11 +145,11 @@ export const createTerrainEdits = (host: TerrainEditsHost): TerrainEdits => {
   };
 
   return {
-    apply(patch, label) {
+    apply(patch, label, edits) {
       takeBlendRecords(patch.blendRecords);
       takeCliffRecords(patch.cliffRecords);
       write(patch.rect, { ...patch, flags: mergePlanes(patch) });
-      return post(patch, label);
+      return post(patch, label, edits);
     },
     send: post,
     receive(message) {

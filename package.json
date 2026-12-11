@@ -2,7 +2,7 @@
   "name": "bigfs",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "max-bronner",
   "icon": "assets/icon.png",
   "galleryBanner": {
@@ -3700,8 +3700,8 @@
                     "maxLength": 4000
                   },
                   "number": {
-                    "type": "integer",
-                    "description": "setConstant: the new whole number of a number item."
+                    "type": "number",
+                    "description": "setConstant: the new whole number of a number item; of a boolean (0 or 1), float or integer item, its new value, which keeps the type."
                   }
                 },
                 "required": [

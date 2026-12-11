@@ -1,3 +1,5 @@
+import { formatTypedConst, isTypedConst } from './aptConstant';
+import type { ConstValue } from './aptConstant';
 import { AptReader } from './aptMovie';
 import { l10n } from '../../core/l10n';
 
@@ -404,9 +406,7 @@ export const quote = (text: string): string =>
 
 export const printListing = (
   code: AptInstruction[],
-  constants: readonly (
-    { kind: 'string'; value: string } | { kind: 'number'; value: number }
-  )[] = [],
+  constants: readonly { kind: string; value: ConstValue }[] = [],
 ): string => {
   const lines: string[] = [];
   const targets = new Set<number>();
@@ -435,9 +435,11 @@ export const printListing = (
 
     return item === undefined
       ? '?'
-      : item.kind === 'string'
+      : typeof item.value === 'string'
         ? quote(item.value)
-        : String(item.value);
+        : isTypedConst(item.value)
+          ? `$${item.value.type}(${formatTypedConst(item.value)})`
+          : String(item.value);
   };
 
   const print = (instructions: AptInstruction[], indent: string) => {
@@ -473,7 +475,13 @@ export const printListing = (
           pool = list;
           text += ` [${list.map(describe).join(', ')}]`;
         } else {
-          text += ` [${list.map((index) => `r${describe(index)}`).join(', ')}]`;
+          const registers = list.map((index) =>
+            isTypedConst(constants[index]?.value)
+              ? describe(index)
+              : `r${describe(index)}`,
+          );
+
+          text += ` [${registers.join(', ')}]`;
         }
       } else if (operand && typeof operand === 'object') {
         const fn = operand as AptFunction;
