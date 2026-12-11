@@ -1,7 +1,9 @@
-import type { MapTextureClass } from '../../formats/map/mapBlendTiles';
+import type { MapCliffRecord, MapTextureClass } from '../../formats/map/mapBlendTiles';
+import { getMapCliffClass } from '../../game/terrain/cellCliff';
+import { createTileLayout } from '../../game/terrain/tileLayout';
 import { describeError } from '../../core/errors';
 import { pageSoundPlayer } from '../shared/pageSoundPlayer';
-import { showNotice } from '../shared/noticeBar';
+import { hideNotice, showNotice } from '../shared/noticeBar';
 import type { MapActions } from './actions';
 import { cancelDrag, getSelectTargetAt2d, listenToCanvas, takeAxisKey2d, viewport2d } from './canvasInput';
 import { buildRelief, draw, project, setToolPainter } from './draw';
@@ -59,8 +61,14 @@ import { paintAreaTool, paintLinkDrag, type GroundProjection, type TraceLine } f
 import type { CheckMenuItem } from './checkMenu';
 import type { MapLayers } from './state';
 import { createTerrainScene, getFallbackColour } from './terrainScene';
+import type { RgbaImage } from '../../formats/texture/textureTools';
+import { createClassWidths } from './brush/classWidths';
 import { createTexturePaint } from './brush/texturePaint';
-import { createTexturePicker, describeAddRefusal } from './texturePicker';
+import { createCliffFacePaint } from './brush/cliffFacePaint';
+import { createEdgeSoftenPaint } from './brush/edgeSoftenPaint';
+import { getCliffTexturePatch } from './brush/terrainSculpt';
+import { createTexturePicker, describeAddRefusal, listTextureBrushes } from './texturePicker';
+import type { TexturePickerHost } from './texturePicker';
 import { createCreatePanel } from './createPanel';
 import { createAutoPaintPopover, type AutoPaintSettings } from './autoPaintPopover';
 import { createTerrainEdits } from './terrainEdits';
@@ -70,6 +78,7 @@ import { createTerrainTool } from './terrainTool';
 import { createTerrainToolOptions } from './terrainToolOptions';
 import { attachCursorPass, paintCursor2d } from './brush/brushCursor';
 import type { TerrainScene, TerrainView3d } from './terrainScene';
+import { PAINTED_CLIFF_VERSION, TOO_OLD_TO_EDIT } from '../../formats/map/mapTerrain';
 import type { TerrainRect } from '../../formats/map/mapTerrain';
 import { createPlaygroundPass } from './playgroundPass';
 import { createObjectParticlePass, type ObjectParticlePass } from './objectParticlePass';
@@ -91,13 +100,14 @@ import { createMinimap } from './minimap';
 import { createReplaceForm } from './replaceForm';
 import { listInAreas, listSimilar } from './selectBy';
 import type { TerrainSceneLayers } from './terrainScene';
-import { createScatterTool } from './scatterTool';
+import { EDGE_RECESS_SCALE, EDGE_RECESS_SHARE, createScatterTool } from './scatterTool';
 import { createScatterToolOptions } from './scatterToolOptions';
 import { createBrushesSection } from './brushesSection';
 import { createCatalogueSection } from './catalogueSection';
 import { captureFromPage, getSelectionArea } from './brushCapture';
 import { createModelThumbnails } from './modelThumbnails';
 import { createTextureThumbnails } from './textureThumbnails';
+import { createTextureImportDialog } from './textureImportDialog';
 import { createThumbnailSlots } from './thumbnailSlots';
 import { createPalettePanel } from './palettePanel';
 import { createHoverPreview } from './pickerPopup';
@@ -127,6 +137,10 @@ const AREA_EDIT_HINT = l10n.t('Drag a point to move it · click an edge\'s midpo
 const TERRAIN_HINT = l10n.t('Drag to paint · [ ] size · Shift+[ ] strength · Shift inverts · I picks · K overlay · Esc cancels the stroke');
 const RAMP_HINT = l10n.t('Drag from the foot of the ramp to its top · [ ] width · K overlay · Esc cancels');
 const TEXTURE_HINT = l10n.t('Drag to paint the texture with a hard edge · [ ] size · I picks the texture under the pointer · Esc cancels the stroke');
+const BRUSH_TEXTURE_HINT = l10n.t('Drag to paint the map brush\'s textures at this size and edge · [ ] size · I picks a texture under the pointer instead · Esc cancels the stroke');
+const CLIFF_FACE_HINT = l10n.t('Drag to lay cliff faces on the steep cells without one · Shift takes them away · [ ] size · K overlay · Esc cancels the stroke');
+const SOFTEN_EDGES_HINT = l10n.t('Drag to soften the hard texture edges under the brush, each cell keeping its texture · [ ] size · Esc cancels the stroke');
+const NO_CLIFF_FACE_HINT = l10n.t('Drag to take cliff faces away, leaving the cells their own texture stretched · Shift lays them · [ ] size · K overlay · Esc cancels the stroke');
 const CAPTURE_HINT = l10n.t('Drag a rectangle over the area to capture · Esc cancels');
 const SCATTER_HINT = l10n.t('Drag to paint the map brush · Shift+drag erases · [ ] size · Esc cancels the stroke');
 const PLAY_HINT = l10n.t('Try objects and effects on this map · nothing here is written to the map or saved');
@@ -150,6 +164,7 @@ const toolOptions = document.getElementById('toolOptions')!;
 const copyButton = document.createElement('button');
 const NO_STATISTICS = l10n.t('Shown while the 3D view is open');
 let scene: TerrainScene | undefined;
+const heldOverrides = new Map<string, RgbaImage>();
 let playgroundPass: PlaygroundPass | undefined;
 let objectParticlePass: ObjectParticlePass | undefined;
 const terrainEdits = createTerrainEdits({
@@ -202,6 +217,7 @@ const debugView = createDebugView({
   },
   applyPatch: (patch, label) => terrainEdits.apply(patch, label),
   openSection: () => openInfoSection('map-debug'),
+  softenHardEdges: () => softenMapEdges(),
 });
 
 let isTerrainOverlayOn = false;
@@ -230,6 +246,55 @@ const toggleTerrainOverlay = () => {
 let terrainTypes: string[] | undefined;
 let isTerrainTypesAsked = false;
 let addedTextureName: string | undefined;
+let addedTextureArrival: Promise<void> | undefined;
+let settleAddedTexture: (() => void) | undefined;
+
+const setAddedTexture = (name: string | undefined) => {
+  addedTextureName = name;
+  if (name === undefined) {
+    settleAddedTexture?.();
+    settleAddedTexture = undefined;
+    addedTextureArrival = undefined;
+  } else {
+    addedTextureArrival ??= new Promise((resolve) => (settleAddedTexture = resolve));
+  }
+};
+
+const classWidths = createClassWidths((names) => vscode.postMessage({ kind: 'prepareTerrainTypes', widths: names, textures: claimTypeImages(names) }));
+const askedTypeImages = new Set<string>();
+
+const claimTypeImages = (names: readonly string[]): string[] => {
+  const shown = scene;
+  const claimed = shown ? [...new Map(names.map((name) => [name.toLowerCase(), name])).values()].filter((name) => !shown.hasTypeImage(name) && !askedTypeImages.has(name.toLowerCase())) : [];
+
+  claimed.forEach((name) => askedTypeImages.add(name.toLowerCase()));
+  return claimed;
+};
+
+const prepareTerrainTypes = (names: readonly string[]) => {
+  const classes = state.terrain?.textures?.textureClasses;
+
+  if (!classes || state.readOnly) {
+    return;
+  }
+
+  const held = new Set(classes.map((entry) => entry.name.toLowerCase()));
+  const widths = classWidths.claim(names.filter((name) => !held.has(name.toLowerCase())));
+  const textures = claimTypeImages(names);
+
+  if (widths.length || textures.length) {
+    vscode.postMessage({ kind: 'prepareTerrainTypes', widths, textures });
+  }
+};
+
+const prepareMapBrush = (mapBrush: MapBrush | undefined) => {
+  if (mapBrush?.texture) {
+    prepareTerrainTypes(mapBrush.texture.textures.map((texture) => texture.name));
+  }
+};
+
+const HOVER_PREPARE_MS = 150;
+let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 const textureThumbnails = createTextureThumbnails({
   request: (names) => vscode.postMessage({ kind: 'loadTextureThumbnails', names }),
   onReady: (name) => thumbnailSlots.fill('texture', name),
@@ -240,12 +305,73 @@ const thumbnailSlots = createThumbnailSlots({
   getColour: (name) => `rgb(${getFallbackColour(name).map((channel) => Math.round(channel * 255)).join(', ')})`,
 });
 
+const textureImportDialog = createTextureImportDialog({
+  getClasses: () => state.terrain?.textures?.textureClasses ?? [],
+  getTerrainTypes: () => terrainTypes,
+  requestTargets: () => vscode.postMessage({ kind: 'listImportTargets' }),
+  send(textures, target) {
+    setAddedTexture(textures[0]?.name);
+    vscode.postMessage({ kind: 'importTerrainTextures', textures, target });
+  },
+});
+
+const importTextures = (files?: readonly File[]) => {
+  const refusal = state.readOnly ? READ_ONLY_NOTICE : describeAddRefusal(state.terrain?.textures?.textureClasses ?? []);
+
+  if (refusal) {
+    showNotice(refusal);
+    announce(refusal);
+    return;
+  }
+  if (!isTerrainTypesAsked) {
+    isTerrainTypesAsked = true;
+    vscode.postMessage({ kind: 'listTerrainTypes' });
+  }
+  if (!files) {
+    vscode.postMessage({ kind: 'pickTerrainImages' });
+    return;
+  }
+  void Promise.all(files.map(async (file) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }))).then((read) => textureImportDialog.open(read));
+};
+
+const editTexture = (name: string) => vscode.postMessage({ kind: 'editTerrainTexture', name });
+
+const newTexture = () => {
+  const refusal = state.readOnly ? READ_ONLY_NOTICE : describeAddRefusal(state.terrain?.textures?.textureClasses ?? []);
+
+  if (refusal) {
+    showNotice(refusal);
+    announce(refusal);
+    return;
+  }
+  vscode.postMessage({ kind: 'newTerrainTexture' });
+};
+
+let mapBrushes: MapBrush[] = [];
+
+const getPaintedBrush = (): MapBrush | undefined => {
+  const name = terrainOptions.values.mapBrushName;
+
+  return name === undefined ? undefined : listTextureBrushes(mapBrushes).find((mapBrush) => mapBrush.name === name);
+};
+
+const pickPaintedBrush = (name: string) => {
+  terrainOptions.values.mapBrushName = name;
+  prepareMapBrush(getPaintedBrush());
+  terrainOptions.refresh();
+  showHint();
+  announce(l10n.t('Painting the textures of map brush {0}', name));
+};
+
 const texturePicker = createTexturePicker({
   getClasses: () => state.terrain?.textures?.textureClasses ?? [],
-  getSelected: () => terrainOptions.values.textureClass,
+  getSelected: () => (terrainOptions.values.mapBrushName === undefined ? terrainOptions.values.textureClass : undefined),
   select(textureClass) {
     terrainOptions.values.textureClass = textureClass;
+    terrainOptions.values.mapBrushName = undefined;
+    prepareTerrainTypes([state.terrain?.textures?.textureClasses[textureClass]?.name ?? '']);
     terrainOptions.refresh();
+    showHint();
     announce(l10n.t('Painting {0}', state.terrain?.textures?.textureClasses[textureClass]?.name ?? 'texture'));
   },
   createSwatch: (name, size) => thumbnailSlots.create('texture', name, size),
@@ -264,8 +390,18 @@ const texturePicker = createTexturePicker({
       announce(refusal);
       return;
     }
-    addedTextureName = name;
+    setAddedTexture(name);
     vscode.postMessage({ kind: 'addTextureClass', name });
+  },
+  importTextures,
+  editTexture,
+  newTexture,
+  getMapBrushes: () => mapBrushes,
+  getSelectedBrush: () => terrainOptions.values.mapBrushName,
+  selectBrush: pickPaintedBrush,
+  hoverBrush(name) {
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => prepareMapBrush(listTextureBrushes(mapBrushes).find((mapBrush) => mapBrush.name === name)), HOVER_PREPARE_MS);
   },
 });
 
@@ -291,7 +427,46 @@ const terrainOptions = createTerrainToolOptions(
   () => toggleTerrainOverlay(),
   texturePicker,
   autoPaintPopover,
+  {
+    getClasses: () => state.terrain?.textures?.textureClasses ?? [],
+    getCliffClass: () => {
+      const textures = state.terrain?.textures;
+
+      return textures && getMapCliffClass(createTileLayout(textures.textureClasses), textures.cliffRecords);
+    },
+    setCliffClass: (textureClass) => setCliffTexture(textureClass),
+  },
+  () => softenMapEdges(),
 );
+
+const setCliffTexture = (textureClass: number | undefined) => {
+  const heights = state.heights;
+  const textures = state.terrain?.textures;
+  const refusal = state.readOnly
+    ? READ_ONLY_NOTICE
+    : !heights || !textures
+      ? l10n.t('This map has no texture layout to paint')
+      : (state.terrain?.passability?.version ?? 0) < PAINTED_CLIFF_VERSION
+        ? TOO_OLD_TO_EDIT
+        : undefined;
+
+  if (refusal) {
+    showNotice(refusal);
+    announce(refusal);
+    return;
+  }
+  state.isCliffTextureCleared = textureClass === undefined;
+
+  const patch = getCliffTexturePatch(heights!.width, heights!.height, { ...textures!, cliffRecords: textures!.cliffRecords as MapCliffRecord[] }, textureClass);
+
+  if (patch) {
+    const label = l10n.t('Set cliff texture');
+
+    terrainEdits.apply(patch, label);
+    minimap.invalidate();
+    announce(label);
+  }
+};
 
 const receiveTextureClasses = (textureClasses: MapTextureClass[]) => {
   const textures = state.terrain?.textures;
@@ -307,7 +482,8 @@ const receiveTextureClasses = (textureClasses: MapTextureClass[]) => {
 
   if (index >= 0) {
     terrainOptions.values.textureClass = index;
-    addedTextureName = undefined;
+    terrainOptions.values.mapBrushName = undefined;
+    setAddedTexture(undefined);
   } else if ((terrainOptions.values.textureClass ?? 0) >= textureClasses.length) {
     terrainOptions.values.textureClass = undefined;
   }
@@ -324,11 +500,40 @@ const texturePaint = createTexturePaint({
   getTextureClass: () => terrainOptions.values.textureClass,
   getEdge: () => terrainOptions.values.textureEdge,
   getEdgeNoise: () => ({ scale: terrainOptions.values.noiseScale, seed: terrainOptions.values.noiseSeed }),
+  getEdgeRecess: () => ({ share: EDGE_RECESS_SHARE, scale: EDGE_RECESS_SCALE, seed: Math.floor(Math.random() * 0x7fffffff) }),
+  getMerge: () => terrainOptions.values.textureMerge,
   getAutoPaintRules: () => (autoPaintSettings.isOn ? autoPaintSettings.rules : undefined),
+  getMapBrush: getPaintedBrush,
+  classWidths,
+  setTextureClasses: (classes) => receiveTextureClasses(classes),
+  getAddedClassWait: () =>
+    addedTextureName !== undefined && addedTextureArrival
+      ? { reason: l10n.t('Adding the texture {0} to the map: the stroke is painted once it has arrived', addedTextureName), done: addedTextureArrival }
+      : undefined,
+  isCliffTextureCleared: () => state.isCliffTextureCleared,
   onPicked(textureClass) {
     terrainOptions.values.textureClass = textureClass;
+    terrainOptions.values.mapBrushName = undefined;
     terrainOptions.refresh();
+    showHint();
   },
+  send: (patch, label, edits) => {
+    terrainEdits.send(patch, label, edits);
+    minimap.invalidate();
+    announce(label);
+  },
+  onChange: (rect) => onTerrainDrawn(rect),
+});
+
+const cliffFacePaint = createCliffFacePaint({
+  get brush() {
+    return terrainOptions.values.brush;
+  },
+  getHeights: () => state.heights,
+  getTerrain: () => state.terrain,
+  getEditRefusal: () => (state.readOnly ? READ_ONLY_NOTICE : undefined),
+  isAdding: () => terrainOptions.values.texturePaintMode === 'cliffFace',
+  isCliffTextureCleared: () => state.isCliffTextureCleared,
   send: (patch, label) => {
     terrainEdits.send(patch, label);
     minimap.invalidate();
@@ -337,9 +542,39 @@ const texturePaint = createTexturePaint({
   onChange: (rect) => onTerrainDrawn(rect),
 });
 
+const edgeSoftenPaint = createEdgeSoftenPaint({
+  get brush() {
+    return terrainOptions.values.brush;
+  },
+  getHeights: () => state.heights,
+  getTerrain: () => state.terrain,
+  getEditRefusal: () => (state.readOnly ? READ_ONLY_NOTICE : undefined),
+  getMerge: () => terrainOptions.values.softenMerge,
+  send: (patch, label) => {
+    terrainEdits.send(patch, label);
+    minimap.invalidate();
+    announce(label);
+  },
+  onChange: (rect) => onTerrainDrawn(rect),
+  notify: (message) => {
+    showNotice(message);
+    announce(message);
+  },
+});
+
+const softenMapEdges = () => {
+  const said = edgeSoftenPaint.softenMap();
+
+  showNotice(said);
+  announce(said);
+};
+
 const terrainTool = createTerrainTool({
   options: terrainOptions,
   texturePaint,
+  cliffFacePaint,
+  edgeSoftenPaint,
+  getBandEdges: () => getPaintedBrush()?.bands?.edges,
   send: (patch, label) => {
     terrainEdits.send(patch, label);
     minimap.invalidate();
@@ -358,6 +593,7 @@ const terrainTool = createTerrainTool({
     showNotice(message);
     announce(message);
   },
+  withdraw: hideNotice,
   getRules: getBuildRules,
 });
 
@@ -374,7 +610,6 @@ const terrainTool = createTerrainTool({
   toggleOverlay: () => toggleTerrainOverlay(),
 };
 
-let mapBrushes: MapBrush[] = [];
 let armedBrush: string | undefined;
 let brushSaveTimer: ReturnType<typeof setTimeout> | undefined;
 let scatterCount = '';
@@ -434,14 +669,8 @@ const scatterTool = createScatterTool({
       minimap.invalidate();
       announce(label);
     },
-    addTextureClass(name) {
-      const refusal = state.readOnly ? READ_ONLY_NOTICE : describeAddRefusal(state.terrain?.textures?.textureClasses ?? []);
-
-      if (!refusal) {
-        vscode.postMessage({ kind: 'addTextureClass', name });
-      }
-      return refusal;
-    },
+    classWidths,
+    setTextureClasses: (classes) => receiveTextureClasses(classes),
   },
   send: (edits, label) => {
     const id = nextScatterEdit++;
@@ -470,6 +699,7 @@ const scatterTool = createScatterTool({
     showNotice(message);
     announce(message);
   },
+  withdraw: hideNotice,
   getModelReach,
 });
 
@@ -495,6 +725,7 @@ const armBrush = (name: string | undefined) => {
 
   const mapBrush = scatterOptions.values.mapBrush;
 
+  prepareMapBrush(mapBrush);
   if (mapBrush) {
     vscode.postMessage({ kind: 'loadCheckFacts', templates: mapBrush.rows.map((row) => row.template) });
     if (router.tool !== 'scatter' && !state.readOnly) {
@@ -611,7 +842,13 @@ const captureArea = () => {
 
 const armEntry = (entry: PaletteEntry) => {
   if (entry.kind === 'brush') {
-    armBrush(entry.name);
+    const isTexturePainting = router.tool === 'terrain' && terrainOptions.values.subTool === 'texture' && terrainOptions.values.texturePaintMode === 'texture';
+
+    if (isTexturePainting && listTextureBrushes(mapBrushes).some((mapBrush) => mapBrush.name === entry.name)) {
+      pickPaintedBrush(entry.name);
+    } else {
+      armBrush(entry.name);
+    }
     return;
   }
   if (state.readOnly) {
@@ -628,8 +865,10 @@ const armEntry = (entry: PaletteEntry) => {
   const index = classes.findIndex((each) => each.name.toLowerCase() === entry.name.toLowerCase());
 
   terrainOptions.values.subTool = 'texture';
+  terrainOptions.values.mapBrushName = undefined;
   if (index >= 0) {
     terrainOptions.values.textureClass = index;
+    prepareTerrainTypes([entry.name]);
   } else {
     const refusal = describeAddRefusal(classes);
 
@@ -637,7 +876,7 @@ const armEntry = (entry: PaletteEntry) => {
       showNotice(refusal);
       return;
     }
-    addedTextureName = entry.name;
+    setAddedTexture(entry.name);
     vscode.postMessage({ kind: 'addTextureClass', name: entry.name });
   }
   applyTool('terrain');
@@ -655,7 +894,7 @@ const palettePanel = createPalettePanel({
   requestThumbnail: (template) => modelThumbnails.request(template),
   createThumbnail: (kind, name, size) => thumbnailSlots.create(kind, name, size),
   createTemplatePicker: (onPick) => createObjectPicker(onPick),
-  createTexturePicker: (onPick) => createTypePicker(onPick, l10n.t('Add texture…')),
+  createTexturePicker: (onPick) => createTypePicker(onPick, l10n.t('Add texture…'), { importTextures, editTexture, newTexture }),
   preview: hoverPreview,
 });
 
@@ -689,7 +928,7 @@ function createObjectPicker(onPick: (template: string) => void) {
   );
 }
 
-function createTypePicker(onPick: (name: string) => void, emptyLabel: string) {
+function createTypePicker(onPick: (name: string) => void, emptyLabel: string, editing: Pick<TexturePickerHost, 'importTextures' | 'editTexture' | 'newTexture'> = {}) {
   return createTexturePicker({
     getClasses: () => state.terrain?.textures?.textureClasses ?? [],
     getSelected: () => undefined,
@@ -711,6 +950,7 @@ function createTypePicker(onPick: (name: string) => void, emptyLabel: string) {
     add: onPick,
     emptyLabel,
     preview: hoverPreview,
+    ...editing,
   });
 }
 
@@ -871,8 +1111,10 @@ const showHint = () => {
             ? terrainOptions.values.subTool === 'ramp'
               ? RAMP_HINT
               : terrainOptions.values.subTool === 'texture'
-                ? TEXTURE_HINT
-                : TERRAIN_HINT
+                ? { texture: terrainOptions.values.mapBrushName === undefined ? TEXTURE_HINT : BRUSH_TEXTURE_HINT, cliffFace: CLIFF_FACE_HINT, noCliffFace: NO_CLIFF_FACE_HINT }[terrainOptions.values.texturePaintMode]
+                : terrainOptions.values.subTool === 'softenEdges'
+                  ? SOFTEN_EDGES_HINT
+                  : TERRAIN_HINT
             : router.tool === 'water'
             ? getWaterHint(waterTool.picture, waterOptions.values.isPicking)
             : router.tool === 'roads'
@@ -1393,6 +1635,7 @@ const show3d = (isOn: boolean) => {
 
       const shown = scene;
 
+      heldOverrides.forEach((image, stem) => shown.overrideTexture(stem, image));
       if (shown.gl) {
         playgroundPass = createPlaygroundPass({
           gl: shown.gl,
@@ -1436,6 +1679,9 @@ const show3d = (isOn: boolean) => {
       scene.setView(lastView);
     }
     vscode.postMessage({ kind: 'loadTerrainTextures' });
+    askedTypeImages.clear();
+    prepareMapBrush(getPaintedBrush());
+    prepareMapBrush(scatterOptions.values.mapBrush);
     showSceneObjects();
 
     if (objectParticlePass) {
@@ -2064,6 +2310,10 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
   }
   if (data.kind === 'brushes') {
     mapBrushes = data.brushes;
+    if (!getPaintedBrush()) {
+      terrainOptions.values.mapBrushName = undefined;
+    }
+    terrainOptions.refresh();
     requestSortings();
     if (pendingArm && mapBrushes.some((mapBrush) => mapBrush.name === pendingArm)) {
       armBrush(pendingArm);
@@ -2098,6 +2348,9 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
   }
   if (data.kind === 'terrainPatch') {
     terrainEdits.receive(data);
+    if (data.cliffRecords && router.tool === 'terrain') {
+      terrainOptions.refresh();
+    }
     scheduleMapCheck();
     return;
   }
@@ -2118,6 +2371,35 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
     roadOptions.setRoadTypes(data.names);
     return;
   }
+  if (data.kind === 'terrainImages') {
+    void textureImportDialog.open(data.files);
+    return;
+  }
+  if (data.kind === 'importTargets') {
+    textureImportDialog.receiveTargets(data.targets, data.takenTextures);
+    return;
+  }
+  if (data.kind === 'terrainImport') {
+    if (data.isError || !data.names.length) {
+      setAddedTexture(undefined);
+    } else {
+      const added = data.names[0].toLowerCase();
+      const index = (state.terrain?.textures?.textureClasses ?? []).findIndex((entry) => entry.name.toLowerCase() === added);
+
+      setAddedTexture(index >= 0 ? undefined : data.names[0]);
+      if (index >= 0) {
+        terrainOptions.values.textureClass = index;
+        terrainOptions.values.mapBrushName = undefined;
+        terrainOptions.refresh();
+      }
+    }
+    textureImportDialog.receiveResult(data);
+    if (data.message && !textureImportDialog.isOpen) {
+      showNotice(data.message);
+    }
+    announce(data.message);
+    return;
+  }
   if (data.kind === 'terrainTypes') {
     terrainTypes = data.names;
     texturePicker.refresh();
@@ -2134,12 +2416,37 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
     scheduleMapCheck();
     return;
   }
+  if (data.kind === 'terrainTypeTexture') {
+    askedTypeImages.delete(data.name.toLowerCase());
+    scene?.preloadTexture(data);
+    return;
+  }
+  if (data.kind === 'textureClassWidth') {
+    classWidths.receive(data);
+    if (data.refusal !== undefined && data.name.toLowerCase() === addedTextureName?.toLowerCase()) {
+      setAddedTexture(undefined);
+    }
+    return;
+  }
   if (data.kind === 'textureThumbnail') {
     textureThumbnails.receive(data);
     return;
   }
+  if (data.kind === 'textureOverride') {
+    if (data.image) {
+      heldOverrides.set(data.stem, data.image);
+    } else {
+      heldOverrides.delete(data.stem);
+    }
+    scene?.overrideTexture(data.stem, data.image);
+    return;
+  }
   if (data.kind === 'terrainTexture') {
     scene?.receiveTexture(data);
+    if (data.isReplacing) {
+      textureThumbnails.refresh(data.name);
+      classWidths.forget(data.name);
+    }
     noteTerrainTexture(data);
     if (data.missing && isMapShown) {
       showMapCheck();

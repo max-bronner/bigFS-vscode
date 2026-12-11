@@ -1,10 +1,17 @@
-import type { CancellationToken } from 'vscode';
+import type { CancellationToken, Uri } from 'vscode';
 import { l10n } from '../../core/l10n';
+import { applySageIniEdit, findDefinitionBlock } from '../../formats/ini/applySageIniEdit';
+import type { SageIniEdit } from '../../formats/ini/applySageIniEdit';
+import { isFragmentPath, parseSageIni } from '../../formats/ini/sageIniParser';
+import type { SageIniSchema } from '../../formats/ini/sageIniSchema';
 import { findGameNode, getGameFiles } from '../../game/install/gameView';
 import type { ModCopy } from '../archives/modCopies';
 import { AgentToolError, defineAgentTool } from './agentTool';
-import type { AgentToolContext, AgentWriteTarget, PlannedChanges } from './agentTool';
+import type { AgentToolContext, AgentWriteTarget, NewObjectAnswer, PlannedChanges, TouchedFile } from './agentTool';
+import { recordChange } from './changeJournal';
 import { formatChange, formatDryRun, formatMoreLine } from './formatToolResult';
+import { INI_EDIT_ITEM, toSageIniEdit } from './iniEditTools';
+import type { IniEditInput } from './iniEditTools';
 import { DRY_RUN_INPUT, TARGET_INPUT, resolveToolFolder, resolveToolTarget } from './resolveToolFolder';
 import { CANCELLED, waitForIndex } from './waitForIndex';
 
@@ -80,8 +87,8 @@ const copyToMod = defineAgentTool<CopyToModInput>({
   userDescription: 'Copies the files the game loads into your mod folder or mod archive, as Copy to Mod does. Asks first.',
   modelDescription:
     'Copies the copies the game currently loads of files (by game path, e.g. "data/ini/object/gondor/gondorfighter.ini", or a folder for every file below it) into a mod folder or a mod archive at the same paths, where they override the game\'s copies and can be edited. ' +
-    'Use it before changing a file that comes from the game\'s archives; never edit the game\'s archives. Into a mod folder the copy is a loose file to edit with ordinary file edits. ' +
-    'It never replaces a file the place holds, and never writes into a game install or an archive the game ships. dryRun=true lists the files it would create; a real run asks the user first. Returns the files written.',
+    'Use it to override whole files such as textures or models; bigfs_editIni copies an INI file by itself before editing it. ' +
+    'It never replaces a file the place holds, and never writes into a game install or an archive the game ships. dryRun=true lists the files it would create; a real run asks the user first. Returns the files written, the check of the INI files among them and the change id for bigfs_revertChange.',
   tags: ['bigfs', 'archives', 'write'],
   inputSchema: {
     type: 'object',
@@ -119,21 +126,29 @@ const copyToMod = defineAgentTool<CopyToModInput>({
       throw new AgentToolError(`Nothing copied: ${plan.refusal}`);
     }
 
-    const written = await context.writeCopies(plan.copies, plan.target);
+    const { copies, target } = plan;
+    const recorded = await recordChange(context, { title: plan.title, tool: 'bigfs_copyToMod' }, plan.files, async () =>
+      (await context.writeCopies(copies, target))?.map((uri, at): TouchedFile => ({ uri, change: 'create', from: context.getRefUri(copies[at].source) })),
+    );
 
-    if (!written) {
-      throw new AgentToolError(`Nothing copied: a file appeared in ${plan.target.label} meanwhile, and the tools never replace one.`);
+    if (!recorded) {
+      throw new AgentToolError(`Nothing copied: a file appeared in ${target.label} meanwhile, and the tools never replace one.`);
     }
-    return [
-      `Copied ${written.length} ${written.length === 1 ? 'file' : 'files'} into ${plan.target.label}; each now overrides the game's copy:`,
-      ...written.slice(0, 50).map((uri) => `  ${context.describeFile(uri).address}`),
-      formatMoreLine(Math.min(50, written.length), written.length, ''),
-      plan.target.kind === 'folder'
-        ? 'Edit them there with ordinary file edits, then run bigfs_checkIni on each INI file.'
-        : 'Edit them through their bigfs: addresses, then run bigfs_checkIni on each INI file.',
-    ]
-      .filter(Boolean)
-      .join('\n');
+
+    const written = recorded.files.map(({ uri }) => uri);
+
+    return {
+      text: [
+        `Copied ${written.length} ${written.length === 1 ? 'file' : 'files'} into ${target.label}; each now overrides the game's copy:`,
+        ...written.slice(0, 50).map((uri) => `  ${context.describeFile(uri).address}`),
+        formatMoreLine(Math.min(50, written.length), written.length, ''),
+        'Change INI definitions in them with bigfs_editIni.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      files: recorded.files,
+      changeId: recorded.changeId,
+    };
   },
 });
 
@@ -154,6 +169,7 @@ const writeTargets = defineAgentTool<{ keep?: string }>({
     additionalProperties: false,
   },
   isReadOnly: true,
+  changesWorkspaceState: true,
   narrowHint: '',
   describeInvocation: ({ keep }) => (keep ? l10n.t('Keeping {0} as the place to write', keep) : l10n.t('Listing the places to write')),
   run: async ({ keep }, context) => {
@@ -181,25 +197,96 @@ const writeTargets = defineAgentTool<{ keep?: string }>({
   },
 });
 
+type NewObjectChange = Omit<IniEditInput, 'kind' | 'name' | 'file'>;
+
 interface NewObjectInput {
   source: string;
   name: string;
   mode: 'inherit' | 'copy';
   text: string;
   commandSet?: string;
+  changes?: NewObjectChange[];
   target?: string;
   dryRun?: boolean;
 }
+
+const CHANGE_MAX = 30;
+
+const CHANGE_ACTIONS = ['setFields', 'removeFields', 'addBlock', 'replaceBlock', 'removeBlock'];
+
+const readChanges = (changes: readonly NewObjectChange[]): SageIniEdit[] | string => {
+  const edits: SageIniEdit[] = [];
+
+  for (const [at, change] of changes.entries()) {
+    const edit = CHANGE_ACTIONS.includes(change.action) ? toSageIniEdit(change) : `${change.action} does not change the new object.`;
+
+    if (typeof edit === 'string') {
+      return `Change ${at + 1} (${change.action}): ${edit}`;
+    }
+    edits.push(edit);
+  }
+  return edits;
+};
+
+const describeChange = (edit: SageIniEdit): string =>
+  `${edit.action}${'path' in edit && edit.path ? ` ${edit.path}` : ''}${edit.action === 'setFields' ? `: ${Object.entries(edit.fields).map(([key, value]) => `${key} = ${value}`).join(', ')}` : edit.action === 'removeFields' ? `: ${edit.fields.join(', ')}` : ''}`;
+
+const applyChanges = (
+  lines: readonly string[],
+  schema: SageIniSchema,
+  address: { keyword: string; name: string },
+  edits: readonly SageIniEdit[],
+  composed: readonly string[] | undefined,
+  composedAddress: { keyword: string; name: string },
+  isFragment: boolean,
+): { lines: string[] } | { problem: string } => {
+  let current = [...lines];
+
+  for (const [at, edit] of edits.entries()) {
+    let result = applySageIniEdit(current, schema, address, edit, { isFragment });
+    const top = 'path' in edit ? edit.path?.split('>')[0].trim() : undefined;
+
+    if ('problem' in result && composed && top) {
+      const parsed = parseSageIni([...composed], schema);
+      const source = findDefinitionBlock(parsed, composedAddress);
+      const tagged = source?.children.find((child) => child.moduleTag?.toLowerCase() === top.toLowerCase() || child.keyword.toLowerCase() === top.split(/\s+/)[0].toLowerCase());
+
+      if (tagged?.moduleTag) {
+        const copied = applySageIniEdit(current, schema, address, { action: 'addBlock', text: composed.slice(tagged.startLine, tagged.endLine + 1).join('\n') }, { isFragment });
+
+        result = 'lines' in copied ? applySageIniEdit(copied.lines, schema, address, edit, { isFragment }) : copied;
+      }
+    }
+    if ('problem' in result) {
+      return { problem: `Change ${at + 1} (${describeChange(edit)}): ${result.problem}` };
+    }
+    current = result.lines;
+  }
+  return { lines: current };
+};
+
+const readComposedSource = async (context: AgentToolContext, source: string, from: Uri): Promise<{ lines: string[]; keyword: string } | undefined> => {
+  const winner = context.index.findDefinitions('Object', source, from)[0];
+  const composed = winner && (await context.composeEffectiveObject(winner.uri, winner.line));
+
+  return composed === undefined ? undefined : { lines: composed.split(/\r?\n/), keyword: winner.keyword };
+};
 
 const planNewObject = async (
   context: AgentToolContext,
   input: NewObjectInput,
   token: CancellationToken,
-): Promise<PlannedChanges & { folder?: string }> => {
+): Promise<PlannedChanges & { folder?: string; edits?: SageIniEdit[] }> => {
   const title = l10n.t('Create {0} from {1}', input.name, input.source);
 
   if (!NAME_PATTERN.test(input.name)) {
     return { title, files: [], refusal: `"${input.name}" is not one word of letters, digits and _.` };
+  }
+
+  const edits = readChanges(input.changes ?? []);
+
+  if (typeof edits === 'string') {
+    return { title, files: [], refusal: edits };
   }
 
   const folders = context.listWriteTargets().filter(({ kind }) => kind === 'folder');
@@ -218,6 +305,15 @@ const planNewObject = async (
   if (!context.index.findDefinitions('Object', input.source, read.from).length) {
     return { title, files: [], refusal: `No object ${input.source} in the load order of ${read.source.label}. Find one with bigfs_listDefinitions kind=Object.` };
   }
+  if (edits.length) {
+    const composed = await readComposedSource(context, input.source, read.from);
+    const address = { keyword: composed?.keyword ?? 'Object', name: input.source };
+    const tried = composed && applyChanges(composed.lines, await context.getSchema(), address, edits, undefined, address, false);
+
+    if (tried && 'problem' in tried) {
+      return { title, files: [], refusal: `${tried.problem} (tried on ${input.source} as the game composes it)` };
+    }
+  }
 
   const answer = await context.runNewObject({ ...input, folder: place.fsPath, dryRun: true });
 
@@ -229,10 +325,32 @@ const planNewObject = async (
   }
   return {
     title,
-    files: answer.files.map(({ uri, change }) => ({ path: context.describeFile(uri).address, change })),
-    notes: answer.left.map((left) => `Left to do by hand: ${left}`),
+    files: answer.files.map(({ uri, change }) => ({ path: context.describeFile(uri).address, change, uri })),
+    notes: [
+      ...answer.left.map((left) => `Left to do by hand: ${left}`),
+      ...(edits.length ? [`Then changes ${input.name}: ${edits.map(describeChange).join('; ')}.`] : []),
+    ],
     folder: place.fsPath,
+    edits,
   };
+};
+
+const findNewObjectFile = async (
+  context: AgentToolContext,
+  schema: SageIniSchema,
+  files: readonly { uri: Uri }[],
+  name: string,
+): Promise<{ uri: Uri; lines: string[]; eol: string; keyword: string } | undefined> => {
+  for (const { uri } of files.filter((file) => /\.ini$/i.test(file.uri.path))) {
+    const text = await context.readText(uri).catch(() => '');
+    const lines = text.split(/\r?\n/);
+    const block = findDefinitionBlock(parseSageIni(lines, schema, { isFragment: isFragmentPath(uri.path) }), { keyword: 'Object', name });
+
+    if (block) {
+      return { uri, lines, eol: text.includes('\r\n') ? '\r\n' : '\n', keyword: block.keyword };
+    }
+  }
+  return undefined;
 };
 
 const newObject = defineAgentTool<NewObjectInput>({
@@ -242,8 +360,8 @@ const newObject = defineAgentTool<NewObjectInput>({
   userDescription: "Creates a new object from an existing one, with its build button and name, as bigFS's wizard does. Asks first.",
   modelDescription:
     'Creates a new unit, hero or building in a mod from an existing object, as bigFS\'s "New Unit, Hero or Building" wizard does: the object (a ChildObject that inherits, or a full copy), a copy of the button that builds the original placed in the chosen command set, and the name players see in a string table. ' +
-    'Game files are never changed: what cannot be written in the mod is returned as a list of what is left to do. dryRun=true lists every file it would create or change; a real run asks the user first. ' +
-    'Afterwards adjust the new object with ordinary edits (copy game files into the mod with bigfs_copyToMod first) and check with bigfs_checkIni.',
+    'changes edits the new object in the same call, as bigfs_editIni edits do (setFields, removeFields, addBlock, replaceBlock, removeBlock with a block path), e.g. [{"action":"setFields","fields":{"BuildCost":"450","SelectPortrait":"MyPortrait"}},{"action":"setFields","path":"Body","fields":{"MaxHealth":"300"}}]; in a ChildObject a path into an inherited module copies that module first. ' +
+    'Game files are never changed: what cannot be written in the mod is returned as a list of what is left to do. dryRun=true lists every file it would create or change and tries the changes on the source; a real run asks the user first. The answer ends with the check of the files written and the change id for bigfs_revertChange.',
   tags: ['bigfs', 'sage-ini', 'write'],
   inputSchema: {
     type: 'object',
@@ -253,6 +371,24 @@ const newObject = defineAgentTool<NewObjectInput>({
       mode: { type: 'string', description: '"inherit" writes a ChildObject holding only what differs; "copy" writes a full independent copy.', enum: ['inherit', 'copy'] },
       text: { type: 'string', description: 'The name players see in the game.', minLength: 1, maxLength: 200 },
       commandSet: { type: 'string', description: 'CommandSet whose button builds the original, to add the new button to. Leave out for no build button. bigfs_findReferences on the source shows the buttons and sets.', maxLength: 200 },
+      changes: {
+        type: 'array',
+        description: 'Edits of the new object once written, in order: each an editIni edit without kind, name or file.',
+        items: {
+          type: 'object',
+          properties: {
+            action: { ...INI_EDIT_ITEM.properties.action, description: 'setFields (fields), removeFields (remove), addBlock (text), replaceBlock (path, text) or removeBlock (path).', enum: CHANGE_ACTIONS },
+            path: INI_EDIT_ITEM.properties.path,
+            fields: INI_EDIT_ITEM.properties.fields,
+            remove: INI_EDIT_ITEM.properties.remove,
+            text: INI_EDIT_ITEM.properties.text,
+          },
+          required: ['action'],
+          additionalProperties: false,
+        },
+        minItems: 1,
+        maxItems: CHANGE_MAX,
+      },
       target: { ...TARGET_INPUT, description: 'Mod folder the new object goes into, by the name bigfs_writeTargets lists. Default: the kept place when it is a folder, else the first mod folder.' },
       dryRun: DRY_RUN_INPUT,
     },
@@ -278,7 +414,49 @@ const newObject = defineAgentTool<NewObjectInput>({
       throw new AgentToolError(`Nothing created: ${plan.refusal}`);
     }
 
-    const answer = await context.runNewObject({ ...input, folder: plan.folder, dryRun: false });
+    const folder = plan.folder;
+    const edits = plan.edits ?? [];
+    let answer = undefined as NewObjectAnswer | undefined;
+    let changeProblem = undefined as string | undefined;
+    const recorded = await recordChange(context, { title: plan.title, tool: 'bigfs_newObject' }, plan.files, async () => {
+      answer = await context.runNewObject({ ...input, folder, dryRun: false });
+      if (!answer || 'error' in answer) {
+        return undefined;
+      }
+
+      const touched = answer.files.map(({ uri, change }): TouchedFile => ({ uri, change }));
+
+      if (!edits.length) {
+        return touched;
+      }
+
+      const schema = await context.getSchema();
+      const file = await findNewObjectFile(context, schema, answer.files, input.name);
+
+      if (!file) {
+        changeProblem = `${input.name} was not found in the files written.`;
+        return touched;
+      }
+
+      const read = resolveToolFolder(context, folder);
+      const composed = input.mode === 'inherit' ? await readComposedSource(context, input.source, read.from) : undefined;
+      const changed = applyChanges(
+        file.lines,
+        schema,
+        { keyword: file.keyword, name: input.name },
+        edits,
+        composed?.lines,
+        { keyword: composed?.keyword ?? 'Object', name: input.source },
+        isFragmentPath(file.uri.path),
+      );
+
+      if ('problem' in changed) {
+        changeProblem = changed.problem;
+      } else if (!(await context.writeFileStates([{ uri: file.uri, state: { text: changed.lines.join(file.eol) } }], plan.title))) {
+        changeProblem = 'the editor refused the change.';
+      }
+      return touched;
+    });
 
     if (!answer) {
       throw new AgentToolError('Nothing created: the new object wizard stopped.');
@@ -286,12 +464,17 @@ const newObject = defineAgentTool<NewObjectInput>({
     if ('error' in answer) {
       throw new AgentToolError(`Nothing created: ${answer.error}`);
     }
-    return [
-      `Created ${input.name} from ${input.source}. Files written (edits to loose files go through the editor and may be unsaved: save all before testing in game):`,
-      ...answer.files.map(({ uri, change }) => `  ${formatChange({ path: context.describeFile(uri).address, change })}`),
-      ...(answer.left.length ? ['Left to do by hand:', ...answer.left.map((left) => `  - ${left}`)] : ['Nothing is left to do by hand.']),
-      `Read it back with bigfs_readDefinition name=${input.name} effective=true, and run bigfs_checkIni on the files.`,
-    ].join('\n');
+    return {
+      text: [
+        `Created ${input.name} from ${input.source}. Files written (edits to loose files go through the editor and may be unsaved: save all before testing in game):`,
+        ...answer.files.map(({ uri, change }) => `  ${formatChange({ path: context.describeFile(uri).address, change })}`),
+        ...(edits.length ? [changeProblem ? `The changes were not applied: ${changeProblem} Make them with bigfs_editIni.` : `Changes applied: ${edits.map(describeChange).join('; ')}.`] : []),
+        ...(answer.left.length ? ['Left to do by hand:', ...answer.left.map((left) => `  - ${left}`)] : ['Nothing is left to do by hand.']),
+        `Read it back with bigfs_readDefinition name=${input.name} effective=true.`,
+      ].join('\n'),
+      files: recorded?.files,
+      changeId: recorded?.changeId,
+    };
   },
 });
 

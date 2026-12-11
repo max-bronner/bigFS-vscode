@@ -1,6 +1,7 @@
 import type { CancellationToken, LogOutputChannel, Uri } from 'vscode';
 import { buildGameTree, orderInstallFiles } from '../../game/install/gameView';
 import type { InstallFiles } from '../../game/install/gameView';
+import { listModChanges } from '../../game/install/listModChanges';
 import type { InstallKind, GameId } from '../../game/install/installLayers';
 import type { Archive } from '../../services/archives/archive';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
@@ -8,8 +9,11 @@ import type { ArchiveSource } from '../../services/archives/archiveSource';
 import type { GameFileRef } from '../../services/archives/gameViewModel';
 import type { VirtualNode } from '../../services/archives/virtualNode';
 import type { AgentToolContext, NewObjectAnswer, NewObjectCall } from '../../services/agentTools/agentTool';
+import { createChangeJournal } from '../../services/agentTools/changeJournal';
+import type { FileStateWrite } from '../../platform/writeFileStates';
 import type { ObjectToolServices } from '../../services/agentTools/objectToolServices';
 import type { MapToolServices } from '../../services/agentTools/createMapToolServices';
+import type { AssetToolServices } from '../../services/agentTools/createAssetToolServices';
 import { createFakeMapServices } from './agentMapToolFixtures';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -186,8 +190,16 @@ export const loadOrder = new loadOrders.LoadOrder(host);
 
 const kept = { fsPath: '' };
 
+let journal = createChangeJournal();
+
+export const fileStateWrites: { writes: readonly FileStateWrite[]; label: string }[] = [];
+
+const TEXT_FILE = /\.(ini|inc|str|txt|wnd)$/i;
+
 export const resetContents = (): void => {
   kept.fsPath = '';
+  journal = createChangeJournal();
+  fileStateWrites.length = 0;
   contents.clear();
   for (const file of FILES) {
     contents.set(fileUri(file).toString(), file.bytes ?? Buffer.from(file.text ?? '', 'latin1'));
@@ -263,6 +275,8 @@ export interface ContextOptions {
   runNewObject?: (call: NewObjectCall) => Promise<NewObjectAnswer | undefined>;
   objects?: ObjectToolServices;
   maps?: MapToolServices;
+  assets?: Partial<AssetToolServices>;
+  reportProgress?: (message: string) => void;
 }
 
 export const createFixtureContext = (options: ContextOptions = {}): AgentToolContext => ({
@@ -293,9 +307,19 @@ export const createFixtureContext = (options: ContextOptions = {}): AgentToolCon
       sourceId: source?.id,
     };
   },
-  parseAddress: (text) =>
-    text.startsWith('bigfs:') ? makeUri('bigfs', text.slice('bigfs:'.length)) : text.startsWith('/') ? makeUri('file', text) : undefined,
+  parseAddress: (text) => {
+    const address = text.replace(/\\/g, '/');
+
+    if (address.startsWith('bigfs:')) {
+      return makeUri('bigfs', address.slice('bigfs:'.length));
+    }
+    return address.startsWith('/') ? makeUri('file', address) : undefined;
+  },
   getGameRoot: async (from) => buildRoot(loadOrder.getStack(from)),
+  listModChanges: async (from) =>
+    listModChanges(buildRoot(loadOrder.getStack(from)), ({ ref }) =>
+      ref.kind === 'entry' && !!SOURCES.find(({ id }) => id === ref.node.archive.sourceId)?.base,
+    ),
   getRefUri: refUri,
   readGameFile: async (ref) => contents.get(refUri(ref).toString()),
   listArchives: (stack) =>
@@ -306,7 +330,13 @@ export const createFixtureContext = (options: ContextOptions = {}): AgentToolCon
         listEntries: async () => [...archive.root.children!.values()].map((node) => node.entryPath),
       })),
     ),
-  readGuide: async (topic) => readFileSync(join(__dirname, '..', '..', '..', 'assets', 'agentGuides', `${topic}.md`), 'utf8'),
+  readGuide: async (topic, reference) => {
+    try {
+      return readFileSync(join(__dirname, '..', '..', '..', 'assets', 'agentKit', 'skills', topic, ...(reference ? ['references', `${reference}.md`] : ['SKILL.md'])), 'utf8');
+    } catch {
+      return undefined;
+    }
+  },
   listWriteTargets: () =>
     SOURCES.filter((source) => source.kind === 'mod').map((source) => ({
       kind: 'folder' as const,
@@ -333,9 +363,38 @@ export const createFixtureContext = (options: ContextOptions = {}): AgentToolCon
     }
     copies.forEach((copy, at) => contents.set(uris[at].toString(), contents.get(refUri(copy.source).toString())!));
     return uris;
-  },  runNewObject: options.runNewObject ?? (async () => ({ error: 'no wizard in this test' })),
+  },
+  runNewObject: options.runNewObject ?? (async () => ({ error: 'no wizard in this test' })),
   objects: options.objects ?? { readObject: async () => undefined, runEdit: async () => ({ error: 'no object graph in this test' }) },
   maps: options.maps ?? createFakeMapServices(contents),
+  assets: {
+    findTextureModels: async () => [],
+    findCatalogue: async () => undefined,
+    readFileTime: async () => 0,
+    readFileSize: async (uri) => contents.get(uri.toString())?.length,
+    packageMod: async () => ({ error: 'no packing in this test' }),
+    isPreviewImagesOn: () => false,
+    ...options.assets,
+  },
+  journal,
+  snapshotFile: async (uri) => {
+    const bytes = contents.get(uri.toString());
+
+    return bytes && (TEXT_FILE.test(uri.path) ? { text: Buffer.from(bytes).toString('latin1') } : { bytes });
+  },
+  writeFileStates: async (writes, label) => {
+    fileStateWrites.push({ writes, label });
+    for (const { uri, state } of writes) {
+      if (!state) {
+        contents.delete(uri.toString());
+      } else {
+        contents.set(uri.toString(), 'bytes' in state ? state.bytes : Buffer.from(state.text, 'latin1'));
+      }
+    }
+    return true;
+  },
+  listAssetNames: async () => new Set([...contents.keys()].map((key) => key.slice(key.lastIndexOf('/') + 1).toLowerCase())),
+  reportProgress: options.reportProgress,
 });
 
 export const makeToken = (cancelled = false): CancellationToken & { cancel(): void } => {

@@ -1,13 +1,11 @@
 import * as vscode from 'vscode';
 import path from 'path';
-import { findFileEditConflict } from '../../core/fileEdits';
 import type { FileEdit } from '../../core/fileEdits';
 import { formatCount } from '../../core/messages';
 import { toCanonicalNamespace } from '../../formats/ini/sageReferenceFields';
 import type { GameFile } from '../../game/install/gameView';
 import { getGameFiles } from '../../game/install/gameView';
-import { LEGEND_GAME_PATHS, findLoadingFolder, readLegendLoads } from '../../game/install/legendLoads';
-import type { LegendLoads } from '../../game/install/legendLoads';
+import { findLoadingFolder } from '../../game/install/legendLoads';
 import { findSeenBlock } from '../../game/objects/objectBlockEdits';
 import type { ObjectSnapshot } from '../../game/objects/objectBlockEdits';
 import { getDefinitionNodeId, getPinnedKey, listNodeRows } from '../../game/objects/objectGraph';
@@ -22,20 +20,17 @@ import {
   suggestCopyName,
 } from '../../game/objects/planDefinitionCopy';
 import type { CopyTarget, PlacementHolder, PlacementSource, RewiredFile } from '../../game/objects/planDefinitionCopy';
-import { applyFileEdits } from '../../platform/applyFileEdits';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import { getGamePath } from '../../services/archives/findFileVersions';
 import type { GameFileRef, GameViewModel, GameViewNode } from '../../services/archives/gameViewModel';
-import { getNodeUri } from '../../services/archives/nodeAddress';
 import { readEntryText } from '../../services/ini/archiveText';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
 import type { ParseCache } from '../../services/ini/workspaceText';
-import { readWorkspaceText } from '../../services/ini/workspaceText';
-import { findMissingAccess } from '../../node/fileAccess';
-import { createPermissionRefusal } from '../../node/writeRefusedError';
-import { showErrorWithActions } from '../../platform/errorActions';
 import { askWriteTarget, getTargetPrefix } from './writeTarget';
-import { checkTargetWins, findWriteTarget, getTargetUri, isInTarget } from '../../services/archives/writeTargets';
+import { findGameNode, getFileUri, openModGame, readCopyTarget, readModLoads } from '../../services/archives/modGame';
+import type { ModGame } from '../../services/archives/modGame';
+import { writeModEdits } from '../../services/archives/writeModEdits';
+import { findWriteTarget } from '../../services/archives/writeTargets';
 import type { WriteTarget, WriteTargetStore } from '../../services/archives/writeTargets';
 
 export interface CopyServices {
@@ -71,32 +66,6 @@ export type CopyOutcome =
 export type UnwrittenOutcome = Exclude<CopyOutcome, { kind: 'applied' }>;
 
 const refuse = (reason: string): UnwrittenOutcome => ({ kind: 'refused', reason });
-
-const SAMPLED_NAMES = 400;
-
-export const findCommonGamePath = ({ archives, index }: CopyServices, namespace: string, from: vscode.Uri): string | undefined => {
-  const counts = new Map<string, number>();
-
-  for (const name of index.getNames(namespace).slice(0, SAMPLED_NAMES)) {
-    const [definition] = index.findDefinitions(namespace, name, from);
-    const gamePath = definition && getGamePath(archives, definition.uri)?.toLowerCase();
-
-    if (gamePath) {
-      counts.set(gamePath, (counts.get(gamePath) ?? 0) + 1);
-    }
-  }
-  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
-};
-
-export const findGameNode = (root: GameViewNode, entryPath: string): GameViewNode | undefined =>
-  entryPath
-    .toLowerCase()
-    .split('/')
-    .filter(Boolean)
-    .reduce<GameViewNode | undefined>((node, segment) => node?.children?.get(segment), root);
-
-export const getFileUri = ({ ref }: GameFile<GameFileRef>): vscode.Uri =>
-  ref.kind === 'entry' ? getNodeUri(ref.node) : ref.uri;
 
 export const countDefinitionUses = async (
   { index, parses }: CopyServices,
@@ -216,167 +185,6 @@ export const pickWriteTarget = async (
   return typeof asked === 'string' ? refuse(asked) : asked ? { mod: asked } : { kind: 'cancelled' };
 };
 
-export const openModGame = async ({ archives, gameView }: Pick<CopyServices, 'archives' | 'gameView'>, mod: WriteTarget) => ({
-  root: await gameView.getRoot(mod.source.baseUri),
-  isModFile: (file: GameFile<GameFileRef>) =>
-    (file.ref.kind === 'entry' ? file.ref.node.archive.sourceId : archives.loadOrder.findSource(file.ref.uri)?.id) === mod.source.id &&
-    !archives.isReadOnlyUri(getFileUri(file)),
-});
-
-export type ModGame = Awaited<ReturnType<typeof openModGame>>;
-
-export const readCopyTarget = async (
-  mod: WriteTarget,
-  { root, isModFile }: ModGame,
-  placement: string,
-  sourceUri?: vscode.Uri,
-): Promise<CopyTarget | string> => {
-  const winner = findGameNode(root, placement)?.winner;
-
-  if (winner && isModFile(winner)) {
-    const uri = getFileUri(winner);
-    const document = await vscode.workspace.openTextDocument(uri);
-
-    return { kind: 'append', uri: uri.toString(), version: document.version, lines: document.getText().split(/\r?\n/) };
-  }
-  if (!mod.archive && mod.source.baseUri.scheme !== 'file') {
-    return vscode.l10n.t('{0} is not a folder on disk', mod.label);
-  }
-
-  const archive = mod.archive;
-
-  if (archive && findGameNode(root, placement)?.shadowed?.some((file) => file.ref.kind === 'entry' && file.ref.node.archive.archivePath.toLowerCase() === archive.archivePath.toLowerCase())) {
-    return vscode.l10n.t('{0} holds {1} already, but the game loads another copy of it; rename the archive so it sorts first', mod.label, placement);
-  }
-
-  const lines = winner ? (await readEntryText(getFileUri(winner))).split(/\r?\n/) : [];
-
-  return {
-    kind: 'create',
-    uri: getTargetUri(mod, placement).toString(),
-    lines,
-    holdsDefinition: !!winner && getFileUri(winner).toString() === sourceUri?.toString(),
-  };
-};
-
-interface LosingCreate {
-  gamePath: string;
-  winner: string;
-  suggestion?: string;
-}
-
-const findLosingCreate = async (
-  { archives, gameView }: Pick<CopyServices, 'archives' | 'gameView'>,
-  mod: WriteTarget,
-  planned: readonly FileEdit[],
-): Promise<LosingCreate | undefined> => {
-  const creates = planned.filter((each) => each.kind === 'create');
-
-  if (!mod.archive || !creates.length) {
-    return undefined;
-  }
-
-  const root = await gameView.getRoot(mod.source.baseUri);
-
-  for (const each of creates) {
-    const gamePath = archives.resolveUri(vscode.Uri.parse(each.uri))?.entryPath;
-    const winner = gamePath ? findGameNode(root, gamePath)?.winner : undefined;
-
-    if (!gamePath || !winner) {
-      continue;
-    }
-
-    const winnerUri = getFileUri(winner);
-    const checked = checkTargetWins(archives, mod, gamePath, winnerUri);
-
-    if (!checked.wins) {
-      return { gamePath, winner: archives.loadOrder.describeOrigin(winnerUri) ?? winner.origin, suggestion: checked.suggestion };
-    }
-  }
-  return undefined;
-};
-
-const findArchiveRefusal = async (mod: WriteTarget, planned: readonly FileEdit[]): Promise<string | undefined> => {
-  if (!mod.archive || !planned.some((each) => each.kind === 'create')) {
-    return undefined;
-  }
-
-  const missing = await findMissingAccess(mod.fsPath);
-
-  if (missing === 'busy') {
-    return vscode.l10n.t('{0} is open in another program (the game?); close it and try again. Nothing was changed.', mod.label);
-  }
-  if (missing === 'readOnlyAttribute') {
-    return vscode.l10n.t('{0} has its read-only attribute set; clear it under Properties in File Explorer and try again.', mod.label);
-  }
-  if (!missing.file && !missing.folder) {
-    return undefined;
-  }
-
-  const refusal = createPermissionRefusal(mod.fsPath);
-
-  void showErrorWithActions(refusal.message, refusal);
-  return refusal.message;
-};
-
-export const writeModEdits = async (
-  { archives, gameView, index, isDryRun }: CopyServices,
-  mod: WriteTarget,
-  planned: readonly FileEdit[],
-  label: string,
-  isAsking = false,
-): Promise<'applied' | UnwrittenOutcome> => {
-  const isProtected = (each: FileEdit) => {
-    const uri = vscode.Uri.parse(each.uri);
-
-    return archives.isReadOnlyUri(uri) || (each.kind === 'create' && !isInTarget(archives, mod, uri));
-  };
-  const blocked = planned.find(isProtected);
-
-  if (blocked) {
-    return refuse(vscode.l10n.t('{0} is read-only', vscode.workspace.asRelativePath(vscode.Uri.parse(blocked.uri))));
-  }
-
-  const losing = await findLosingCreate({ archives, gameView }, mod, planned);
-
-  if (losing) {
-    const message = losing.suggestion
-      ? vscode.l10n.t('{0} loses to {1} at {2}, so the game would go on loading that copy. Renamed {3}, the archive would win.', mod.label, losing.winner, losing.gamePath, losing.suggestion)
-      : vscode.l10n.t('{0} loses to {1} at {2}, so the game would go on loading that copy.', mod.label, losing.winner, losing.gamePath);
-
-    if (!isAsking) {
-      return refuse(message);
-    }
-
-    const writeAnyway = vscode.l10n.t('Write Anyway');
-
-    if ((await vscode.window.showWarningMessage(message, { modal: true }, writeAnyway)) !== writeAnyway) {
-      return { kind: 'cancelled' };
-    }
-  }
-  if (isDryRun) {
-    return findFileEditConflict(planned) ? refuse(vscode.l10n.t('The change could not be applied')) : 'applied';
-  }
-
-  const result = await applyFileEdits(planned, label);
-
-  if (result === 'stale') {
-    return { kind: 'stale' };
-  }
-  if (result !== 'applied') {
-    return refuse((await findArchiveRefusal(mod, planned)) ?? vscode.l10n.t('The change could not be applied'));
-  }
-  for (const each of planned) {
-    if (each.kind === 'create') {
-      await index.readFile(vscode.Uri.parse(each.uri));
-    }
-  }
-  if (planned.some((each) => each.kind === 'create')) {
-    gameView.invalidate();
-  }
-  return 'applied';
-};
-
 export const readPlacementHolder = async (
   root: GameViewNode,
   entryPath: string,
@@ -389,12 +197,6 @@ export const readPlacementHolder = async (
     : isModFile(winner)
       ? { kind: 'mod' }
       : { kind: 'game', lineCount: (await readEntryText(getFileUri(winner))).split(/\r?\n/).length };
-};
-
-export const readModLoads = async ({ root }: ModGame): Promise<LegendLoads> => {
-  const legend = LEGEND_GAME_PATHS.map((gamePath) => findGameNode(root, gamePath)?.winner).find(Boolean);
-
-  return legend ? readLegendLoads(await readWorkspaceText(getFileUri(legend))) : { initFiles: new Set(), initPaths: [], excludePaths: [] };
 };
 
 export const choosePlacement = async (

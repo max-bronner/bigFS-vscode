@@ -1,6 +1,7 @@
 import { FileType, Uri, workspace } from 'vscode';
 import type { Disposable } from 'vscode';
 import type { ArchiveModel } from './archives/archiveModel';
+import type { ArchiveSource } from './archives/archiveSource';
 import type { GameViewModel, GameViewNode } from './archives/gameViewModel';
 import { getNodeUri } from './archives/nodeAddress';
 import type { VirtualNode } from './archives/virtualNode';
@@ -175,10 +176,20 @@ export class EntryLocator implements Disposable {
     fileName: string,
     nearUri: Uri,
   ): Promise<Uint8Array | undefined> {
-    const root = await this.gameView.getRoot(nearUri);
+    await this.archiveModel.whenReady();
+
+    return this.readStackFile(fileName, this.archiveModel.loadOrder.getStack(nearUri));
+  }
+
+  public async readStackFile(
+    fileName: string,
+    stack: readonly ArchiveSource[],
+    isRetailOnly = false,
+  ): Promise<Uint8Array | undefined> {
+    const root = await this.gameView.getStackRoot(stack, isRetailOnly);
     const held =
       (/[\\/]/.test(fileName) ? findByPath(root, fileName) : undefined) ??
-      (await this.gameView.getNames(nearUri)).get(getBaseName(fileName).toLowerCase());
+      (await this.gameView.getStackNames(stack, isRetailOnly)).get(getBaseName(fileName).toLowerCase());
     const winner = held?.winner?.ref;
 
     if (!winner) {

@@ -427,6 +427,20 @@ suite('Explorer menus', () => {
     assert.strictEqual(placesFor('folder', false).get('bigfs.newAptMovie'), 'bigfs.aptMovieActions');
   });
 
+  test('the terrain texture editor is in the Command Palette, named for terrain textures, and in no image\'s menu', () => {
+    for (const extension of ['.tga', '.dds', '.png']) {
+      for (const isReadOnly of [false, true]) {
+        assert.ok(!placesFor('file', isReadOnly, extension).has('bigfs.editTexture'), `${extension} in the archive view`);
+      }
+      assert.ok(!explorerMenuFor(extension).has('bigfs.editTexture'), `${extension} in VS Code's explorer`);
+    }
+
+    const command = manifest.contributes.commands.find((each) => each.command === 'bigfs.editTexture') as { title?: string } | undefined;
+
+    assert.strictEqual(command?.title, 'Edit Terrain Texture…');
+    assert.ok(!menus.commandPalette.some((item) => item.command === 'bigfs.editTexture' && item.when === 'false'));
+  });
+
   test('a file of no kind bigFS knows shows no kind submenu', () => {
     for (const extension of ['.ini', '.wav', '']) {
       const submenus = [...placesFor('file', false, extension).values()].filter(
@@ -471,10 +485,10 @@ suite('Explorer menus', () => {
     hasNone(menuFor('file', false, '.png'), ['bigfs.buildAnimatedCursor']);
   });
 
-  test('an INI or INC file, and no other, can be compared with another version', () => {
+  test('an INI, INC, model or texture file, and no other, can be compared with another version', () => {
     const compare = ['bigfs.compareWithOtherVersion'];
 
-    for (const extension of ['.ini', '.inc']) {
+    for (const extension of ['.ini', '.inc', '.w3d', '.tga', '.dds']) {
       hasAll(menuFor('file', true, extension), compare);
       hasAll(menuFor('looseFile', false, extension), compare);
       hasAll(explorerMenuFor(extension), compare);
@@ -482,10 +496,10 @@ suite('Explorer menus', () => {
     }
 
     hasAll(new Set(listMenu('editor/context', { editorLangId: 'sage-ini' }).map(({ command }) => command)), compare);
-    hasNone(menuFor('file', false, '.tga'), compare);
+    hasNone(menuFor('file', false, '.wav'), compare);
     hasNone(menuFor('folder', false), compare);
-    hasNone(explorerMenuFor('.tga'), compare);
-    hasNone(new Set(listMenu('editor/title/context', { resourceExtname: '.tga' }).map(({ command }) => command)), compare);
+    hasNone(explorerMenuFor('.wav'), compare);
+    hasNone(new Set(listMenu('editor/title/context', { resourceExtname: '.wav' }).map(({ command }) => command)), compare);
   });
 
   test('the tree\'s title bar keeps its buttons and holds the mod-wide tasks behind "…"', () => {

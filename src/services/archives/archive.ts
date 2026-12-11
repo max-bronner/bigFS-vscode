@@ -23,6 +23,8 @@ interface FileStamp {
 const isSameStamp = (a?: FileStamp, b?: FileStamp): boolean =>
   !!a && !!b && a.mtime === b.mtime && a.size === b.size;
 
+export class ArchiveChangedError extends Error {}
+
 export type EntrySource =
   | { kind: 'data'; content: Uint8Array }
   | { kind: 'file'; path: string; size: number };
@@ -84,6 +86,18 @@ const changeEntries = (
     case 'move':
     case 'copy': {
       const keys = getKeysUnder(entries, change.from);
+
+      if (
+        change.kind === 'move' &&
+        keys.length &&
+        change.from.toLowerCase() !== change.to.toLowerCase()
+      ) {
+        const target = change.to.toLowerCase();
+
+        Array.from(entries.keys())
+          .filter((key) => key === target || key.startsWith(`${target}/`))
+          .forEach((key) => entries.delete(key));
+      }
 
       for (const key of keys) {
         const entry = entries.get(key);
@@ -271,25 +285,29 @@ export class Archive {
         return false;
       }
 
-      const { magic, trailer, entries } = await readArchiveIndexTable(
-        this.archivePath,
-      );
-
-      this.stamp = stamp;
-
-      this.magic = magic;
-      this.trailer = trailer;
-      this.keyEntries(entries);
-      this.readAt = await this.statMtime();
-      this.entryWrittenAt.clear();
-
-      syncFiles(
-        this.root,
-        Array.from(this.entries.values(), (entry) => entry.name),
-      );
+      await this.readIndexTable(stamp);
 
       return true;
     });
+  }
+
+  private async readIndexTable(stamp: FileStamp | undefined): Promise<void> {
+    const { magic, trailer, entries } = await readArchiveIndexTable(
+      this.archivePath,
+    );
+
+    this.stamp = stamp;
+
+    this.magic = magic;
+    this.trailer = trailer;
+    this.keyEntries(entries);
+    this.readAt = await this.statMtime();
+    this.entryWrittenAt.clear();
+
+    syncFiles(
+      this.root,
+      Array.from(this.entries.values(), (entry) => entry.name),
+    );
   }
 
   private async statStamp(): Promise<FileStamp | undefined> {
@@ -385,45 +403,66 @@ export class Archive {
         writeNeeded = changeEntries(entries, change) || writeNeeded;
       }
 
+      const stamp = writeNeeded ? await this.statStamp() : undefined;
+
+      if (writeNeeded && !isSameStamp(stamp, this.stamp)) {
+        await this.readIndexTable(stamp);
+
+        throw new ArchiveChangedError(
+          l10n.t(
+            '{0} changed on disk since bigFS read it, so the save was refused. It has been read again; save again to write into the new version.',
+            this.name,
+          ),
+        );
+      }
+
       if (writeNeeded) {
         this.stamp = undefined;
       }
 
-      if (writeNeeded && (await this.tryWriteInPlace(entries, changes))) {
-        await this.recordOwnWrite();
-      } else if (writeNeeded) {
-        const shadowedEntries = new Map(
-          Array.from(this.shadowedEntries).filter(
-            ([visible]) => entries.get(visible.name.toLowerCase()) === visible,
-          ),
-        );
+      try {
+        if (writeNeeded && (await this.tryWriteInPlace(entries, changes))) {
+          await this.recordOwnWrite();
+        } else if (writeNeeded) {
+          const shadowedEntries = new Map(
+            Array.from(this.shadowedEntries).filter(
+              ([visible]) => entries.get(visible.name.toLowerCase()) === visible,
+            ),
+          );
 
-        const layout = await writeArchiveFile(
-          this.archivePath,
-          { magic: this.magic, trailer: this.trailer },
-          [...Array.from(shadowedEntries.values()).flat(), ...entries.values()],
-        );
+          const layout = await writeArchiveFile(
+            this.archivePath,
+            { magic: this.magic, trailer: this.trailer },
+            [...Array.from(shadowedEntries.values()).flat(), ...entries.values()],
+          );
 
-        const written = new Map(
-          layout.placedEntries.map(({ entry, offset, size }) => [
-            entry,
-            { name: entry.name, storedName: entry.storedName, offset, size },
-          ]),
-        );
-        const writtenEntry = (entry: BigFileEntry): BigFileEntry =>
-          written.get(entry) ?? entry;
+          const written = new Map(
+            layout.placedEntries.map(({ entry, offset, size }) => [
+              entry,
+              { name: entry.name, storedName: entry.storedName, offset, size },
+            ]),
+          );
+          const writtenEntry = (entry: BigFileEntry): BigFileEntry =>
+            written.get(entry) ?? entry;
 
-        this.entries = new Map(
-          Array.from(entries, ([key, entry]) => [key, writtenEntry(entry)]),
-        );
-        this.shadowedEntries = new Map(
-          Array.from(shadowedEntries, ([visible, shadows]) => [
-            writtenEntry(visible),
-            shadows.map(writtenEntry),
-          ]),
-        );
+          this.entries = new Map(
+            Array.from(entries, ([key, entry]) => [key, writtenEntry(entry)]),
+          );
+          this.shadowedEntries = new Map(
+            Array.from(shadowedEntries, ([visible, shadows]) => [
+              writtenEntry(visible),
+              shadows.map(writtenEntry),
+            ]),
+          );
 
-        await this.recordOwnWrite();
+          await this.recordOwnWrite();
+        }
+      } catch (error) {
+        if (stamp && isSameStamp(await this.statStamp(), stamp)) {
+          this.stamp = stamp;
+        }
+
+        throw error;
       }
 
       if (writeNeeded) {

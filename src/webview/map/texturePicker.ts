@@ -1,6 +1,7 @@
 import type { MapTextureClass } from '../../formats/map/mapBlendTiles';
 import { MAX_TEXTURE_TILES } from '../../formats/map/mapCheck';
 import { MAX_TEXTURE_CLASSES, describeTextureBudgetRefusal } from '../../formats/map/mapTextureClasses';
+import type { MapBrush } from '../../game/mapbrush/mapBrush';
 import { element } from '../shared/element';
 import { startItemDrag } from './itemDrag';
 import { PREVIEW_PIXELS, placePopup } from './pickerPopup';
@@ -17,6 +18,13 @@ export interface TexturePickerHost {
   add(name: string): void;
   emptyLabel?: string;
   preview?: HoverPreview;
+  importTextures?(files?: readonly File[]): void;
+  editTexture?(name: string): void;
+  newTexture?(): void;
+  getMapBrushes?(): readonly MapBrush[];
+  getSelectedBrush?(): string | undefined;
+  selectBrush?(name: string): void;
+  hoverBrush?(name: string): void;
 }
 
 export interface TexturePicker {
@@ -36,6 +44,55 @@ export const formatTileBudget = (tiles: number): string =>
 
 export const describeAddRefusal = (classes: readonly MapTextureClass[]): string | undefined =>
   describeTextureBudgetRefusal(classes.length, countTextureTiles(classes), 1);
+
+const IMAGE_FILE = /\.(png|tga|dds|jpe?g|bmp)$/i;
+
+const createImportButton = (importTextures: (files?: readonly File[]) => void, menu: HTMLElement, close: () => void): HTMLButtonElement => {
+  const button = element('button', l10n.t('Import textures…'), 'check-menu-item texture-import-entry');
+
+  button.type = 'button';
+  button.title = l10n.t('Make images (PNG, TGA, DDS, JPEG) new terrain types in the mod and add them to the map; or drop them on this menu');
+  button.onclick = () => {
+    close();
+    importTextures();
+  };
+  menu.addEventListener('dragover', (event) => {
+    if (!button.disabled && event.dataTransfer?.types.includes('Files')) {
+      event.preventDefault();
+      menu.classList.add('texture-drop');
+    }
+  });
+  menu.addEventListener('dragleave', () => menu.classList.remove('texture-drop'));
+  menu.addEventListener('drop', (event) => {
+    menu.classList.remove('texture-drop');
+
+    const files = [...(event.dataTransfer?.files ?? [])].filter((file) => IMAGE_FILE.test(file.name));
+
+    if (button.disabled || !files.length) {
+      return;
+    }
+    event.preventDefault();
+    close();
+    importTextures(files);
+  });
+  return button;
+};
+
+const createNewTextureButton = (newTexture: () => void, close: () => void): HTMLButtonElement => {
+  const button = element('button', l10n.t('New terrain texture…'), 'check-menu-item texture-import-entry texture-new-entry');
+
+  button.type = 'button';
+  button.title = l10n.t('Start a terrain texture from a texture of this map or an image file and edit it in the texture editor; its first save makes it a terrain type in the mod and adds it to the map');
+  button.onclick = () => {
+    close();
+    newTexture();
+  };
+  return button;
+};
+
+export const listTextureBrushes = (brushes: readonly MapBrush[]): MapBrush[] => brushes.filter((mapBrush) => (mapBrush.texture?.textures.length ?? 0) > 0);
+
+const BRUSH_SWATCH_TEXTURES = 4;
 
 export const createTexturePicker = (host: TexturePickerHost): TexturePicker => {
   const root = element('span', undefined, 'tool-option-group texture-picker');
@@ -59,8 +116,10 @@ export const createTexturePicker = (host: TexturePickerHost): TexturePicker => {
   search.setAttribute('aria-label', l10n.t('Add texture: search the Terrain blocks of terrain.ini'));
   counter.title = l10n.t('The tiles the map\'s texture classes cut, of the {0} the game takes, in at most {1} classes', MAX_TEXTURE_TILES.toLocaleString('en-US'), MAX_TEXTURE_CLASSES);
   const itemList = element('div', undefined, 'texture-items');
+  const brushHeading = element('div', l10n.t('Map brushes'), 'texture-heading');
+  const brushList = element('div', undefined, 'texture-items texture-brushes');
 
-  list.append(search, reason, results, element('div', l10n.t('Textures of this map'), 'texture-heading'), itemList);
+  list.append(search, reason, results, element('div', l10n.t('Textures of this map'), 'texture-heading'), itemList, brushHeading, brushList);
   menu.append(button, list);
   root.append(menu, counter);
 
@@ -71,13 +130,40 @@ export const createTexturePicker = (host: TexturePickerHost): TexturePicker => {
     return image;
   };
 
+  const brushSwatch = (mapBrush: MapBrush, size: number) => {
+    const names = [...new Map((mapBrush.texture?.textures ?? []).map((texture) => [texture.name.toLowerCase(), texture.name])).values()].slice(0, BRUSH_SWATCH_TEXTURES);
+    const columns = names.length > 1 ? 2 : 1;
+    const rows = names.length > 2 ? 2 : 1;
+    const box = element('span', undefined, 'texture-swatch brush-swatch');
+
+    box.style.width = box.style.height = `${size}px`;
+    box.setAttribute('aria-hidden', 'true');
+    box.append(
+      ...names.map((name) => {
+        const part = host.createSwatch(name, size);
+
+        part.style.width = `${size / columns}px`;
+        part.style.height = `${size / rows}px`;
+        return part;
+      }),
+    );
+    return box;
+  };
+
+  const getSelectedBrush = () => {
+    const name = host.getSelectedBrush?.();
+
+    return name === undefined ? undefined : listTextureBrushes(host.getMapBrushes?.() ?? []).find((mapBrush) => mapBrush.name === name);
+  };
+
   const showButton = () => {
     const classes = host.getClasses();
     const selected = host.getSelected();
     const entry = selected === undefined ? undefined : classes[selected];
+    const mapBrush = getSelectedBrush();
 
     button.replaceChildren(
-      ...(entry ? [swatch(entry.name, 16), entry.name] : [host.emptyLabel ?? l10n.t('Pick a texture')]),
+      ...(mapBrush ? [brushSwatch(mapBrush, 16), mapBrush.name] : entry ? [swatch(entry.name, 16), entry.name] : [host.emptyLabel ?? l10n.t('Pick a texture')]),
       ' ▾',
     );
     counter.textContent = formatTileBudget(countTextureTiles(classes));
@@ -105,6 +191,12 @@ export const createTexturePicker = (host: TexturePickerHost): TexturePicker => {
     const present = new Set(classes.map((entry) => entry.name.toLowerCase()));
 
     search.disabled = !!refusal;
+    if (importButton) {
+      importButton.disabled = !!refusal;
+    }
+    if (newTextureButton) {
+      newTextureButton.disabled = !!refusal;
+    }
     reason.textContent = refusal ?? (types ? '' : l10n.t('Reading terrain.ini…'));
     reason.hidden = !reason.textContent;
     if (!types || refusal || !query) {
@@ -150,11 +242,54 @@ export const createTexturePicker = (host: TexturePickerHost): TexturePicker => {
         host.select(textureClass);
         close();
       };
-      return item;
+      if (!host.editTexture) {
+        return item;
+      }
+
+      const row = element('div', undefined, 'texture-row');
+      const edit = element('button', '✎', 'texture-edit');
+      const editTexture = host.editTexture;
+
+      edit.type = 'button';
+      edit.title = l10n.t('Edit texture {0}… in the texture editor, beside the other textures of this map', entry.name);
+      edit.setAttribute('aria-label', l10n.t('Edit texture {0}…', entry.name));
+      edit.onclick = () => {
+        close();
+        editTexture(entry.name);
+      };
+      row.append(item, edit);
+      return row;
     });
 
     itemList.replaceChildren(...(items.length ? items : [element('div', l10n.t('This map has no textures yet'), 'texture-reason muted')]));
+    showBrushes();
     showResults();
+  };
+
+  const showBrushes = () => {
+    const brushes = listTextureBrushes(host.getMapBrushes?.() ?? []);
+    const selected = getSelectedBrush()?.name;
+
+    brushHeading.hidden = brushList.hidden = !host.getMapBrushes || !brushes.length;
+    brushList.replaceChildren(
+      ...brushes.map((mapBrush) => {
+        const item = element('button', undefined, 'check-menu-item texture-item texture-brush');
+        const names = [...new Set(mapBrush.texture!.textures.map((texture) => texture.name))];
+
+        item.type = 'button';
+        item.setAttribute('aria-pressed', String(mapBrush.name === selected));
+        item.title = mapBrush.bands
+          ? l10n.t('{0}: paints {1} in {2} bands', mapBrush.name, names.join(', '), mapBrush.bands.edges.length)
+          : l10n.t('{0}: paints {1}', mapBrush.name, names.join(', '));
+        item.append(brushSwatch(mapBrush, 28), element('span', mapBrush.name));
+        item.onclick = () => {
+          host.selectBrush?.(mapBrush.name);
+          close();
+        };
+        item.onpointerenter = item.onfocus = () => host.hoverBrush?.(mapBrush.name);
+        return item;
+      }),
+    );
   };
 
   const onOutside = (event: PointerEvent) => {
@@ -195,6 +330,11 @@ export const createTexturePicker = (host: TexturePickerHost): TexturePicker => {
       results.querySelector<HTMLButtonElement>('button')?.click();
     }
   });
+
+  const importButton = host.importTextures && createImportButton(host.importTextures, list, () => close());
+  const newTextureButton = host.newTexture && createNewTextureButton(host.newTexture, () => close());
+
+  search.after(...[importButton, newTextureButton].filter((button) => button !== undefined));
 
   return {
     element: root,

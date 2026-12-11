@@ -61,8 +61,17 @@ export interface StackTraits extends LayerTraits {
 export const getDefaultGame = (layers: readonly StackTraits[]): GameId =>
   layers.some((layer) => layer.kind === 'rotwk') ? 'rotwk' : 'bfme2';
 
+export const findModdingLayer = <T extends StackTraits>(
+  layers: readonly T[],
+  moddingGame: GameId,
+): T | undefined =>
+  layers.find((layer) => layer.kind === 'mod' && !layer.base && (layer.game ?? moddingGame) === moddingGame) ??
+  layers.find((layer) => layer.kind === moddingGame && layer.base) ??
+  layers.find((layer) => layer.kind === moddingGame);
+
 export const buildStacks = <T extends StackTraits>(
   layers: readonly T[],
+  moddingGame?: GameId,
 ): Map<T, T[]> => {
   const findInstall = (kind: GameId) =>
     layers.find((layer) => layer.kind === kind && layer.base) ??
@@ -72,7 +81,7 @@ export const buildStacks = <T extends StackTraits>(
   const unmarkedBases = layers.filter(
     (layer) => layer.kind === 'mod' && layer.base,
   );
-  const defaultGame = getDefaultGame(layers);
+  const defaultGame = moddingGame ?? getDefaultGame(layers);
   const stacks = new Map<T, T[]>();
 
   for (const layer of layers) {
@@ -94,6 +103,17 @@ export const buildStacks = <T extends StackTraits>(
     stacks.set(layer, [
       ...new Set([layer, ...beneath.filter((each): each is T => !!each)]),
     ]);
+  }
+
+  const top = moddingGame && findModdingLayer(layers, moddingGame);
+  const moddingStack = top && stacks.get(top);
+
+  if (moddingStack) {
+    for (const layer of moddingStack) {
+      if (layer.kind !== 'mod' || layer.base) {
+        stacks.set(layer, moddingStack);
+      }
+    }
   }
 
   return stacks;

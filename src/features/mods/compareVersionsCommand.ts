@@ -8,6 +8,7 @@ import {
   window, l10n,
 } from 'vscode';
 import type { Disposable, QuickPickItem } from 'vscode';
+import { ASSET_FILES, MODEL_FILES, TEXTURE_FILES } from '../../core/assetFiles';
 import { describeFileVersion, getSideTitle } from '../../game/install/describeFileVersion';
 import type { FileVersion } from '../../game/install/listFileVersions';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
@@ -19,8 +20,7 @@ import { getNodeUri } from '../../services/archives/nodeAddress';
 import { getFileNodes } from '../../services/archives/virtualTree';
 import { registerCommand } from '../../platform/commands';
 
-const COMPARED_FILES = /\.(ini|inc)$/i;
-
+const TEXT_FILES = /\.(ini|inc)$/i;
 interface VersionItem extends QuickPickItem {
   version?: FileVersion<VersionRef>;
   choose?: 'disk' | 'archive';
@@ -43,12 +43,20 @@ export const registerCompareVersions = (
       : `${fileName} (${path.posix.basename(path.posix.dirname(uri.path))})`;
   };
 
+  const getComparable = (uri: Uri): RegExp =>
+    TEXT_FILES.test(uri.path) ? TEXT_FILES : TEXTURE_FILES.test(uri.path) ? TEXTURE_FILES : MODEL_FILES;
+
   const chooseOnDisk = async (from: Uri): Promise<Uri | undefined> => {
+    const filters: Record<string, string[]> = TEXT_FILES.test(from.path)
+      ? { 'INI files': ['ini', 'inc'] }
+      : TEXTURE_FILES.test(from.path)
+        ? { Textures: ['tga', 'dds'] }
+        : { 'W3D files': ['w3d'] };
     const [picked] =
       (await window.showOpenDialog({
         canSelectMany: false,
         defaultUri: from.scheme === 'file' ? Uri.file(path.dirname(from.fsPath)) : undefined,
-        filters: { 'INI files': ['ini', 'inc'], 'All files': ['*'] },
+        filters: { ...filters, 'All files': ['*'] },
         openLabel: l10n.t('Compare'),
         title: l10n.t('Compare {0} with', getFileName(from)),
       })) ?? [];
@@ -57,13 +65,14 @@ export const registerCompareVersions = (
   };
 
   const chooseInArchive = async (from: Uri): Promise<Uri | undefined> => {
+    const comparable = getComparable(from);
     const items = archives.getSources().flatMap((source) =>
       archives
         .getArchivesOf(source.id)
         .filter((archive) => archive.isLoaded)
         .flatMap((archive) =>
           getFileNodes(archive.root)
-            .filter((node) => COMPARED_FILES.test(node.name))
+            .filter((node) => comparable.test(node.name))
             .map((node) => ({
               label: node.name,
               description: `${archive.pathInSource} · ${source.label}`,
@@ -74,7 +83,9 @@ export const registerCompareVersions = (
     );
     const picked = await window.showQuickPick(items, {
       title: l10n.t('Compare {0} with', getFileName(from)),
-      placeHolder: l10n.t('An INI or INC file of any archive'),
+      placeHolder: TEXT_FILES.test(from.path)
+        ? l10n.t('An INI or INC file of any archive')
+        : l10n.t('A file of the same kind in any archive'),
       matchOnDescription: true,
       matchOnDetail: true,
     });
@@ -83,6 +94,10 @@ export const registerCompareVersions = (
   };
 
   const compare = async (left: Uri, right: Uri): Promise<void> => {
+    if (ASSET_FILES.test(right.path)) {
+      await commands.executeCommand('bigfs.compareAssets', left, right);
+      return;
+    }
     await commands.executeCommand(
       'vscode.diff',
       left,
@@ -95,8 +110,8 @@ export const registerCompareVersions = (
     registerCommand('bigfs.compareWithOtherVersion', async (target?: unknown) => {
       const uri = toUri(target) ?? window.activeTextEditor?.document.uri;
 
-      if (!uri || !COMPARED_FILES.test(uri.path)) {
-        void window.showWarningMessage(l10n.t('Compare with Other Version works on an INI or INC file.'));
+      if (!uri || !(TEXT_FILES.test(uri.path) || ASSET_FILES.test(uri.path))) {
+        void window.showWarningMessage(l10n.t('Compare with Other Version works on an INI, INC, W3D, TGA or DDS file.'));
         return;
       }
 

@@ -51,6 +51,14 @@ import { findHeldElsewhere, PreviewDocument } from './previewDocument';
 import { writeEditedFiles } from './writeEditedFiles';
 import type { EditedFilesWrite } from './writeEditedFiles';
 import type { EditedFile } from '../../core/createFileEditHistory';
+import type { TextureOverrides } from '../../services/textureOverrides';
+import type { TextureModels } from '../../services/textureModels';
+import { loadSceneTexture } from '../../formats/w3d/w3dSceneDraws';
+import { describeFileLocation } from '../../services/archives/describeFileLocation';
+import type { TextureChangeListener } from './createTextureChangeFeed';
+import { createTextureReloads } from './createTextureReloads';
+import { findTextureSources, findTextureUri } from './findTextureSources';
+import { runTextureAction } from './runTextureAction';
 
 const getFileName = (uri: vscode.Uri) =>
   getPathFileName(uri.path).toLowerCase();
@@ -70,7 +78,10 @@ const findSettingsStore = (
 
 export type WatchFile = (uri: vscode.Uri, onChange: (changed?: readonly string[]) => void) => vscode.Disposable;
 
+export type WatchTextures = (listener: TextureChangeListener) => vscode.Disposable;
+
 const RELOAD_DELAY = 300;
+const PROGRESS_INTERVAL = 250;
 
 const MAPPED_IMAGE_DEFINITION = /^MappedImage\s/i;
 
@@ -257,6 +268,25 @@ export const renderHtml = (
   .side-row > span:first-child { flex: 0 0 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis; }
   .side-row > .where { flex: 1 1 0; min-width: 0; margin-left: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: inherit; opacity: 0.7; }
   .side-more { margin: 2px 0 0 6px; }
+  .texture-row { display: flex; align-items: stretch; }
+  .texture-open { display: flex; flex: 1 1 auto; min-width: 0; gap: 6px; align-items: center; padding: 2px 4px; text-align: left; color: inherit; background: none; }
+  .texture-open:hover:not(:disabled), .texture-more:hover { background: var(--vscode-list-hoverBackground); }
+  .texture-open:disabled { cursor: default; }
+  .texture-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+  .texture-name, .texture-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .texture-detail, .menu-detail { font-size: 11px; color: var(--vscode-descriptionForeground); }
+  .texture-open > .where { flex: 0 1 auto; max-width: 40%; margin-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .where.missing { color: var(--vscode-errorForeground); }
+  .texture-more { flex: none; padding: 0 6px; color: inherit; background: none; }
+  .texture-thumbnail { flex: none; width: 28px; height: 28px; background: repeating-conic-gradient(#808080 0 25%, #c0c0c0 0 50%) 0 0 / 8px 8px; }
+  .texture-thumbnail.missing { background: none; outline: 1px dashed var(--vscode-errorForeground); outline-offset: -1px; }
+  .menu { position: fixed; z-index: 20; min-width: 190px; max-width: 360px; max-height: calc(100vh - 8px); overflow: auto; padding: 4px 0; color: var(--vscode-menu-foreground, var(--vscode-foreground)); background: var(--vscode-menu-background, var(--vscode-editorWidget-background, Canvas)); border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, var(--vscode-panel-border))); border-radius: 5px; box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.35)); outline: none; }
+  .menu .menu-item { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; align-items: center; width: 100%; padding: 3px 12px 3px 6px; color: inherit; background: transparent; border-radius: 0; text-align: left; white-space: nowrap; }
+  .menu .menu-item.has-icon { grid-template-columns: 28px 1fr auto; }
+  .menu .menu-label { display: flex; flex-direction: column; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .menu .menu-item:hover:not(:disabled), .menu .menu-item:focus { color: var(--vscode-menu-selectionForeground, inherit); background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground)); outline: none; }
+  .menu .menu-item:disabled { opacity: 0.45; cursor: default; }
+  .menu .menu-heading { padding: 4px 12px 2px; font-size: 11px; color: var(--vscode-descriptionForeground); }
   .uses > div { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; }
   .uses > div > a { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .uses > div > button { flex: none; }
@@ -295,6 +325,8 @@ export const renderHtml = (
   </select>
   <select id="level" title="${vscode.l10n.t('Mip level')}"></select>
   <button id="edit-image" title="${vscode.l10n.t('Edit this image in Photoshop, GIMP, Paint.NET, Krita, Affinity Photo or another program; each save there comes back as an unsaved edit here, written with Ctrl+S')}">${vscode.l10n.t('Edit Image…')}</button>
+  <button id="normal-map" title="${vscode.l10n.t('Build a normal map from this texture, or edit it as one, and see it live in the open model previews and map 3D views')}">${vscode.l10n.t('Normal Map…')}</button>
+  <button id="upscale" title="${vscode.l10n.t('Upscale this texture to two or four times its size with Lanczos3 or xBRZ, sharpened if you like, compared before and after')}">${vscode.l10n.t('Upscale…')}</button>
   <button id="popout" title="${vscode.l10n.t('Open this editor in its own window, with more room for the texture and what uses it')}">${vscode.l10n.t('Pop out')}</button>
   <span class="status" id="status"></span>
 </header>
@@ -322,6 +354,9 @@ export class PreviewEditorProvider
     state: vscode.Memento,
     private readonly watchFile: WatchFile,
     private readonly archives: ArchiveModel,
+    private readonly overrides?: TextureOverrides,
+    private readonly textureModels?: TextureModels,
+    private readonly watchTextures?: WatchTextures,
   ) {
     this.decoding = createDecodeCache(tools, decodePng);
     this.settings = {
@@ -340,6 +375,9 @@ export class PreviewEditorProvider
     watchFile: WatchFile,
     archives: ArchiveModel,
     modelEdits: ModelEdits,
+    overrides?: TextureOverrides,
+    textureModels?: TextureModels,
+    watchTextures?: WatchTextures,
   ): vscode.Disposable {
     const provider = new PreviewEditorProvider(
       tools,
@@ -350,6 +388,9 @@ export class PreviewEditorProvider
       state,
       watchFile,
       archives,
+      overrides,
+      textureModels,
+      watchTextures,
     );
 
     return vscode.Disposable.from(
@@ -592,6 +633,31 @@ export class PreviewEditorProvider
     }
   }
 
+  private async listTextureModels(uri: vscode.Uri, post: (message: ToPreviewPage) => Promise<void>): Promise<void> {
+    if (!this.textureModels) {
+      return;
+    }
+    let lastSent = 0;
+    const models = await this.textureModels.find(getFileName(uri), uri, (progress) => {
+      const now = Date.now();
+
+      if (now - lastSent >= PROGRESS_INTERVAL) {
+        lastSent = now;
+        void post({ kind: 'textureModels', models: [], progress });
+      }
+    });
+
+    await post({ kind: 'textureModels', models });
+  }
+
+  private findTextureSources(document: PreviewDocument, textures: readonly { stem: string; name: string }[]) {
+    return findTextureSources(textures, {
+      findUri: (fileName) => this.locator.findUri(fileName, document.uri),
+      isGameFile: (uri) => this.archives.isReadOnlyUri(uri),
+      describe: (uri) => describeFileLocation(this.archives, uri),
+    });
+  }
+
   private async readBackup(uri: vscode.Uri, backupId: string): Promise<EditedFile[]> {
     const decoded = await readFileEditBackup(() => vscode.workspace.fs.readFile(vscode.Uri.parse(backupId)));
 
@@ -646,9 +712,39 @@ export class PreviewEditorProvider
     const clipLists = createRevisionCache<Promise<SkeletonClips>>(
       () => this.locator.revision,
     );
+    const textureReloads = createTextureReloads({
+      readTexture: (name) =>
+        loadSceneTexture(name, (fileName) => this.readFile(document, fileName), this.decoding.tools, this.decoding.decodePng),
+      findSources: (textures) => this.findTextureSources(document, textures),
+      getDigest: (image) => this.decoding.getDigest(image),
+      sendImage: async (stem, image) => {
+        const built = await message;
+
+        if (built.kind === 'model') {
+          built.textures = built.textures.map((texture, at) => (built.textureStems?.[at] === stem ? image : texture));
+        }
+        await post({ kind: 'textureReload', stem, image } satisfies ToPreviewPage);
+      },
+      sendSources: (sources) => post({ kind: 'textureSources', sources } satisfies ToPreviewPage),
+      rebuildModel: () => reload(undefined, 0),
+    });
+    const overrideWatch = this.overrides?.watch({
+      draws: (stem) => textureReloads.draws(stem),
+      show: (stem, image) => void post({ kind: 'textureOverride', stem, image } satisfies ToPreviewPage),
+      reload: (stem) => void textureReloads.reload(stem),
+    });
     const post = async (reply: unknown): Promise<void> => {
-      if (!isDisposed) {
-        await panel.webview.postMessage(reply);
+      if (isDisposed) {
+        return;
+      }
+      await panel.webview.postMessage(reply);
+      const sent = reply as ToPreviewPage;
+
+      if (sent.kind === 'model') {
+        textureReloads.note(sent);
+        if (sent.textureStems?.length) {
+          overrideWatch?.showHeld();
+        }
       }
     };
     const ownName = getFileName(document.uri);
@@ -702,6 +798,7 @@ export class PreviewEditorProvider
     const watch = vscode.Disposable.from(
       this.watchFile(document.uri, reload),
       document.onDidChange(() => reload(undefined, 0)),
+      this.watchTextures?.((stems) => void textureReloads.reloadChanged(stems)) ?? { dispose: () => undefined },
     );
     const subscription = panel.webview.onDidReceiveMessage(
       async (received: FromPreviewPage) => {
@@ -728,6 +825,7 @@ export class PreviewEditorProvider
               [built.levels[0].width, built.levels[0].height],
               (regionsMessage) => void post(regionsMessage),
             );
+            void this.listTextureModels(document.uri, post);
           }
           if (built.kind === 'model' && built.skeleton) {
             const clips = await clipLists.get(
@@ -813,8 +911,36 @@ export class PreviewEditorProvider
           await vscode.window.showTextDocument(vscode.Uri.parse(received.uri), {
             selection: new vscode.Range(position, position),
           });
+        } else if (received.kind === 'openModel') {
+          const found = await this.locator.findUri(received.file, document.uri);
+
+          if (found) {
+            await vscode.commands.executeCommand('vscode.openWith', found, PREVIEW_VIEW_TYPE, vscode.ViewColumn.Active);
+          } else {
+            void vscode.window.showErrorMessage(vscode.l10n.t('{0} is not in any archive or folder', received.file));
+          }
         } else if (received.kind === 'editImage') {
           await vscode.commands.executeCommand('bigfs.editImage', document.uri);
+        } else if (received.kind === 'normalMap') {
+          await vscode.commands.executeCommand('bigfs.textureNormalMap', document.uri);
+        } else if (received.kind === 'openTexture') {
+          const found = await findTextureUri(received.texture, (fileName) => this.locator.findUri(fileName, document.uri));
+
+          if (found) {
+            await vscode.commands.executeCommand('vscode.openWith', found, PREVIEW_VIEW_TYPE, vscode.ViewColumn.Beside);
+          } else {
+            void vscode.window.showErrorMessage(vscode.l10n.t('{0} is not in any archive or folder', received.texture));
+          }
+        } else if (received.kind === 'textureAction') {
+          const model = received.file ? await this.locator.findUri(received.file, document.uri) : undefined;
+
+          await runTextureAction(received.action, received.texture, model ?? document.uri, {
+            findTextureUri: (name) => findTextureUri(name, (fileName) => this.locator.findUri(fileName, document.uri)),
+            executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
+            showError: (text) => void vscode.window.showErrorMessage(text),
+          });
+        } else if (received.kind === 'upscale') {
+          await vscode.commands.executeCommand('bigfs.upscaleTextures', document.uri);
         } else if (received.kind === 'editModel') {
           await vscode.commands.executeCommand('bigfs.editModel', document.uri);
         } else if (received.kind === 'saveCursorFrame' && Number.isInteger(received.index)) {
@@ -877,6 +1003,7 @@ export class PreviewEditorProvider
       watch.dispose();
       subscription.dispose();
       attached?.dispose();
+      overrideWatch?.dispose();
     });
   }
 }

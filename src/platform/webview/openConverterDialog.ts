@@ -4,6 +4,7 @@ import type {
   ConverterDialogContent,
   ConverterReview,
   ConverterValues,
+  DialogImage,
   FromConverterDialog,
   ToConverterDialog,
 } from '../../core/converterDialog';
@@ -13,17 +14,12 @@ import { renderWebviewPage } from './webviewPage';
 
 const MAX_DECODED_SIDE = 8192;
 
-export interface DecodedImage {
-  width: number;
-  height: number;
-  pixels: Uint8Array;
-}
-
 export interface ConversionRun {
   log(text: string, isError?: boolean): void;
   progress(text: string, fraction?: number): void;
   isCancelled(): boolean;
-  decodeImage(bytes: Uint8Array): Promise<DecodedImage>;
+  decodeImage(bytes: Uint8Array): Promise<DialogImage>;
+  compare(name: string, before: DialogImage, after: DialogImage): void;
 }
 
 export interface ConverterDialogSpec extends Omit<ConverterDialogContent, 'review'> {
@@ -66,6 +62,14 @@ const STYLE = `
   .log div { padding: 1px 0; }
   .log .error { color: var(--vscode-errorForeground); }
   .done { margin-top: 8px; font-weight: 600; }
+  .compare { margin-top: 18px; }
+  .compare-box { width: fit-content; max-width: 100%; max-height: 70vh; overflow: auto; border: 1px solid var(--vscode-panel-border, #8884); background: repeating-conic-gradient(#808080 0 25%, #c0c0c0 0 50%) 0 0 / 16px 16px; }
+  .compare-view { position: relative; line-height: 0; }
+  .compare-view canvas { position: absolute; image-rendering: pixelated; left: 0; top: 0; width: 100%; height: 100%; }
+  .compare-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--vscode-focusBorder, #3794ff); pointer-events: none; }
+  .compare-controls { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+  .compare-controls input[type=range] { flex: 1; }
+  .compare-controls .label { opacity: 0.85; white-space: nowrap; }
   [hidden] { display: none !important; }
 `;
 
@@ -74,6 +78,13 @@ const isConverterValues = (values: unknown): values is ConverterValues =>
   values !== null &&
   !Array.isArray(values) &&
   Object.values(values).every((value) => ['string', 'number', 'boolean'].includes(typeof value));
+
+export const renderConverterDialogPage = (extensionUri: vscode.Uri, webview: vscode.Webview): string =>
+  renderWebviewPage({
+    style: STYLE,
+    body: '',
+    ...getPageBundleOptions(extensionUri, webview, 'converterDialog'),
+  });
 
 const runConverter = async (
   spec: ConverterDialogSpec,
@@ -90,6 +101,7 @@ const runConverter = async (
         progress: () => undefined,
         isCancelled: () => false,
         decodeImage: () => Promise.reject(new Error(vscode.l10n.t('Only the dialog decodes this kind of image'))),
+        compare: () => undefined,
       });
     }
   } finally {
@@ -122,7 +134,7 @@ export const openConverterDialog = async (
   );
   const decoding = new Map<
     number,
-    { resolve(image: DecodedImage): void; reject(error: Error): void }
+    { resolve(image: DialogImage): void; reject(error: Error): void }
   >();
   let nextId = 1;
   let isRunning = false;
@@ -134,6 +146,7 @@ export const openConverterDialog = async (
       void panel.webview.postMessage(message);
     }
   };
+  const copyImage = ({ width, height, pixels }: DialogImage): DialogImage => ({ width, height, pixels: new Uint8Array(pixels) });
   const run: ConversionRun = {
     log: (text, isError) => post({ kind: 'log', text, isError }),
     progress: (text, fraction) => post({ kind: 'progress', text, fraction }),
@@ -150,6 +163,7 @@ export const openConverterDialog = async (
         decoding.set(id, { resolve, reject });
         post({ kind: 'decode', id, bytes: new Uint8Array(bytes) });
       }),
+    compare: (name, before, after) => post({ kind: 'compare', name, before: copyImage(before), after: copyImage(after) }),
   };
 
   const review = (values: unknown): ConverterReview => {
@@ -254,9 +268,5 @@ export const openConverterDialog = async (
       spec.dispose?.();
     }
   });
-  panel.webview.html = renderWebviewPage({
-    style: STYLE,
-    body: '',
-    ...getPageBundleOptions(extensionUri, panel.webview, 'converterDialog'),
-  });
+  panel.webview.html = renderConverterDialogPage(extensionUri, panel.webview);
 };

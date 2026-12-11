@@ -15,7 +15,9 @@ import { toTerrainPatchEdit } from '../../formats/map/terrainPatchEdit';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
 import type { EntryLocator } from '../../services/entryLocator';
 import { sendNamedTextures, sendTerrainAssets, sendWaterAssets } from './terrainAssets';
-import { sendTerrainTextures, sendTextureThumbnails } from './terrainTextures';
+import { readTerrainTypeTexture, sendTerrainTextures, sendTextureThumbnails, shareTextureReads } from './terrainTextures';
+import { listDrawnStems } from './listDrawnStems';
+import type { TextureOverrides } from '../../services/textureOverrides';
 import { resolveClassWidth, type TerrainTextureSources } from '../../game/terrain/resolveClassWidth';
 import { isSnowyMap, sendObjectModels, type ObjectModelSources } from './objectModels';
 import { listRoadTypes, readRoadStyles, type RoadStyleSources } from './roadStyles';
@@ -29,6 +31,7 @@ import {
 import { createObjectSceneReader } from '../../services/ini/objectSceneReader';
 import { EffectLibrary } from '../../services/effectLibrary';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
+import { createPriorityQueue } from '../../core/createPriorityQueue';
 import { createToolRegistry } from '../../core/toolRegistry';
 import { createDecodeCache } from '../../node/decodeCache';
 import { decodePng } from '../../node/png';
@@ -43,6 +46,7 @@ import type {
   MapToPage,
   PlaygroundRequest,
   TerrainPatchMessage,
+  TextureClassWidthMessage,
 } from '../../webview/map/protocol';
 import { readCritterTemplates } from './critterFacts';
 import { MAP_CACHE_CHOICE_KEY, readMapCacheChoice } from './mapTarget';
@@ -73,7 +77,11 @@ import { createMapCreation, type MapCreation } from './mapCreation';
 import { getChildUri } from '../../services/archives/nodeAddress';
 import { UNINDEXED_SOURCES, buildBlankMap, createUntitledMapUri, readStoredSetup, saveMapToTarget, suggestMapName, type GivenMapTarget, type SaveMapSources } from './newMap';
 import { getMapStringKey } from '../../formats/map/mapStrings';
-import { applyMapEdit } from '../../formats/map/mapEdit';
+import { applyMapEdit, applyMapEditSplices } from '../../formats/map/mapEdit';
+import { readImportedTextures } from '../../game/terrain/terrainTypeImport';
+import { importTerrainTypes, listImportTargets, pickTerrainImages, type TerrainImportMap, type TerrainImportServices } from './importTerrainTextures';
+import { findTextureEditTarget, type TerrainTextureFiles } from './findTextureEditTarget';
+import { startNewTerrainTexture } from './newTerrainTexture';
 import type { SetupGame } from '../../game/mapgen/baseSetup';
 import { renderMapPage } from './renderMapPage';
 import { toMapMessage } from './toMapMessage';
@@ -99,6 +107,12 @@ const MAX_CLIPBOARD_TEXT = 16 * 1024 * 1024;
 const MAX_MAP_TEXT = 4000;
 
 const MAX_ASSET_NAMES = 256;
+
+const TERRAIN_LOADS_AT_ONCE = 4;
+
+const TERRAIN_LOADS_RESERVED = 2;
+
+const TERRAIN_LOADS_BURST = 3;
 
 const MAX_TEMPLATE_NAMES = 64;
 
@@ -174,6 +188,8 @@ export interface MapEditorHost {
   findGameFolder?(game: SetupGame): vscode.Uri | undefined;
   readers?: MapReaders;
   workspaceState?: vscode.Memento;
+  terrainImport?: TerrainImportServices;
+  textureOverrides?: TextureOverrides;
 }
 
 const PENDING_MAP_KEY = 'bigfs.map.pendingOpen';
@@ -593,6 +609,106 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
     recordMapEdit(this.changes, document, edit);
   }
 
+  private postTerrainTypes(panel: vscode.WebviewPanel): Promise<unknown> {
+    return this.index.whenReady().then(() =>
+      panel.webview.postMessage({
+        kind: 'terrainTypes',
+        names: [...new Set(this.index.getNames('Terrain'))].sort().slice(0, MAX_TEMPLATES),
+      }),
+    );
+  }
+
+  private getImportMap(document: MapDocument): TerrainImportMap {
+    return {
+      near: this.resolveNear(document.uri),
+      classes: document.snapshot.blendTiles?.textureClasses ?? [],
+      tryEdit: (edit) => void applyMapEditSplices(document.snapshot, edit),
+      applyEdit: (edit) => {
+        this.edit(document, edit);
+        redrawSnapshotViews(document);
+      },
+    };
+  }
+
+  private getTerrainTextureFiles(given: vscode.Uri): TerrainTextureFiles {
+    const near = this.resolveNear(given);
+
+    return {
+      readTerrainBlock: this.readers.getTerrainTextureSources(near).readTerrainBlock,
+      findUri: (path) => this.locator.findUri(path, near),
+    };
+  }
+
+  private async editTerrainTexture(document: MapDocument, panel: vscode.WebviewPanel, name: string): Promise<void> {
+    const target = await findTextureEditTarget(document.snapshot.blendTiles?.textureClasses ?? [], name, this.getTerrainTextureFiles(document.uri));
+
+    if (typeof target === 'string') {
+      await panel.webview.postMessage({ kind: 'notice', message: target });
+      return;
+    }
+    await vscode.commands.executeCommand('bigfs.editTexture', target.texture, undefined, { references: target.references });
+  }
+
+  private async startNewTerrainTexture(document: MapDocument): Promise<void> {
+    const services = this.host.terrainImport;
+    const key = document.uri.toString();
+
+    if (!services) {
+      void vscode.window.showErrorMessage(vscode.l10n.t('This editor cannot write into a mod, so nothing was imported'));
+      return;
+    }
+    await startNewTerrainTexture({
+      services,
+      files: this.getTerrainTextureFiles(document.uri),
+      getMap: () =>
+        this.openDocuments.get(key) !== document
+          ? vscode.l10n.t('its map was closed; open it again and import the texture with Import textures…')
+          : document.isReadOnly
+            ? READ_ONLY_MESSAGE
+            : this.getImportMap(document),
+      onAdded: (result) => {
+        for (const page of this.panels.get(key) ?? []) {
+          void this.postTerrainTypes(page);
+          void page.webview.postMessage({ kind: 'terrainImport', names: result.names, message: result.message });
+        }
+      },
+    });
+  }
+
+  private async importTerrainTextures(document: MapDocument, panel: vscode.WebviewPanel, given: unknown, target: unknown): Promise<void> {
+    const post = (names: string[], message: string, isError = false) =>
+      panel.webview.postMessage({ kind: 'terrainImport', names, message, ...(isError && { isError }) });
+    const services = this.host.terrainImport;
+
+    if (!services) {
+      await post([], vscode.l10n.t('This editor cannot write into a mod, so nothing was imported'), true);
+      return;
+    }
+    if (document.isReadOnly) {
+      await post([], READ_ONLY_MESSAGE, true);
+      return;
+    }
+
+    const textures = readImportedTextures(given);
+
+    if (typeof textures === 'string') {
+      await post([], textures, true);
+      return;
+    }
+
+    const choice = target && typeof target === 'object' && 'fsPath' in target
+      ? { kind: (target as { kind?: unknown }).kind === 'archive' ? ('archive' as const) : ('folder' as const), fsPath: String(target.fsPath) }
+      : 'ask';
+    const result = await importTerrainTypes(services, this.getImportMap(document), textures, choice);
+
+    if (result.kind === 'failed') {
+      await post([], result.message, result.isError);
+      return;
+    }
+    await this.postTerrainTypes(panel);
+    await post(result.names, result.message);
+  }
+
   public getActiveMapUri(): vscode.Uri | undefined {
     for (const [uri, pages] of this.panels) {
       if ([...pages].some((page) => page.active)) {
@@ -618,6 +734,37 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
     let shownMap = document.snapshot;
     let terrainSequence = 0;
     const postTerrain = (message: TerrainPatchMessage) => panel.webview.postMessage({ ...message, sequence: ++terrainSequence });
+    const drawnStems = new Set<string>();
+    const terrainLoads = createPriorityQueue({ concurrency: TERRAIN_LOADS_AT_ONCE, reserved: TERRAIN_LOADS_RESERVED, burst: TERRAIN_LOADS_BURST });
+    const overrideWatch = this.host.textureOverrides?.watch({
+      draws: (stem) => drawnStems.has(stem),
+      show: (stem, image) => void panel.webview.postMessage({ kind: 'textureOverride', stem, image } satisfies MapToPage),
+      reload: (stem) =>
+        void sendTerrainTextures(document.snapshot.blendTiles?.textureClasses ?? [], this.getTerrainTextureSources(document.uri), postTextures, {
+          written: stem,
+          queue: terrainLoads,
+        }),
+    });
+    const sentAhead = new Set<string>();
+    const postTypeTexture = async (name: string, sources: TerrainTextureSources) => {
+      const texture = await readTerrainTypeTexture(name, sources);
+
+      if (texture) {
+        sentAhead.add(name.toLowerCase());
+        await postTextures({ kind: 'terrainTypeTexture', name, ...texture });
+      }
+    };
+    const isSentAhead = (name: string) => sentAhead.has(name.toLowerCase());
+    const postTextures = async (message: MapToPage) => {
+      const posted = await panel.webview.postMessage(message);
+      const stems = listDrawnStems(message).filter((stem) => !drawnStems.has(stem));
+
+      if (stems.length) {
+        stems.forEach((stem) => drawnStems.add(stem));
+        overrideWatch?.showHeld();
+      }
+      return posted;
+    };
     let objects: ReturnType<MapEditorProvider['getObjectModelSources']> | undefined;
     let thumbnailObjects: ReturnType<MapEditorProvider['getObjectModelSources']> | undefined;
     let playground: ReturnType<typeof createPlaygroundHost> | undefined;
@@ -632,6 +779,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
     showUntitled();
     panel.onDidChangeViewState(showUntitled);
     panel.onDidDispose(() => {
+      overrideWatch?.dispose();
       open.delete(panel);
       this.cataloguePages.delete(panel);
       if (!open.size) {
@@ -667,12 +815,11 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
 
       if (classes) {
         void panel.webview.postMessage(classes);
-        void sendTerrainTextures(
-          classes.textureClasses,
-          this.getTerrainTextureSources(document.uri),
-          (reply) => panel.webview.postMessage(reply),
-          shownMap.blendTiles?.textureClasses.length ?? 0,
-        );
+        void sendTerrainTextures(classes.textureClasses, this.getTerrainTextureSources(document.uri), postTextures, {
+          first: shownMap.blendTiles?.textureClasses.length ?? 0,
+          queue: terrainLoads,
+          isSentAhead,
+        });
       }
 
       if (terrainPatch) {
@@ -833,20 +980,17 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
           });
         } else if (message?.kind === 'loadTerrainTextures') {
           redraw = false;
+          sentAhead.clear();
           objects = this.getObjectModelSources(document.uri, () => isSnowyMap(document.snapshot));
           void sendTerrainAssets(
             document.snapshot,
             this.getTerrainTextureSources(document.uri),
-            (reply) => panel.webview.postMessage(reply),
+            (reply) => postTextures(reply as MapToPage),
+            terrainLoads,
           );
         } else if (message?.kind === 'listTerrainTypes') {
           redraw = false;
-          void this.index.whenReady().then(() =>
-            panel.webview.postMessage({
-              kind: 'terrainTypes',
-              names: [...new Set(this.index.getNames('Terrain'))].sort().slice(0, MAX_TEMPLATES),
-            }),
-          );
+          void this.postTerrainTypes(panel);
         } else if (message?.kind === 'listRoadTypes') {
           redraw = false;
           void this.index.whenReady().then(() =>
@@ -859,13 +1003,74 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
           redraw = false;
 
           const name = String(message.name);
+          const sources = shareTextureReads(this.getTerrainTextureSources(document.uri));
 
-          void resolveClassWidth(name, this.getTerrainTextureSources(document.uri))
+          terrainLoads.prioritise([name.toLowerCase()]);
+          void terrainLoads
+            .run(name.toLowerCase(), async () => {
+              const [width] = await Promise.all([resolveClassWidth(name, sources), postTypeTexture(name, sources)]);
+
+              return width;
+            })
             .then((width) => {
               this.edit(document, { kind: 'textureClassAdd', name, width, label: vscode.l10n.t('Add texture {0}', name) });
               redrawSnapshotViews(document);
             })
+            .catch((error: unknown) => {
+              void panel.webview.postMessage({ kind: 'notice', message: describeError(error) });
+              void panel.webview.postMessage({ kind: 'textureClassWidth', name, refusal: describeError(error) } satisfies MapToPage);
+            });
+        } else if (message?.kind === 'prepareTerrainTypes') {
+          redraw = false;
+
+          const widths = new Set(message.widths.slice(0, MAX_ASSET_NAMES).map(String));
+          const textures = new Set(message.textures.slice(0, MAX_ASSET_NAMES).map(String));
+          const names = [...new Set([...textures, ...widths])];
+          const sources = shareTextureReads(this.getTerrainTextureSources(document.uri));
+
+          terrainLoads.prioritise(names.map((name) => name.toLowerCase()));
+          for (const name of names) {
+            void terrainLoads
+              .run(name.toLowerCase(), () =>
+                Promise.all([
+                  textures.has(name) && postTypeTexture(name, sources),
+                  widths.has(name) &&
+                    resolveClassWidth(name, sources).then(
+                      (width) => panel.webview.postMessage({ kind: 'textureClassWidth', name, width } satisfies TextureClassWidthMessage),
+                      (error: unknown) => panel.webview.postMessage({ kind: 'textureClassWidth', name, refusal: describeError(error) } satisfies TextureClassWidthMessage),
+                    ),
+                ]),
+              )
+              .catch((error: unknown) => panel.webview.postMessage({ kind: 'notice', message: describeError(error) }));
+          }
+        } else if (message?.kind === 'pickTerrainImages') {
+          redraw = false;
+          void pickTerrainImages()
+            .then((files) => files && panel.webview.postMessage({ kind: 'terrainImages', files }))
             .catch((error: unknown) => panel.webview.postMessage({ kind: 'notice', message: describeError(error) }));
+        } else if (message?.kind === 'listImportTargets') {
+          redraw = false;
+
+          const services = this.host.terrainImport;
+
+          void (services ? listImportTargets(services, this.resolveNear(document.uri)) : Promise.resolve({ targets: [], takenTextures: [] }))
+            .then((reply) => panel.webview.postMessage({ kind: 'importTargets', ...reply }))
+            .catch((error: unknown) => panel.webview.postMessage({ kind: 'notice', message: describeError(error) }));
+        } else if (message?.kind === 'editTerrainTexture') {
+          redraw = false;
+          void this.editTerrainTexture(document, panel, String(message.name)).catch((error: unknown) =>
+            panel.webview.postMessage({ kind: 'notice', message: describeError(error) }),
+          );
+        } else if (message?.kind === 'newTerrainTexture') {
+          redraw = false;
+          void this.startNewTerrainTexture(document).catch((error: unknown) =>
+            panel.webview.postMessage({ kind: 'notice', message: describeError(error) }),
+          );
+        } else if (message?.kind === 'importTerrainTextures') {
+          redraw = false;
+          void this.importTerrainTextures(document, panel, message.textures, message.target).catch((error: unknown) =>
+            panel.webview.postMessage({ kind: 'terrainImport', names: [], message: describeError(error), isError: true }),
+          );
         } else if (message?.kind === 'loadTerrainAssets') {
           redraw = false;
           void sendNamedTextures(
@@ -879,6 +1084,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
             message.names.slice(0, MAX_ASSET_NAMES).map(String),
             this.getTerrainTextureSources(document.uri),
             (reply) => panel.webview.postMessage(reply),
+            terrainLoads,
           );
         } else if (message?.kind === 'loadObjectModels' && message.forThumbnail) {
           redraw = false;
@@ -896,7 +1102,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
             message.templates.slice(0, MAX_TEMPLATE_NAMES).map(String),
             objects.sources,
             objects.sender,
-            (reply) => panel.webview.postMessage(reply),
+            postTextures,
           );
         } else if (message?.kind === 'loadRoads') {
           redraw = false;
@@ -937,11 +1143,18 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
         } else if (message?.kind === 'terrainPatch') {
           const id = Number(message.id);
           const isStale = typeof message.sequence === 'number' && message.sequence !== terrainSequence;
+          const classCount = document.snapshot.blendTiles?.textureClasses.length ?? 0;
 
           try {
             this.edit(document, toTerrainPatchEdit(message.patch, message.edits, message.label));
             shownMap = document.snapshot;
             void panel.webview.postMessage({ kind: 'terrainApplied', id });
+
+            const classes = document.snapshot.blendTiles?.textureClasses ?? [];
+
+            if (classes.length > classCount) {
+              void sendTerrainTextures(classes, this.getTerrainTextureSources(document.uri), postTextures, { first: classCount, queue: terrainLoads, isSentAhead });
+            }
 
             const grown = isStale ? growTerrainRect(message.patch.rect, document.snapshot) : undefined;
             const reply = grown && toTerrainPatchMessage(document.snapshot, grown);
@@ -952,6 +1165,9 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
           } catch (error) {
             const restore = toTerrainPatchMessage(document.snapshot, message.patch?.rect, !!message.patch?.cliffRecords);
 
+            if (Array.isArray(message.edits) && message.edits.some((edit) => edit?.kind === 'textureClassAdd')) {
+              void panel.webview.postMessage({ kind: 'terrainClasses', textureClasses: document.snapshot.blendTiles?.textureClasses ?? [] } satisfies MapToPage);
+            }
             void panel.webview.postMessage({ kind: 'terrainApplied', id, error: describeError(error) });
             if (restore) {
               void postTerrain(restore);

@@ -16,7 +16,9 @@ import {
   planUpgradeRecipe,
 } from '../../game/objects/planUpgradeRecipe';
 import type { UpgradeRecipeAnswers, UpgradeType } from '../../game/objects/planUpgradeRecipe';
-import { checkTargetName, describeTakenNames, openModGame, pickWriteTarget, suggestFreeLabel, writeModEdits } from './copyDefinitionIntoMod';
+import { checkTargetName, describeTakenNames, pickWriteTarget, suggestFreeLabel } from './copyDefinitionIntoMod';
+import { openModGame } from '../../services/archives/modGame';
+import { writeModEdits } from '../../services/archives/writeModEdits';
 import { getTargetPrefix } from './writeTarget';
 import type { CopyOutcome, CopyServices } from './copyDefinitionIntoMod';
 import { createDefinitionFinder } from '../../services/ini/definitionLookups';

@@ -21,18 +21,22 @@ import { registerTranslations } from './features/translations';
 import { registerWnd } from './features/wnd';
 import { registerCursors } from './features/cursors';
 import { registerTextures } from './features/textures';
+import { registerTextureEditor } from './features/textureEditor';
 import { registerW3d } from './features/w3d';
 import { registerModelBridge } from './features/modelBridge';
 import { registerImageBridge } from './features/imageBridge';
+import { registerNormalMaps } from './features/normalMaps';
 import { registerVideo } from './features/video';
 import { registerInstalls } from './features/installs';
 import { registerMods } from './features/mods';
 import { registerArchiveSearch } from './features/archiveSearch';
 import { registerConverters } from './features/converters';
+import { registerUpscale } from './features/upscale';
 import { registerFileFinder } from './features/fileFinder';
 import { registerExplorer } from './features/explorer';
 import { registerAssetCatalogue } from './features/assetCatalogue';
 import { registerAgentTools } from './features/agentTools';
+import { registerAgentKit } from './features/agentKit';
 
 const FEATURES: ((context: ExtensionContext, services: Services) => void)[] = [
   registerPreview,
@@ -53,19 +57,23 @@ const FEATURES: ((context: ExtensionContext, services: Services) => void)[] = [
   registerTranslations,
   registerWnd,
   registerTextures,
+  registerTextureEditor,
   registerCursors,
   registerW3d,
   registerModelBridge,
   registerImageBridge,
+  registerNormalMaps,
   registerVideo,
   registerInstalls,
   registerMods,
   registerAssetCatalogue,
   registerArchiveSearch,
   registerConverters,
+  registerUpscale,
   registerFileFinder,
   registerExplorer,
   registerAgentTools,
+  registerAgentKit,
 ];
 
 export function activate(context: ExtensionContext): void {

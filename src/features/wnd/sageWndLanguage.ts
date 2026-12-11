@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { createKeyedDebouncer } from '../../core/debounce';
 import { findOpenDocument } from '../../services/ini/workspaceText';
 import { parseWnd, toBoxes } from '../../formats/wnd/wndLayout';
+import { WND_KEYS, WND_STATUS_FLAGS, WND_STYLE_FLAGS, WND_WINDOW_TYPES } from '../../formats/wnd/wndKeys';
 import type { WndBox, WndWindow } from '../../formats/wnd/wndLayout';
 import {
   imageExtent,
@@ -39,108 +40,6 @@ interface ResolvedImage {
 export const WND_LANGUAGE = 'sage-wnd';
 
 const selector: vscode.DocumentSelector = { language: WND_LANGUAGE };
-
-const WINDOW_TYPES = [
-  'USER',
-  'PUSHBUTTON',
-  'RADIOBUTTON',
-  'CHECKBOX',
-  'VERTSLIDER',
-  'HORZSLIDER',
-  'SCROLLLISTBOX',
-  'ENTRYFIELD',
-  'STATICTEXT',
-  'PROGRESSBAR',
-  'COMBOBOX',
-  'TABCONTROL',
-  'COMMANDBUTTON',
-];
-
-const STATUS_FLAGS = [
-  'ACTIVE',
-  'TOGGLE',
-  'DRAGABLE',
-  'ENABLED',
-  'HIDDEN',
-  'ABOVE',
-  'BELOW',
-  'IMAGE',
-  'TABSTOP',
-  'NOINPUT',
-  'NOFOCUS',
-  'DESTROYED',
-  'BORDER',
-  'SMOOTH_TEXT',
-  'ONE_LINE',
-  'NO_FLUSH',
-  'SEE_THRU',
-  'RIGHT_CLICK',
-  'WRAP_CENTERED',
-  'CHECK_LIKE',
-  'HOTKEY_TEXT',
-  'USE_OVERLAY_STATES',
-  'NOT_READY',
-  'FLASHING',
-  'ALWAYS_COLOR',
-  'ON_MOUSE_DOWN',
-];
-
-const STYLE_FLAGS = [
-  ...WINDOW_TYPES.filter((type) => type !== 'USER'),
-  'USER',
-  'MOUSETRACK',
-];
-
-const GADGET_DRAW_KEYS = [
-  'LISTBOXENABLEDUPBUTTONDRAWDATA',
-  'LISTBOXHILITEUPBUTTONDRAWDATA',
-  'LISTBOXENABLEDDOWNBUTTONDRAWDATA',
-  'LISTBOXHILITEDOWNBUTTONDRAWDATA',
-  'LISTBOXENABLEDSLIDERDRAWDATA',
-  'LISTBOXHILITESLIDERDRAWDATA',
-  'SLIDERTHUMBENABLEDDRAWDATA',
-  'SLIDERTHUMBHILITEDRAWDATA',
-  'COMBOBOXDROPDOWNBUTTONENABLEDDRAWDATA',
-  'COMBOBOXDROPDOWNBUTTONHILITEDRAWDATA',
-  'COMBOBOXDROPDOWNBUTTONDISABLEDDRAWDATA',
-  'COMBOBOXEDITBOXENABLEDDRAWDATA',
-  'COMBOBOXEDITBOXHILITEDRAWDATA',
-  'COMBOBOXLISTBOXENABLEDDRAWDATA',
-  'COMBOBOXLISTBOXHILITEDRAWDATA',
-];
-
-const KEYS = [
-  'WINDOWTYPE',
-  'SCREENRECT',
-  'NAME',
-  'STATUS',
-  'STYLE',
-  'SYSTEMCALLBACK',
-  'INPUTCALLBACK',
-  'TOOLTIPCALLBACK',
-  'DRAWCALLBACK',
-  'FONT',
-  'HEADERTEMPLATE',
-  'TOOLTIPTEXT',
-  'TOOLTIPDELAY',
-  'TEXT',
-  'TEXTCOLOR',
-  'ENABLEDDRAWDATA',
-  'DISABLEDDRAWDATA',
-  'HILITEDRAWDATA',
-  ...GADGET_DRAW_KEYS,
-  'LISTBOXDATA',
-  'COMBOBOXDATA',
-  'RADIOBUTTONDATA',
-  'SLIDERDATA',
-  'TEXTENTRYDATA',
-  'STATICTEXTDATA',
-  'TABCONTROLDATA',
-  'FILE_VERSION',
-  'LAYOUTINIT',
-  'LAYOUTUPDATE',
-  'LAYOUTSHUTDOWN',
-];
 
 const BLOCK_KEYWORDS = [
   'WINDOW',
@@ -454,17 +353,17 @@ export const registerSageWndLanguage = (
             switch (assignment[1].toUpperCase()) {
               case 'WINDOWTYPE':
                 return values(
-                  WINDOW_TYPES,
+                  WND_WINDOW_TYPES,
                   vscode.CompletionItemKind.EnumMember,
                 );
               case 'STATUS':
                 return values(
-                  STATUS_FLAGS,
+                  WND_STATUS_FLAGS,
                   vscode.CompletionItemKind.EnumMember,
                 );
               case 'STYLE':
                 return values(
-                  STYLE_FLAGS,
+                  WND_STYLE_FLAGS,
                   vscode.CompletionItemKind.EnumMember,
                 );
               default:
@@ -474,7 +373,7 @@ export const registerSageWndLanguage = (
 
           if (/^\s*[A-Za-z_]*$/.test(before)) {
             return [
-              ...KEYS.map((key) => {
+              ...WND_KEYS.map((key) => {
                 const item = new vscode.CompletionItem(
                   key,
                   vscode.CompletionItemKind.Field,

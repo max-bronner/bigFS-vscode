@@ -12,3 +12,12 @@ export const showNotice = (message: string): void => {
     notice.hidden = true;
   }, NOTICE_MILLISECONDS);
 };
+
+export const hideNotice = (message: string): void => {
+  const notice = document.getElementById('notice');
+
+  if (notice && !notice.hidden && notice.textContent === message) {
+    clearTimeout(hideTimer);
+    notice.hidden = true;
+  }
+};

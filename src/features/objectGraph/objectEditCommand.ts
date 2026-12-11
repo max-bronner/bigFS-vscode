@@ -17,6 +17,7 @@ import { readObjectGraph } from '../../services/ini/readObjectGraph';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
 import { createParseCache } from '../../services/ini/workspaceText';
+import { addAbilityRecipe } from './addAbilityRecipe';
 import { addUpgradeRecipe } from './addUpgradeRecipe';
 import { copyDefinitionIntoMod } from './copyDefinitionIntoMod';
 import type { CopyOutcome } from './copyDefinitionIntoMod';
@@ -129,6 +130,8 @@ export const registerObjectEditCommand = (
     switch (call.action) {
       case 'addUpgrade':
         return toAnswer(await addUpgradeRecipe(services, built, from, { ...call.upgrade, name: call.upgrade?.name ?? call.name ?? '' }));
+      case 'addAbility':
+        return toAnswer(await addAbilityRecipe(services, built, from, { name: call.ability?.name ?? call.name ?? '', effect: call.ability?.effect }));
       case 'copyDefinition':
         if (call.rewire && !isDrawn(definitionId)) {
           return notOnGraph();

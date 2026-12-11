@@ -58,23 +58,91 @@ const addLuminance = async (mask: SceneTexture): Promise<SceneTexture | undefine
 interface SharedTexture {
   texture: WebGLTexture;
   users: number;
+  image: SceneTexture;
+  stem: string;
+  clampU: boolean;
+  clampV: boolean;
   waiting: Set<() => void> | undefined;
   forget(): void;
 }
 
 const sharedByContext = new WeakMap<
   WebGLRenderingContext,
-  { byImage: Map<SceneTexture, Map<string, SharedTexture>>; byTexture: Map<WebGLTexture, SharedTexture> }
+  {
+    byImage: Map<SceneTexture, Map<string, SharedTexture>>;
+    byTexture: Map<WebGLTexture, SharedTexture>;
+    overrides: Map<string, SceneTexture>;
+  }
 >();
 
 const getShared = (gl: WebGLRenderingContext) => {
   let shared = sharedByContext.get(gl);
 
   if (!shared) {
-    shared = { byImage: new Map(), byTexture: new Map() };
+    shared = { byImage: new Map(), byTexture: new Map(), overrides: new Map() };
     sharedByContext.set(gl, shared);
   }
   return shared;
+};
+
+const writeShared = (gl: WebGLRenderingContext, entry: SharedTexture, image: SceneTexture) => {
+  const tiles = isPowerOfTwo(image.width) && isPowerOfTwo(image.height);
+  const wrapOf = (clamped: boolean) => (tiles && !clamped ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+
+  writeTexture(gl, entry.texture, image, tiles);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, tiles ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapOf(entry.clampU));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapOf(entry.clampV));
+};
+
+export const overrideTexture = (gl: WebGLRenderingContext, stem: string, image: SceneTexture | undefined): boolean => {
+  const { byTexture, overrides } = getShared(gl);
+  let isDrawn = false;
+
+  if (image) {
+    overrides.set(stem, image);
+  } else {
+    overrides.delete(stem);
+  }
+  for (const entry of byTexture.values()) {
+    if (entry.stem === stem && gl.isTexture(entry.texture)) {
+      writeShared(gl, entry, image ?? entry.image);
+      isDrawn = true;
+    }
+  }
+  return isDrawn;
+};
+
+export const replaceTexture = (
+  gl: WebGLRenderingContext,
+  stem: string,
+  image: SceneTexture,
+  onChange?: () => void,
+): boolean => {
+  const { byTexture, overrides } = getShared(gl);
+  const entries = [...byTexture.values()].filter((entry) => stem && entry.stem === stem && gl.isTexture(entry.texture));
+  const write = (written: SceneTexture) => {
+    for (const entry of entries) {
+      entry.image = written;
+      if (!overrides.has(stem) && gl.isTexture(entry.texture)) {
+        writeShared(gl, entry, written);
+      }
+    }
+  };
+
+  write(image);
+  if (image.luminanceJpeg) {
+    void addLuminance(image)
+      .then((combined) => {
+        if (combined) {
+          write(combined);
+          onChange?.();
+        }
+      })
+      .catch(() => {
+      });
+  }
+  return entries.length > 0;
 };
 
 export const releaseTextures = (
@@ -97,11 +165,11 @@ export const releaseTextures = (
 
 export const uploadTextures = (
   gl: WebGLRenderingContext,
-  { textures, addressing }: Pick<ModelScene, "textures" | "addressing">,
+  { textures, addressing, textureStems }: Pick<ModelScene, "textures" | "addressing" | "textureStems">,
   onChange?: () => void,
 ): WebGLTexture[] =>
   textures.map((image, at) => {
-    const { byImage, byTexture } = getShared(gl);
+    const { byImage, byTexture, overrides } = getShared(gl);
     const clamp = addressing?.[at];
     const sampling = `${!!clamp?.clampU}|${!!clamp?.clampV}`;
     const uploads = byImage.get(image) ?? new Map<string, SharedTexture>();
@@ -116,9 +184,14 @@ export const uploadTextures = (
     }
 
     const texture = gl.createTexture()!;
+    const stem = textureStems?.[at] ?? "";
     const entry: SharedTexture = {
       texture,
       users: 1,
+      image,
+      stem,
+      clampU: !!clamp?.clampU,
+      clampV: !!clamp?.clampV,
       waiting: image.luminanceJpeg ? new Set(onChange ? [onChange] : []) : undefined,
       forget: () => {
         uploads.delete(sampling);
@@ -133,20 +206,16 @@ export const uploadTextures = (
     byTexture.set(texture, entry);
 
     const tiles = isPowerOfTwo(image.width) && isPowerOfTwo(image.height);
-    const wrapOf = (clamped?: boolean) => (tiles && !clamped ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    const override = stem ? overrides.get(stem) : undefined;
 
-    writeTexture(gl, texture, image, tiles);
-    gl.texParameteri(
-      gl.TEXTURE_2D,
-      gl.TEXTURE_MIN_FILTER,
-      tiles ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
-    );
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapOf(clamp?.clampU));
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapOf(clamp?.clampV));
+    writeShared(gl, entry, override ?? image);
     if (image.luminanceJpeg) {
       addLuminance(image)
         .then((combined) => {
           if (combined && gl.isTexture(texture)) {
+            entry.image = combined;
+          }
+          if (combined && gl.isTexture(texture) && !overrides.has(stem)) {
             writeTexture(gl, texture, combined, tiles);
             entry.waiting?.forEach((listener) => listener());
           }

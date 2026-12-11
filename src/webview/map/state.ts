@@ -81,6 +81,7 @@ export interface MapState {
   pendingArrival: (() => void) | undefined;
   hideLock: HideLockState;
   hideLockIndex: HideLockIndex;
+  isCliffTextureCleared: boolean;
 }
 
 const EMPTY_MAP: MapView = {
@@ -130,4 +131,5 @@ export const state: MapState = {
   pendingArrival: undefined,
   hideLock: createHideLockState(),
   hideLockIndex: EMPTY_HIDE_LOCK_INDEX,
+  isCliffTextureCleared: false,
 };

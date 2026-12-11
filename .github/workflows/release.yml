@@ -75,7 +75,7 @@ jobs:
       # No dependency cache: a release build takes nothing an earlier run left behind
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
 
       # Stable unless the changelog heads this version "## <version> (pre-release)"
       - name: Read the version and channel
@@ -97,8 +97,10 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "$id $version, $channel channel" >> "$GITHUB_STEP_SUMMARY"
 
+      # The version package.json names in packageManager
+      - run: npm install --global "$(node -p "require('./package.json').packageManager")"
       # Install scripts of dependencies do not run; the build needs none of them
-      - run: npm ci --ignore-scripts
+      - run: pnpm install --frozen-lockfile --ignore-scripts
 
       # Trusted publishing works from vsce 4.1.0
       - name: Check vsce can publish without a token
@@ -119,7 +121,7 @@ jobs:
         run: |
           flags=()
           if [[ "$CHANNEL" == pre-release ]]; then flags+=(--pre-release); fi
-          ./node_modules/.bin/vsce package "${flags[@]}" --out "$VSIX"
+          ./node_modules/.bin/vsce package --no-dependencies "${flags[@]}" --out "$VSIX"
 
           manifest=$(unzip -p "$VSIX" extension.vsixmanifest)
           if ! grep -q "Version=\"$VERSION\"" <<< "$manifest"; then
@@ -165,8 +167,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
-      - run: npm ci --ignore-scripts
+          node-version: 24
+      # The version package.json names in packageManager
+      - run: npm install --global "$(node -p "require('./package.json').packageManager")"
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vsix
@@ -196,7 +200,7 @@ jobs:
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vsix

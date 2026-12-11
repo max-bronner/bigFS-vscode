@@ -333,6 +333,7 @@ export const createArchiveScanner = (
         settings.baseGameFolder,
         settings.underlyingGameFolder,
         settings.folderGame,
+        settings.moddingGame,
         settings.protectGameArchives,
       ],
       scanInBackground,

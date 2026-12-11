@@ -3,7 +3,8 @@ import * as assert from 'assert';
 import { MAX_TEXTURE_TILES } from '../../formats/map/mapCheck';
 import { readTerrainField } from '../../formats/map/mapTerrain';
 import { getMapTerrain } from '../../formats/map/mapTerrainEdit';
-import { findHardSeams } from '../../game/mapdebug/findHardSeams';
+import { EDGE_ENDS, createHardEdgeReader } from '../../game/terrain/hardEdges';
+import type { EdgeTextures } from '../../game/terrain/hardEdges';
 import { HEIGHT_STEP, type ShapedTerrain } from '../../game/mapgen/terrain/shapedTerrain';
 import { WATER_LOOKS } from '../../game/mapgen/waterLooks';
 import { pickBiomeWaterLook } from '../../game/mapgen/biomes/biomeProfiles';
@@ -18,6 +19,28 @@ import { readMapSurveyInput } from '../../game/mapsurvey/readMapSurveyInput';
 import { surveyMap } from '../../game/mapsurvey/surveyMap';
 import { CLIFF_RECORD_RANGE, SHEER_RANGE } from '../../game/terrain/cliffRecords';
 import { getShaped } from './generatorFixtures';
+
+const countUnfadedEdges = (width: number, height: number, textures: EdgeTextures) => {
+  const reader = createHardEdgeReader(textures, width);
+  const isFading = (cell: number, type: number, corners: readonly number[]) =>
+    [Number(textures.blends[cell]), Number(textures.extraBlends[cell])].some((index) => index && reader.getRecordType(index) === type && corners.some((corner) => reader.getRecordCorners(index) & (1 << corner)));
+  let count = 0;
+
+  for (let y = 0; y < height - 1; y++) {
+    for (let x = 0; x < width - 1; x++) {
+      for (const side of ['east', 'north'] as const) {
+        const at = y * width + x;
+        const other = side === 'east' ? at + 1 : at + width;
+        const [type, otherType] = [reader.getType(at), reader.getType(other)];
+
+        if ((side === 'east' ? x + 2 < width : y + 2 < height) && type >= 0 && otherType >= 0 && type !== otherType) {
+          count += isFading(at, otherType, EDGE_ENDS[side].map(([corner]) => corner)) || isFading(other, type, EDGE_ENDS[side].map(([, corner]) => corner)) ? 0 : 1;
+        }
+      }
+    }
+  }
+  return count;
+};
 
 const build = (terrain: ShapedTerrain): MapBuild => buildGeneratedMap(terrain, { mapName: 'Map:Generated', factions: [], factionSides: new Map() });
 
@@ -182,7 +205,7 @@ suite('Map generator ground', () => {
     assert.ok(faces > 3, `${faces} faces, ${lips} lip cells`);
   });
 
-  test('the painted ground matches the shipped maps: classes, variety per window and blends, no hard texture edge, tiles in budget', () => {
+  test('the painted ground matches the shipped maps: classes, variety per window and blends, every texture edge faded, tiles in budget', () => {
     const { built } = river;
     const survey = surveyMap(readMapSurveyInput(built.map)!);
     const blendTiles = built.map.blendTiles!;
@@ -190,7 +213,7 @@ suite('Map generator ground', () => {
     assert.ok(survey.textures!.used >= 25 && survey.textures!.used <= 45, `${survey.textures!.used} classes`);
     assert.ok(survey.textures!.perWindow >= 3 && survey.textures!.perWindow <= 5, `${survey.textures!.perWindow} per window`);
     assert.ok(survey.textures!.blended >= 0.25 && survey.textures!.blended <= 0.45, `${survey.textures!.blended} blended`);
-    assert.strictEqual(findHardSeams(built.map.heights!, blendTiles).edgeCount, 0);
+    assert.strictEqual(countUnfadedEdges(built.map.heights!.width, built.map.heights!.height, blendTiles), 0);
     assert.ok(blendTiles.bitmapTileCount <= MAX_TEXTURE_TILES);
   });
 

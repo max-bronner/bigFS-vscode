@@ -15,6 +15,16 @@ export interface TransportHooks {
   onAdvance(time: number): void;
   onSeek(time: number): void;
   onRestart(): void;
+  onInput?(): void;
+}
+
+export interface TransportClock {
+  time: number;
+  materialSeconds: number;
+  playing: boolean;
+  isPausedByHand: boolean;
+  speed: number;
+  loops: boolean;
 }
 
 export interface Transport {
@@ -30,6 +40,8 @@ export interface Transport {
   step(): void;
   restart(): void;
   refresh(): void;
+  getClock(): TransportClock;
+  setClock(clock: TransportClock): void;
 }
 
 const createButton = (text: string, title: string) => {
@@ -147,31 +159,36 @@ export const createTransport = (
     refresh();
   };
 
-  play.onclick = togglePlaying;
-  stop.onclick = () => {
+  const byHand = (run: () => void) => () => {
+    run();
+    hooks.onInput?.();
+  };
+
+  play.onclick = byHand(togglePlaying);
+  stop.onclick = byHand(() => {
     clock.playing = false;
     isPausedByHand = true;
     restart();
-  };
-  restartButton.onclick = restart;
-  stepButton.onclick = () => {
+  });
+  restartButton.onclick = byHand(restart);
+  stepButton.onclick = byHand(() => {
     clock.playing = false;
     isPausedByHand = true;
     clock.time += STEP_SECONDS;
     clock.materialSeconds += STEP_SECONDS;
     hooks.onAdvance(clock.time);
     refresh();
-  };
-  loop.onclick = () => {
+  });
+  loop.onclick = byHand(() => {
     clock.loops = !clock.loops;
     loop.setAttribute('aria-pressed', String(clock.loops));
     settings.set('loop', clock.loops);
-  };
-  speedSelect.onchange = () => {
+  });
+  speedSelect.onchange = byHand(() => {
     clock.speed = Number(speedSelect.value);
     settings.set('speed', clock.speed);
-  };
-  slider.oninput = () => {
+  });
+  slider.oninput = byHand(() => {
     const at = Number(slider.value);
 
     clock.playing = false;
@@ -180,7 +197,7 @@ export const createTransport = (
     clock.time = at;
     hooks.onSeek(at);
     refresh();
-  };
+  });
 
   return {
     buttons: [play, stop, restartButton, stepButton, loop],
@@ -199,5 +216,18 @@ export const createTransport = (
     },
     restart,
     refresh,
+    getClock: () => ({ ...clock, isPausedByHand }),
+    setClock: (next) => {
+      clock.time = next.time;
+      clock.materialSeconds = next.materialSeconds;
+      clock.playing = next.playing;
+      clock.speed = next.speed;
+      clock.loops = next.loops;
+      isPausedByHand = next.isPausedByHand;
+      loop.setAttribute('aria-pressed', String(clock.loops));
+      speedSelect.value = String(clock.speed);
+      hooks.onSeek(clock.time);
+      refresh();
+    },
   };
 };

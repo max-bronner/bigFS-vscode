@@ -9,6 +9,7 @@ export interface TextureThumbnails {
   receive(message: TextureThumbnailMessage): void;
   get(name: string): string | null | undefined;
   request(name: string): void;
+  refresh(name: string): void;
 }
 
 const MAX_BATCH = 16;
@@ -43,6 +44,20 @@ export const createTextureThumbnails = (host: TextureThumbnailsHost): TextureThu
     }
   };
 
+  const ask = (name: string) => {
+    const key = name.toLowerCase();
+
+    if (pending.has(key)) {
+      return;
+    }
+    pending.add(key);
+    queued.push(name);
+    if (!isFlushQueued) {
+      isFlushQueued = true;
+      queueMicrotask(flush);
+    }
+  };
+
   return {
     receive(message) {
       const key = message.name.toLowerCase();
@@ -57,15 +72,10 @@ export const createTextureThumbnails = (host: TextureThumbnailsHost): TextureThu
     request(name) {
       const key = name.toLowerCase();
 
-      if (drawn.has(key) || pending.has(key)) {
-        return;
-      }
-      pending.add(key);
-      queued.push(name);
-      if (!isFlushQueued) {
-        isFlushQueued = true;
-        queueMicrotask(flush);
+      if (!drawn.has(key)) {
+        ask(name);
       }
     },
+    refresh: ask,
   };
 };

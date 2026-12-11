@@ -49,6 +49,13 @@ before replacing a file. The tree follows
 the active editor as VS Code's Explorer does (`explorer.autoReveal` turns it
 off), and **Refresh Archives** reads the archives from disk again.
 
+**Delete** on an archive moves it to the trash. On Windows you can take that
+back without opening the Recycle Bin: **Undo** on the notification, or Ctrl+Z
+with the BIG Archives view focused, one delete at a time until you close the
+window. It never replaces a file that has appeared under the name since. On
+macOS and Linux restore it from the trash yourself. Deleting files or folders
+inside an archive is permanent.
+
 **Show What the Game Loads** switches the view to one merged tree holding
 only the copy of each file the game would load. bigFS resolves every lookup
 (hovers, links, previews, the APT library) the same way. **Copy** a file or
@@ -61,6 +68,11 @@ to take the copies the game loads, whichever archives hold them:
 - a mod folder sits above its game, ROTWK above BFME II. Each workspace
   folder resolves against its own game only, so a BFME II folder never sees
   ROTWK's files. `bigfs.folderGame` says which game a mod folder is for.
+- **the game you are modding** is the exception: right-click an install in the
+  explorer and choose **Mod for This Game** (or set `bigfs.moddingGame`), and
+  files opened from that game's installs load their assets through your mod
+  too. A model only BFME II holds is then drawn with the texture your ROTWK
+  mod replaces.
 - a file at a path a higher layer also holds is replaced whole, so a weapon
   deleted from your mod's copy of `weapon.ini` is missing, as in the game.
 
@@ -92,7 +104,7 @@ into one of the game's own archives ask where to save instead.
 ### Saving into the game folder
 
 On Windows a game installed under Program Files gives your user read-only
-access, so bigFS cannot save a mod archive kept there (`!!quickgame.big`
+access, so bigFS cannot save a mod archive kept there (`__quickgame.big`
 beside the game's own archives) and says so. You have three ways out:
 
 - The **Allow Changes…** button on the refusal (also on a refused save of an
@@ -126,11 +138,24 @@ the copy that wins and the retail original marked. The pick opens VS Code's
 diff editor with each side named after its archive and game, the other copy
 on the left and your file on the right; a game archive's side stays
 read-only. **Choose a File…** compares with any file on disk or in an archive.
+On a `.w3d`, `.tga` or `.dds` file the pick opens **Compare Assets** instead:
+the original and your copy side by side, each drawn with the textures and
+skeleton of its own load order, the original without any mod. Locked, both
+sides orbit, zoom, pan, play the same animation at the same time and switch
+the same view toggles together; **🔒 Locked** in the bar lets them move apart,
+and locking again puts your copy back on the original's view.
 
 The tree's **…** menu holds the mod-wide tasks:
 
-- **Compare with Base Game** lists what your mod adds and changes, down to
-  the INI values it changes in each definition.
+- **Compare with Base Game** fills the **Mod Changes** view with everything
+  your mod changes against the retail game, as a commit: every file outside
+  the game's own archives (your mod folder and its archives, and archives or
+  loose files a mod put into the game folder) as **Changed**, **Added**,
+  **Not loaded** (another copy of the path wins) or **Same as retail**, with
+  the lines each text file adds and removes. A text file opens its diff
+  against retail, a replaced texture or model both versions side by side, a
+  changed INI file the definitions and values it changes, and **Open All
+  Changes** every text change in one multi-file diff.
 - **Package Mod…** reports what the mod overrides before packing it into one
   archive.
 - **Launch Game with Mod** starts the game with `-mod` on your folder; a
@@ -161,7 +186,9 @@ loose or in archives, so everything below works across both:
   opens VS Code's colour picker and writes the choice back in the line's own
   notation, and the colour in the hover;
 - go to definition, find references, rename, call and type hierarchy, through
-  `#include` and `#define`;
+  `#include` and `#define`. Rename (F2) changes the files of the load order
+  the file belongs to, leaves the game's read-only files as they are and says
+  which kept the old name, and refuses a name only the game defines;
 - problems for unknown fields, unclosed blocks, undefined references,
   missing game text, missing models, textures and sounds, and hotkey clashes,
   with quick fixes.
@@ -223,12 +250,12 @@ as one change, undone together, and never into a protected archive.
 **Where the graph writes.** Your mod need not be a folder: the first change
 that needs a place asks for one, as **Copy to Mod…** does, among your mod
 folders and every mod archive of the load order, the game folder's own (such
-as `!!quickgame.big` in the ROTWK folder) among them, or **Choose Archive…**
+as `__quickgame.big` in the ROTWK folder) among them, or **Choose Archive…**
 and **New Archive…**. The choice is kept for the workspace; **View ›
 Write to: <archive>…** changes it. A file goes into the archive at its game
 path (`data\ini\weapon.ini`). An archive that would lose a path to the
-game's own (archives load in name order, the first copy wins, `!` and `_`
-sorting first) is warned about with a name that would win; a refused save
+game's own (archives load in name order, the first copy wins, `_`
+sorting before letters; `!` does not work) is warned about with a name that would win; a refused save
 offers **Allow Changes…**. Every new block is named first, a name already
 defined being refused with where it is (`GondorSword already exists in
 weapon.ini (game)`). Blocks written inside a block (a weapon's damage nuggets, a draw
@@ -543,7 +570,40 @@ button beside it opens the map's texture classes with a
 thumbnail of each (once the 3D view has loaded them; a flat colour before),
 and **Add texture…** at its top searches the `Terrain` blocks of terrain.ini
 and adds the one you pick as a class of the map, sized from its texture (64
-pixels a tile), as its own undo step (*Add texture GrassRhun01*). The top bar
+pixels a tile), as its own undo step (*Add texture GrassRhun01*).
+**Import textures…** below it (also in the palette's **Add texture…**) brings
+in images as new terrain types: pick PNG, TGA, DDS, JPEG or BMP files, or drop
+them on the menu. A dialog lists each with its thumbnail, the terrain type's
+name (from the file name, editable, refused while terrain.ini or
+`art\terrain\` holds it), its `Type`, the size it becomes (whole 64-pixel
+tiles, 64 to 1024 pixels, with the tiles it costs) and how it gets there:
+**Scale** resamples it, stretching a non-square image; **Pad or cut** keeps
+its pixels, repeating a smaller image and cutting the middle out of a larger
+one. The changes are listed under it, alpha dropped among them, since the game
+draws terrain opaque. An image's `_nrm` sibling (same name with `_nrm`) is
+its normal map. **Import** writes each into the place picked under **Write
+into** (a mod folder or archive of the map's load order, never the game's own
+archives) as a 24-bit TGA under `art\terrain\` named after the type, and a
+`Terrain` block into terrain.ini where the game's legend loads it: for a file
+it loads by name a mod without its own copy gets the whole winning file with
+the new blocks after it (a mod file there replaces the original); for a folder
+it reads in full, a file of its own. The new classes then join the map
+as one undo step (*Import 2 textures*), refused past the tile budget like
+**Add texture…**; Undo takes them off the map, the written files stay.
+**Edit texture…**, the ✎ beside each of the map's textures in the menu (and in
+the palette's **Add texture…**), opens that texture, the file the map's load
+order gives, in the terrain texture editor with the map's other textures as
+references to match and blend against; a texture the game ships is saved
+into a mod you pick, and after each save the 3D view draws the new file.
+**New terrain texture…** below **Import textures…** starts a terrain type in
+the editor: pick a texture of the map, copied under a new name, or an image
+file (TGA, DDS, PNG), then the new type's name (refused while terrain.ini or
+`art\terrain\` holds it). It opens fitted to a terrain texture (square, whole
+64-pixel tiles, opaque), the map's textures as references. Nothing is written
+until its first save, which goes through Import textures…: the TGA under
+`art\terrain\`, the `Terrain` block in terrain.ini, the class added to the
+map within the tile budget and picked for painting. The editor then edits
+the mod's file. The top bar
 counts the tiles the classes cut against the game's budget, **Texture tiles
 1,216 / 3,095**, and a texture that would pass 3,095 tiles or 199 classes is
 refused with the reason. A stroke lays the texture as the game's editor does,
@@ -553,7 +613,13 @@ blends WorldBuilder writes, so the painted texture fades into its neighbours
 in the game as in the 3D view; **Hard** clears the blends of the painted
 cells and the cells around them, so no fade shows; **Noise** breaks up the
 brush's soft rim with seeded noise (Soft sets the rim's width, Scale and Seed
-the noise) and then blends as Soft does. **Auto-paint ▾** holds rules such as
+the noise) and then blends as Soft does. **Merge**, for a Soft or Noise
+edge, says which way it fades: **Outwards**, the default, lays the painted
+texture over the ground around it; **Inwards** lays the ground over it;
+**Mixed** sinks a seeded share of the rim's cells under the ground, a new
+share each stroke, so the rim breaks up. Where the cells round a stroke
+would each fade the other's texture in, which shows a cut, the stroke closes
+those corners as it paints. **Auto-paint ▾** holds rules such as
 *Slope above 30° → RockB*, *Height below 40 → SandC*, *Height above 300 →
 SnowD*, tried top to bottom, the first a cell passes giving its texture:
 **Brush paints by the rules** makes the brush paint by them, and **Apply to
@@ -564,6 +630,41 @@ cell uses any more are kept when the map is saved, as the shipped maps keep
 them. The painted texture shows in the 3D view; the 2D map draws heights
 only. When the tool's options do not fit the top bar, they wrap onto a
 second row.
+
+A map has one cliff texture, which every cliff face draws whatever texture
+its cell is painted with: **Cliff texture** in Texture's options shows it and
+picks another of the map's classes, or **None**, which takes every cliff
+record away as a map WorldBuilder saved with no cliff texture has none, as
+one undo step (*Set cliff texture*). After None, strokes lay no cliff records
+until a texture is picked again. **Paint** says what a stroke paints:
+**Texture**, **Cliff face**, which lays cliff faces on the steep cells under
+the brush that have none, or **No cliff face**, which takes them away so those
+cells draw their own texture stretched, as many steep slopes in the shipped
+maps do; Shift turns the two round. A cell without a face stays so until a
+texture stroke paints it or a height stroke moves its corners.
+
+**Soften edges**, the last entry of the Terrain list, takes the hard texture
+edges out of the ground under the brush without changing which texture any
+cell has, keeping the cliff faces, the heights and the passability; one undo
+step per stroke (*Soften texture edges*). An edge is hard where the game draws
+a cut: two textures meeting with no fade, two cells each fading the other's
+texture in so the textures trade places at the edge, or a corner where the
+side that fades switches along a border. At each point where textures meet,
+every cell there takes the blends that show one texture, keeping a blend
+that already does; a cell holds two blend layers, and an edge no choice fits
+stays hard and the stroke says how many. **Merge** in its options picks the
+texture: **Auto** keeps the way the edges next along the border fade, then
+the way the map already blends the pair, else the texture with fewer cells
+lies over, as a painted patch lies over the ground around it; **Outwards**
+fades the inner texture out over its surroundings, so a patch seems to grow;
+**Inwards** fades the surroundings in over it, so it seems to shrink; **Hard**
+takes the blends under the brush away (*Make texture edges hard*), for crisp
+roads or before softening again. The inner texture is the one the stroke
+starts on; where it does not meet, and for Soften all, the texture of the
+smaller connected patch. **Soften all hard edges** in its options, and on
+the debug view's *Hard texture edges*, does the whole map by the same merge
+as one undo step and says how many edges it softened; a map whose version
+indexes no more blend records refuses it and keeps its blends.
 
 **K**, or **Overlay** in the Terrain tool's options, lays an overlay over both
 views: cliff cells (the impassable plane, extra passable left out) hatched
@@ -701,13 +802,14 @@ floor and trees together. Its **Texture** section lists terrain types, added
 through Texture's picker (a texture of the map, or any `Terrain` of
 terrain.ini), each with its **Cover %**, the share of the brushed cells it
 paints, or with a rule (**Slope above**, **Height below**, **Height above**)
-that comes first; the **Edge** (Hard, Soft or Noise) and the **Texture size**
+that comes first; the **Edge** (Hard, Soft or Noise), its **Merge** (Mixed,
+the default, Outwards or Inwards, as in Texture's options) and the **Texture size**
 against the scatter size (120% paints a rim a fifth wider than the trees
 reach). A texture at 50% paints about half the cells in irregular patches and
 leaves the rest as they were; textures over 100% together share every cell.
 The first texture added covers 100%, each after 50%. The patches stay the
 same stroke after stroke, so brushing a place twice does not cover more of
-it. With a Soft or Noise edge each stroke breaks its edge up afresh: some
+it. With a Soft or Noise edge and Merge Mixed each stroke breaks its edge up afresh: some
 edge cells sink under the old ground, which fades in over them, and the rest
 lie over it and fade out into it, so no two strokes meet the ground alike;
 where two of the brush's textures meet, which fades over the other changes
@@ -715,9 +817,38 @@ from patch to patch. A stroke paints the texture first and lays the objects
 only on the ground it reached, painted or left by its cover, so a rule that
 keeps rock off the flat keeps trees off the rock; on release texture and
 objects are one undo step (*Paint Forest*). A texture the map lacks is added
-at the first stroke, as **Add texture…** adds it, within the tile budget.
+by the first stroke, in that same undo step, within the tile budget. Picking
+a map brush or a texture, or resting the pointer on a map brush in Texture's
+picker, loads the size and the image of its textures first, before the rest
+of the 3D view's: the first stroke draws the real texture, a stroke made
+before the sizes are read waits and is painted once they arrive, and an
+image still on its way replaces the flat colour on the painted cells the
+moment it comes, during the stroke.
 Shift erases objects only and leaves the ground: Undo takes a stroke's
 texture back. A map brush with a texture and no objects is a texture brush.
+
+**Bands** lay a map brush's textures and objects by distance from its middle
+instead of over the whole brush: a gravel road with grass verges, a river bed
+with reeds along its banks. Tick the section's box and split the bar into up
+to six rings, dragging their borders or typing each band's outer edge as a
+percent of the radius; each band shows its width in cells and world units at
+the brush's size, and its **Objects %** scales how densely its objects are
+laid. Each texture and object row picks its **Band** (*All* lays it in every
+band); within a band the cover works as above. **Path** (the default)
+measures from the line the stroke draws, so the middle band runs along it and
+the outer bands along both sides; **Radial** measures from each dab's middle.
+**Ragged edges %** lets the band borders wander. The cursor shows the band
+rings. Map brushes export as version 3; a bigFS before 0.4.1 imports a
+banded brush without its bands, laying everything everywhere.
+
+The Terrain tool's **Texture** picker lists, under **Map brushes**, every
+map brush that paints a texture, with a swatch of its textures. Picking one
+paints its texture mix (its cover, rules and bands) with Texture's own size
+and edge, its bands measured at that size; its objects are not laid, and
+Auto-paint and the single texture are set aside until a texture is picked
+again. A texture the map lacks is added by the first stroke, as the Map
+brush tool adds it. While Texture paints, clicking a map brush in a palette
+picks it there instead of arming the Map brush tool.
 
 The **Palette** section of the Map tab holds what you reach for again and
 again: object templates, textures and map brushes, in palettes you name
@@ -726,7 +857,8 @@ inside the picked palette; drag templates in from **Add object…**, textures
 from the texture picker and brushes from the Map brushes list, or **Add
 selected** adds the selected objects' templates. A click on an entry arms
 it: Place object for a template, the Terrain tool's Texture paint for a
-texture (added to the map first when it lacks it), the Map brush tool for a
+texture (added to the map first when it lacks it, a stroke meanwhile
+waiting for it), the Map brush tool for a
 brush. Drag any item to another place or palette; **Rename** (or a double
 click) names a palette, **Delete** removes an item or, pressed twice, a
 palette and all it holds; **Import…** and **Export…** read and write JSON.
@@ -882,8 +1014,12 @@ when what it reads changed:
   with no way up or an island, which is not marked impassable and so leads
   the pathfinder astray. **Mark unreachable as impassable** sets the
   impassable plane on all of it as one undo step;
-- **Hard texture edges**: cell edges inside the playable area where two
-  textures meet and no blend fades one into the other, a visible seam;
+- **Hard texture edges**: cell edges inside the playable area where the
+  ground shows a cut, read from what the game draws at each end of the edge:
+  two textures meeting with no blend, each cell fading the other's texture
+  in so they trade places, or a fade that stops short at a corner.
+  **Soften all hard edges** lays the blends that soften them, as Terrain's
+  Soften edges does, as one undo step;
 - **Visible water edges**: lake edges standing over lower ground, so the
   water's border shows in the air, and lakes that show next to no water;
 - **Stretched cliffs**: cells steeper than 60 units with no cliff mapping,
@@ -1009,7 +1145,7 @@ archive holds one already, its own with the record rewritten, never twice).
 The record is computed from the saved map as the game's own are: size,
 checksum, starts, extent and the name from `map.str`. If the archive's copy
 would lose to another archive, a warning names the winning archive and a name
-that would win (`!Mod.big`). A folder gets the same `maps/MapCache.ini`
+that would win (`__Mod.big`). A folder gets the same `maps/MapCache.ini`
 beside its map folders, except the game's user data folder (`My The Lord of
 the Rings, The Rise of the Witch-king Files` or `My Battle for
 Middle-earth(tm) II Files`), whose maps the game caches itself. Saved into the
@@ -1040,7 +1176,8 @@ mods' files stay the same. **Generation catalogue…** at the top of the
 section opens the catalogue and your list in the objects panel. Tick
 **Generate terrain**;
 the size, players, start layout and weather come from Base setup (on a saved
-map the map's own size, with a warning that Generate replaces its terrain).
+map the map's own size, with a warning that Generate replaces the whole map:
+terrain, water, objects, scripts, players, teams and areas).
 
 Pick a **map type** from the cards: **River valley** (two banks a step above
 a river crossed at fords, 2 to 4 players), **Highland plateaus** (bases on
@@ -1077,8 +1214,9 @@ between them). With none ticked, **Auto**, the map type picks one or two of
 its own from the seed. The
 **seed** is a plain number you can type or roll with the dice; **Lock** keeps
 it when **Regenerate** rolls a new one. **Generate** writes the full map into
-the editor as one undo step (*Generate map*), and asks before replacing edits
-made since the last Generate; **Regenerate** rolls a new seed and generates
+the editor as one undo step (*Generate map*), replacing everything the map
+held, its scripts, players, teams and areas included, and asks before
+replacing edits made since the last Generate; **Regenerate** rolls a new seed and generates
 again. The same settings and seed make the same map again, and nothing about
 them is stored in the map. The report lists the map type and every option as
 resolved, the fairness, layers, crossings, wood per start, the objects
@@ -1224,6 +1362,27 @@ the same camera and controls: playback, animations from any skeleton, bones,
 parts, detail levels, house colour, shadows and a plain-colour mode. In the
 object preview **Shadows** draws a ground with the game's cast
 shadows, in a ground colour you choose.
+
+### A model's textures
+
+The W3D viewer's **Textures** section lists every texture the model draws,
+grouped as **Colour textures**, **Normal maps** (a `NormalMapped.fx`
+material's `NormalMap`) and **Other textures** (second stages, environment
+and moving maps, bump maps and house colour masks). Each row has a
+thumbnail, the meshes drawing it and where the load order finds it: in an
+archive the game ships, in a mod, or **missing**. Clicking a row opens the
+texture's preview; its **⋯** menu, like the viewer's **Edit Texture…**
+button (a pick of the same textures), offers what the texture preview's
+toolbar does: **Edit Image…**, **Normal Map…** (the normal map editor starts
+in its Model view on this model) and **Upscale…**; Normal Map… on a missing
+normal map builds it from its material's diffuse.
+
+When a texture the model draws changes, the open model draws the new image
+in place without reloading: a save from Edit Image…, the texture editor, the
+normal map editor or Upscale…, a file saved by another program into a mod
+folder, an archive changed, or a new copy that now wins the texture's name,
+such as one copied into the mod. A texture the model was drawn without that
+appears builds the model again.
 
 ### Edit in Blender and other 3D programs
 
@@ -1372,7 +1531,7 @@ object's Appearance, the state or animation picked, or an edit, does not.
 | File | What bigFS does |
 | --- | --- |
 | `.w3d` | 3D preview with the game's materials and animations, the INI lines that use the model, and its related files and texture sets |
-| `.tga`, `.dds` | preview with zoom, channels and mip levels; the `MappedImage`s and APT shapes cut from the texture, drawn as boxes you can drag to edit their regions |
+| `.tga`, `.dds` | preview with zoom, channels and mip levels; the `MappedImage`s and APT shapes cut from the texture, drawn as boxes you can drag to edit their regions; the models that draw it, each opening its preview |
 | `.wav`, `.mp3` | player with the audio events that use the sound and a waveform you click to move the playhead (MP3 in VS Code's own player) |
 | `.vp6` | video player with seeking and alpha |
 | `.cur`, `.ani` | every image with its hotspot, the animation played, and Save as PNG |
@@ -1388,6 +1547,57 @@ blocks puts a slider on every value and writes the result back with **Apply
 to INI**. It can scale an effect in size and time, show it on any model's
 bone, edit its colour and size curves, and lays an FX list out on a
 timeline.
+
+### Make textures tile and fit together
+
+The terrain texture editor works on what terrain textures need to repeat
+well on a map and sit well beside each other. The map editor opens it:
+**Edit texture…** (✎ beside each of the map's textures in the Texture picker)
+on a texture of the map, **New terrain texture…** on a new one (see the map
+editor's **Texture**). **Edit Terrain Texture…** in the Command Palette opens
+it on the active editor's `.tga`, `.dds` or `.png`, or asks for one.
+
+- **The view:**
+
+- **The view:** the texture once, 2×2, 3×3, or 8×8 **From Afar**, small, as a
+  field of it looks from the camera, where a repeat shows that a single tile
+  hides. **Half Offset** wraps it by half its size so its seams lie in the
+  middle; **Seams** lights up in red where neighbouring pixels differ far more
+  than usual. The status line gives each seam's step as a multiple of the usual
+  step between pixels, about 1× for a seamless texture.
+- **Seamless:** **Make seamless** first spreads the brightness and colour
+  steps across the seams gently over the whole texture (a Poisson solution,
+  Moisan's periodic plus smooth decomposition), then covers what is still cut
+  with strips of the texture itself, each joined along the path where it
+  matches best (image quilting's minimum cut). Neither shows the texture
+  doubled the way a cross-fade does. **Even out seam colour** and **Patch
+  seams** run either half alone; **Cross-fade edges** and **Mirror edges** blend
+  a band of a chosen width.
+- **Lighting:** takes out light and dark patches larger than a size, and any
+  gradient across the texture, keeping its detail and mean brightness, so a
+  repeat does not show a pattern of patches.
+- **Match:** reference textures, picked among the textures beside the edited
+  one or from files, and their brightness, contrast and colour matched in
+  Oklab, a space where equal steps look equal, with a strength. **Blend**
+  shows the texture meeting a reference with a soft edge one cell wide, at the
+  game's scale of 64 texture pixels a cell, along a straight and a diagonal
+  edge.
+- **Adjust:** brightness, contrast, saturation, hue and levels. **Size:**
+  power-of-two sides, resampled round the edges so a seamless texture stays
+  seamless.
+
+Each tab previews its settings live (**Original** shows the texture without
+the preview) and **Apply** makes them an undo step; Ctrl+Z and Ctrl+Y step
+through them. Alpha is kept through every step. While the editor is open, the
+model and object previews and the map's 3D view that show the texture draw
+the edited image, as the normal map editor's do, and after a save the map's
+3D view and its thumbnails read the file again. Ctrl+S or **Save** writes the
+texture in its own format: a DDS in its DXT kind with its mip count, a TGA
+with or without alpha as it was. A texture the game ships is never written:
+Save copies it into a mod folder or mod archive you pick, as **Edit Image…**
+does, and writes the copy; when the mod holds its own copy already, Save asks
+before replacing it. **Save As…** writes a TGA, DDS or PNG anywhere
+else. Closing the editor with unsaved edits offers to save them.
 
 ### Edit textures in image editors
 
@@ -1432,6 +1642,63 @@ The session ends, its work folder in the system's temporary folder removed,
 when the preview closes, when its status bar item is clicked or when VS Code
 closes. Only a stand-in editor is tested; the editors themselves are untested.
 
+### Normal maps
+
+**Create Normal Map…** (the **Texture** menu of a `.tga` or `.dds` in either
+explorer, the texture preview's **Normal Map…** button, or **Normal Map…**
+on a texture of the model preview's **Edit Texture…** and **Textures**
+section, which lists the materials drawing it) builds a
+tangent-space normal map from a texture: its height read from the brightness,
+or one channel or the alpha, optionally inverted, mixed from a fine and a
+broad blur of it, and its slopes tilting the normals as far as **Strength**
+says. **Wrap at the edges** reads each edge's neighbours across the opposite
+edge, so a tiling texture gives a seamless map. **Edit Normal Map…** opens an
+existing normal map instead: change its strength (renormalised), flip green,
+or lay detail built from its diffuse over it.
+
+The page is one large view with the controls in a panel beside it (below it
+in a narrow editor; **Controls** hides it). The switch above it picks what the
+view shows: **Texture** (the diffuse), **Normal map** (the result's channels),
+**Lit** (the diffuse lit by the result as the game reads it; drag to move the
+light) and **Model**. **Compare** lays a wipe over the 2D views, the before on
+its left (the diffuse, or the normal map as it was when editing; Lit without
+the normal map) and the result on its right. Scroll to zoom at the pointer,
+drag to pan (right-drag on Lit), **Fit**, **100%** and **200%**; the zoom and
+place stay as the view changes, so the same spot is compared. **Tile 2×2**
+shows the seams. The dial in the corner shows where the light comes from and
+moves it when dragged; keys 1 to 4 switch the views and C the wipe.
+
+**Model** draws one of the models that draw the texture, picked in the list
+beside the switch (it starts on one whose material is `NormalMapped.fx`), in the
+3D viewer with its own materials and lighting: orbit, pan and zoom as in the
+model preview, Shift+drag or the dial to move the light. The result is drawn
+in place of the normal map the model's material names, live as the sliders
+move, a flat map standing in until that file exists; the editor builds the
+model itself, so no other preview has to be open. With no material known
+(opened from a texture), picking a model whose material names a normal map
+makes that the file **Save to Mod…** writes. A model whose material is not
+normal-mapped is still shown, with a line saying a normal map alone changes
+nothing on it in the game. Opened from a model preview's textures, the
+editor starts in Model on that model. The channels follow
+what draws with the map, after mint2's shader research: a model's
+`NormalMapped.fx` reads red, green and blue as the normal with green pointing
+down the image (the Direct3D way) and ignores alpha; the terrain reads red and
+green with green pointing up the image, rebuilds z, and takes blue as the mask
+of the sun's highlight (the shipped maps carry about 0.98), alpha unused.
+**Flip green** writes the other way, for a map made for another convention.
+
+While the sliders move, every open model preview, object preview and map 3D
+view that draws the texture shows the unsaved result in place of its own
+(**Show in open previews** turns this off); closing the editor gives them
+their textures back. **Save to Mod…** writes the map into a mod folder or mod
+archive you pick from the **Write to** list, never into the game's own
+archives, at the name the game looks it up by: `<texture>_nrm.tga` beside a
+terrain texture, the file a material's `NormalMap` names for a model, or the
+normal map edited. It is encoded like the file there now (a DDS keeps its DXT
+kind and mip count), else as a 24-bit TGA. A material that is not
+`NormalMapped.fx` takes nothing from a normal map alone, and the editor says
+so.
+
 ## APT interface movies
 
 The APT editor plays a menu or HUD movie the way the game does, running its
@@ -1472,7 +1739,7 @@ or the archive tree reaches a card only with **Shift** held, which is VS
 Code's rule for every web view; an empty card says so. A card takes the files
 its converter takes and skips the rest with a note; a folder adds the files
 below it; a drop beside the cards sends each file to the one converter that
-takes it (a `.png` fits both the texture and the cursor card, so it is
+takes it (a `.png` fits the texture, upscale and cursor cards, so it is
 skipped there).
 
 A drop from VS Code is listed where the file is, so its result can be written
@@ -1495,10 +1762,50 @@ beside the source, use **Add files…**, which reads the file where it is.
   (16:9, 4:3, 16:10), the source size or a custom one, starting at the source
   fitted to 1024 pixels wide. A wider movie is allowed with a warning: the
   retail games crash on movies wider than 1024 pixels;
+- TGA, DDS and PNG textures upscaled to two or four times their size
+  (below);
 - `.str` to `.csf` and back.
 
 A texture's own menu also exports it as PNG and replaces it from a PNG,
 written back in its own format.
+
+### Upscaling textures
+
+**Upscale…** (the **Upscale textures** card, the texture preview's
+**Upscale…** button, the **Texture** menu of a `.tga`, `.dds` or `.png`, or the
+Command Palette) makes low-resolution textures two or four times larger. The
+dialog picks the upscaler:
+
+- **Lanczos3**, sharp resampling that keeps the detail there is and invents
+  none: right for painted and photographic textures;
+- **xBRZ**, which keeps flat, few-colour art crisp and rounds its diagonals.
+
+**Sharpen** (Off by default, Light, Medium, Strong) runs AMD FidelityFX
+RCAS, the sharpening pass of FSR 1, over the result of either upscaler: each
+pixel is pushed away from its four neighbours only as far as it can go
+without clipping, so edges gain contrast and flat areas stay as they are.
+Light is RCAS's weakest setting, Strong its strongest. RCAS looks only at a
+pixel's direct neighbours, so after 4× it is subtler than after 2×, where
+the edges the upscale drew are narrower. It reads past the edges the way
+**Texture tiles** says, so a tiling texture stays seamless, and it leaves
+alpha alone. It is off by default because it also brings out the blocks of
+a compressed DDS and the grain of a noisy texture.
+
+**Texture tiles** treats the texture as repeating, as terrain does, so its
+left edge still continues its right one after the upscale. The alpha
+channel is upscaled apart with Lanczos3, so a cut-out keeps its edge where it
+was. **Round each side to a power of two** (on by default) brings a side
+that comes out otherwise to the nearest power of two, which a DDS needs.
+Each texture is written in its own format: a DDS in the same DXT compression,
+with a full mip chain when it had mips; a TGA with alpha when it had it.
+**Write to** puts the results into a mod at each texture's game path (the
+mod folder or archive picked as **Copy to Mod…** does), into a folder, or,
+for one texture you can edit, into the texture itself as an unsaved edit of
+its preview (Ctrl+Z steps back, Ctrl+S writes). After Convert the dialog
+shows the first texture before and after, with a slider that wipes between
+the two and zoom to fit, 100% and 200%. The dialog warns that each 2× step
+makes a texture four times the memory, in the game and in a map's texture
+budget.
 
 ## AI agents
 
@@ -1513,48 +1820,152 @@ which tool to use at each step.
 the tool picker; the agent calls them when a question needs them, or you name
 one with `#`, such as `#bigfsFindDefinition`. **Outside VS Code**, turn on
 `bigfs.agentServer.enabled` and run **bigFS: Copy Agent Server Command for
-Claude Code**: it copies a `claude mcp add …` command to run in a terminal,
-after which Claude Code reaches the tools that read while this VS Code window
-is open, and also the tools that write once you turn on
-`bigfs.agentServer.allowWrites`. The port and token change each time the
-server starts, so run the command again after a restart.
+Claude Code**: it copies a `claude mcp add …` command to run once in a
+terminal, after which Claude Code reaches the tools that read while this VS
+Code window is open, and also the tools that write once you turn on
+`bigfs.agentServer.allowWrites`. The server keeps its port per workspace and
+its token in VS Code's secret storage, so the command keeps working after a
+restart. Codex, Cursor's agent and other MCP clients connect to the same
+address (`http://127.0.0.1:<port>/mcp`, header `Authorization: Bearer
+<token>`).
+
+The terminals of the window also get the address and token as
+`BIGFS_MCP_URL` and `BIGFS_MCP_TOKEN`. The message after the copy offers
+**Copy .mcp.json Entry**, an entry for a project's `.mcp.json` that names
+only these variables, so it holds no token and no path and can be committed;
+an agent started from such a terminal reaches this window. Open a new
+terminal after the server starts or its token changes. **bigFS: Rotate Agent
+Server Token** replaces the token; clients set up with the old one must be
+set up again.
+
+Over the agent server bigFS offers more than the tools, all read once
+without a tool call:
+
+- **Resources**, which Claude Code attaches with `@`: `bigfs://workspace`
+  (folders, load orders, write targets), `bigfs://definition/<kind>/<name>`
+  (the winning block), `bigfs://object/<name>` (the object's overview),
+  `bigfs://schema/<block>` (the fields a block takes) and
+  `bigfs://file/<game path>` (a text file as the game sees it). Each answers
+  what the tool of the same question answers.
+- **Prompts**, the workflow entry points, which Claude Code offers as
+  commands: `/bigfs:add-unit`, `/bigfs:new-hero`, `/bigfs:add-upgrade`,
+  `/bigfs:fix-problem`, `/bigfs:review-mod` and `/bigfs:package-mod`.
+- **Skills**, the modding guides of bigFS's agent kit, served through MCP's
+  Skills extension, which Claude Code loads when a task needs them. Nothing
+  is written into your mod for this, and they always match the bigFS
+  version.
 
 | Tool | What it answers |
 | --- | --- |
 | `bigfs_describeWorkspace` | The folders, their games and load orders, the language, whether the INI index is ready |
-| `bigfs_findDefinition` | Where a definition is written, which copy wins, which it shadows and which sit in files the game replaces |
+| `bigfs_findDefinition` | Where a definition is written, which copy wins, which it shadows and which sit in files the game replaces; `names` looks up several at once |
 | `bigfs_listDefinitions` | The names of one kind of definition, filtered |
-| `bigfs_readDefinition` | The block the game loads, or an object composed with every parent |
-| `bigfs_findReferences` | Every line that names a definition or uses a macro |
+| `bigfs_readDefinition` | The block the game loads, or an object composed with every parent; `names` reads several at once, `fields` keeps only the fields and blocks asked for |
+| `bigfs_findReferences` | Every line that names a definition or uses a macro; `names` looks up several at once |
 | `bigfs_describeSchema` | Which blocks, fields and module types are legal, with value types and enum values |
-| `bigfs_checkIni` | A file's grammar problems and the names it uses that nothing defines |
+| `bigfs_checkIni` | A file's grammar problems and the names it uses that nothing defines; `paths` checks several at once |
+| `bigfs_checkMod` | Whether a mod will load: a verdict, then what stops it first: INI grammar problems, names nothing defines, definitions written twice, string labels the string table lacks, models, textures and sounds nothing holds (with the asset check on), the map check of its maps and its files another layer shadows; paged |
 | `bigfs_readGameFile` | A text file as the game sees it, from the copy that wins |
 | `bigfs_listGameFiles` | The files in a folder or matching a pattern, or an archive's entries |
 | `bigfs_lookupString` | The game text of a label, or labels by their text |
-| `bigfs_getGuide` | A modding guide: data structure, new unit or hero, upgrade and button, text, art, sound, packaging |
-| `bigfs_describeObject` | An object as the object graph reads it: its Overview values, each with its field, the parent it is inherited from, its macro and the upgrades that change it; its lineage; its graph. `field=` says where one value comes from and which copy the game uses |
-| `bigfs_editObject` | **Writes:** the object graph's own actions: add an upgrade, copy a definition into the mod under a new name (optionally rewiring the object to it), make the own version of a game file, rename a definition with its references, create a new definition |
+| `bigfs_setStrings` | **Writes:** adds or changes game text labels in the `.str` table the game reads (`data/lotr.str` unless another is named), in every language the mod has a table for or the one asked; a mod without its own table gets the whole table the game loads copied in first, where it replaces the game's. Each label is read back as the game reads it |
+| `bigfs_describeAsset` | One asset, compactly: a model's meshes, sub-objects, attach and fire bones, textures (missing ones marked), animations and size; a texture's size, format, alpha, mip levels and the models drawing it; an effect's FX list, particle systems and their textures; an audio event's files, found or missing (nothing is played); a WND layout's window tree with names, rectangles, text labels, callbacks and images; an APT movie's screen, root placements by depth, edit texts with the string each `$KEY` shows, buttons, frame labels, exports, imports and textures. For both, `view=connections` adds where everything resolves (text keys, images and MappedImages, imports, fonts, engine calls, externs and surfaces, loaded layouts, gotos, callbacks and their roles, the movies loading a layout); `view=text` prints a movie's text form. `detail` and paging |
+| `bigfs_renderPreview` | A small picture of a texture, or of a map from above, for the agent to look at. Only with `bigfs.agent.previewImages` on (off by default): the picture is game or mod art sent to the agent's model provider. Models are not drawn |
+| `bigfs_getGuide` | One of bigFS's modding skills (below), for an agent that does not load skills itself |
+| `bigfs_describeObject` | An object as the object graph reads it: its Overview values, each with its field, the parent it is inherited from, its macro and the upgrades that change it; its lineage; its graph. `field=` says where one value comes from and which copy the game uses; `view=compare` lists every field two objects, composed with their parents, write differently |
+| `bigfs_editObject` | **Writes:** the object graph's own actions: add an upgrade, add an ability (power, button, module, text, optionally a boost to nearby allies), copy a definition into the mod under a new name (optionally rewiring the object to it), make the own version of a game file, rename a definition with its references, create a new definition; and a command set's slots: place, move or remove a button |
 | `bigfs_inspectMap` | A map's summary (size, players and starts, objects, waypoints, areas, water, roads, scripts) and the **Map check**, the debug view's checks on request |
 | `bigfs_describeMapGenerator` | The generator's map types, biomes, presets (yours too) and settings with their ranges, or the generation catalogue: how each terrain type and template is classified, with confidence and evidence |
 | `bigfs_generateMap` | **Writes:** generates a map from settings or a preset, seeded, into your mod folder or mod archive at New Map's paths (the map, `map.str` and its preview), never over a map |
 | `bigfs_writeTargets` | The mod folders and mod archives the tools may write into, and which one is kept; can keep another |
 | `bigfs_copyToMod` | **Writes:** copies the files the game loads (or a folder of them) into your mod folder or mod archive, as **Copy to Mod…** does, never over a file |
-| `bigfs_newObject` | **Writes:** runs **New Unit, Hero or Building…** with the agent's answers |
+| `bigfs_newObject` | **Writes:** runs **New Unit, Hero or Building…** with the agent's answers, then `changes` edits the new object in the same call (fields, blocks; in a ChildObject a module it inherits is copied in first) |
+| `bigfs_editIni` | **Writes:** edits INI definitions by name and block path (`Body`, `Behavior ModuleTag_Heal`, `WeaponSet[2]`): set or remove fields, add, replace or remove blocks, add or remove definitions, up to 50 edits in one call. A definition the mod does not hold is copied in first: its whole file, at the same path, where it replaces the game's copy. One editor change, so Ctrl+Z undoes it, inside a mod `.big` too |
+| `bigfs_editApt` | **Writes:** edits an APT movie through the APT editor's own edits, addressed by character id, timeline, frame, depth and label (text and `$KEY`s, placements, button pictures, frame labels, motion, `.const` items), or by exact replacements in its text form (scripts and anything else). Read back and integrity-checked; refused with nothing written when it would break the movie. A movie the game ships is copied into the mod first with its `.const`, `.dat`, geometry and textures |
+| `bigfs_editWnd` | **Writes:** edits a WND layout by window name: set or remove fields (checked against the keys, window types and flags the engine reads), move a window with its children, replace, add or remove windows. Parsed again; refused when the layout would not read. A layout the game ships is copied into the mod first |
+| `bigfs_package` | What **Package Mod…** would pack (files, size, what overrides the game and which base archives it beats, what is new, what the game keeps because a base archive sorts first, what is left out), the mod compared with the base game file by file, and **writes** the archive beside the mod folder (never into a game install, never over a file) |
+| `bigfs_assetCatalogue` | Whether `asset.dat` lists the mod's models and textures as they are (missing, stale, listed in vain), and **writes** the mod folder's synced `asset.dat` as **Sync with Assets…** does |
+| `bigfs_revertChange` | **Writes:** takes back a change a writing tool made this session, by the change id its answer named: files it created are deleted, files it changed get their text back; refused when a file changed since, unless forced |
 
 The tools that write take `dryRun`, which lists every file they would create
-or change and writes nothing, so an agent can show you the plan first. A real
-run asks you, listing the files, and writes only into a mod folder or a mod
-archive: never into a game install or an archive the game ships, and never
-over a file. They write into the place kept for the workspace, the one the
-object graph writes into, unless the agent names another. Over the agent
-server they are offered only with `bigfs.agentServer.allowWrites` on, and
-then the agent's own approval is the only confirmation.
+or change, with the diff of each INI change, and writes nothing, so an agent
+can show you the plan first. A real run asks you, listing the files and the
+diff, and writes only into a mod folder or a mod archive: never into a game
+install or an archive the game ships, and never over a file. Each answer ends
+with the check of the INI files it wrote, listing only the problems the write
+brought in, and the id of the change, which `bigfs_revertChange` takes back:
+the agent needs no second call to check its work, and a copy or a generated
+map, which editor undo cannot take back, can still be reverted. They write
+into the place kept for the workspace, the one the object graph writes into,
+unless the agent names another. Over the agent
+server they are offered only with `bigfs.agentServer.allowWrites` on;
+`bigfs_package` and `bigfs_assetCatalogue` answer their reading actions (plan,
+compare, check) and dry runs without it. Each
+real write an agent outside VS Code makes then waits for you in VS Code: a
+dialog shows the plan with every file it creates or changes, **Allow** runs
+it, and **Review Changes**, where the plan carries the new text, opens each
+file beside what it holds now before you decide. Closing the dialog writes
+nothing and tells the agent so. With `bigfs.agentServer.confirmWrites` set
+to `client` only the agent's own approval is asked, which an agent in an
+automatic mode may skip.
+
+While a call waits, for the INI index of a large install or a map being
+generated, a client that asks for progress hears what it is waiting for, and
+stopping the call in the agent stops it in bigFS.
+
+The tools appear in the tool picker once bigFS has found an archive in the
+workspace (a game install, or a mod with its game), so a workspace with no mod
+or game open pays nothing for their descriptions. While the INI index is still
+loading, a tool's progress line says so.
 
 **Privacy.** Tool results are text from your mod and from the game's files
 (definitions, file contents, string text, folder paths). The agent sends them
-to whichever model provider it uses, as it does with any file it reads. The
+to whichever model provider it uses, as it does with any file it reads.
+Pictures go only with `bigfs.agent.previewImages` on. The
 agent server is off until you turn it on, listens on this computer only
 (`127.0.0.1`) and answers only requests carrying its token.
+
+### Skills and agents for modding
+
+bigFS ships an agent kit: short **skills** that tell an agent how a BFME mod
+is put together and which bigFS tool to call at each step, a few
+**subagents** and **prompts**. The skills are `bigfs-modding` (start here),
+`sage-ini`, `new-unit`, `upgrades-and-abilities`, `strings`, `art-hookup`,
+`fx-and-audio`, `maps`, `ui-wnd-apt`, `package-and-test` and `debug-mod`.
+Each carries the same rules: never write the game install, never copy game
+files out for others, plan before writing, check the mod before calling a
+change done, and leave launching the game and playing sound to you.
+
+**GitHub Copilot in VS Code** gets the skills, a **bigfs-modder** agent and
+short instructions straight from bigFS, without any file in your mod, in a
+workspace that holds a mod or a game install. They update with bigFS.
+
+### Set up AI agents for a mod
+
+**bigFS: Set Up AI Agents for This Mod…** writes the kit's files into a mod
+folder, for agents that read them from the folder or for a team sharing the
+mod in version control. Nothing is written until you run it. Pick what to
+set up:
+
+- **Claude Code**: its project instructions file (a marked section that
+  imports `AGENTS.md`), `AGENTS.md`, the skills and the `mod-reviewer` and
+  `asset-scout` subagents in its project folder, and a `bigfs` entry in
+  `.mcp.json`. The entry reads the server's address and token from
+  `BIGFS_MCP_URL` and `BIGFS_MCP_TOKEN`, so no secret lands in the file.
+- **Codex, Grok Build and other agents**: `AGENTS.md` and the skills in
+  `.agents/skills`.
+- **Keep Claude Code out of the game folders**: deny rules on editing the
+  game installs bigFS knows, in Claude Code's personal local settings file,
+  which is added to `.gitignore` in a git repository. A game folder that
+  holds the mod folder gets no rule, since it would lock the mod as well.
+
+Running the command again, or after a bigFS update, replaces only the files
+bigFS wrote and nobody changed since (`.bigfs/agent-kit.json` records them).
+A file you edited stays as it is and the new version is written beside it as
+`<file>.bigfs-new`; **Compare** in the summary opens the two side by side.
+In `AGENTS.md` and Claude Code's instructions file only the section between the `bigfs:begin`
+and `bigfs:end` markers belongs to bigFS, and in `.mcp.json` and the
+settings file only bigFS's own entries are touched.
 
 ## Game language
 
@@ -1571,6 +1982,7 @@ follow at once.
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `bigfs.baseGameFolder`, `bigfs.underlyingGameFolder` | empty | The game installs your mod builds on |
+| `bigfs.moddingGame` | `auto` | The game you are modding: `rotwk` or `bfme2` files from its installs show your mod's assets |
 | `bigfs.folderGame` | `auto` | Per folder: whether a mod is for `bfme2` or `rotwk` |
 | `bigfs.language` | `auto` | Language of the game text |
 | `bigfs.game.executable`, `bigfs.game.arguments` | empty | What Launch Game with Mod starts |
@@ -1581,6 +1993,8 @@ follow at once.
 | `bigfs.ffmpegPath`, `bigfs.vp6.keyFrameSeconds` | empty, `2` | VP6 conversion |
 | `bigfs.agentServer.enabled` | `false` | Serve the agent tools that read to agents outside VS Code, on this computer only |
 | `bigfs.agentServer.allowWrites` | `false` | Also serve the agent tools that write, into mod folders and mod archives only |
+| `bigfs.agentServer.confirmWrites` | `editor` | Who confirms a write over the agent server: VS Code (`editor`) or only the agent (`client`) |
+| `bigfs.agent.previewImages` | `false` | Let `bigfs_renderPreview` send the agent pictures of textures and maps; the pictures go to the agent's model provider |
 | `bigfs.playground.map` | Fords of Isen II | The map **Open on Map** opens: a game path or a `.map` file |
 | `bigfs.map.objectLimits` | the engine's limits | The soft and hard limits the **Map check** holds a map's objects, trees, shrubs, props, their models, road segments, waypoints and script lists to |
 | `bigfs.modelBridge.blenderPath` | empty | The Blender **Edit Model…** offers and starts; empty looks on the PATH, in Blender's install folders and in the registry |

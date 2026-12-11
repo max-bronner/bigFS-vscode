@@ -22,7 +22,8 @@ import { OPTION_FIELDS, type OptionKey } from '../../game/mapgen/optionFields';
 import { DEFAULT_PANEL_SETTINGS, readPanelSettings, type PanelSettings } from '../../game/mapgen/panelGenerator';
 import { getVerticalScale } from '../../game/terrain/verticalScale';
 import { AgentToolError, defineAgentTool } from './agentTool';
-import type { AgentToolContext, AgentWriteTarget, PlannedChanges } from './agentTool';
+import type { AgentToolContext, AgentWriteTarget, PlannedChanges, TouchedFile } from './agentTool';
+import { recordChange } from './changeJournal';
 import { formatDryRun, formatMoreLine } from './formatToolResult';
 import { DRY_RUN_INPUT, FOLDER_INPUT, TARGET_INPUT, resolveToolFolder, resolveToolTarget, type ToolFolder } from './resolveToolFolder';
 import { CANCELLED, waitForIndex } from './waitForIndex';
@@ -595,6 +596,7 @@ const formatRunSettings = (settings: PanelSettings): string =>
 interface GeneratePlan extends PlannedChanges {
   settings?: PanelSettings;
   target?: AgentWriteTarget;
+  cacheUri?: Uri;
 }
 
 const planGenerateMap = async (context: AgentToolContext, input: GenerateMapInput): Promise<GeneratePlan> => {
@@ -627,12 +629,18 @@ const planGenerateMap = async (context: AgentToolContext, input: GenerateMapInpu
       refusal: `${existing.map(({ path }) => path).join(', ')} ${existing.length === 1 ? 'is' : 'are'} there already, and the tools never replace a file. Give the map another name, or another target.`,
     };
   }
+  const cacheUri = input.addToMapCache === false ? undefined : planned.cacheUri;
+
   return {
     title,
-    files: planned.files.map(({ path }) => ({ path, change: 'create' })),
+    files: [
+      ...planned.files.map(({ path, uri }) => ({ path, change: 'create' as const, uri })),
+      ...(cacheUri ? [{ path: context.describeFile(cacheUri).address, change: 'change' as const, uri: cacheUri }] : []),
+    ],
     notes: [`Generated with ${formatRunSettings(settings)}, in the load order of ${place.source.label}.`],
     settings,
     target: place,
+    cacheUri,
   };
 };
 
@@ -729,19 +737,34 @@ const generateMap = defineAgentTool<GenerateMapInput>({
       return CANCELLED;
     }
 
-    const written = await context.maps.writeNewMap(ready.target, { name, bytes: built.bytes, map: built.map, hasPreview: true }, { addToMapCache: input.addToMapCache !== false });
+    const { cacheUri } = plan;
+    let written = undefined as Awaited<ReturnType<AgentToolContext['maps']['writeNewMap']>>;
+    const recorded = await recordChange(context, { title: plan.title, tool: 'bigfs_generateMap' }, plan.files, async () => {
+      written = await context.maps.writeNewMap(ready.target, { name, bytes: built.bytes, map: built.map, hasPreview: true }, { addToMapCache: input.addToMapCache !== false });
+      if (!written) {
+        return undefined;
+      }
 
-    if (!written) {
+      const touched = plan.files.flatMap(({ uri }): TouchedFile[] => (uri && uri !== cacheUri ? [{ uri, change: 'create' }] : []));
+
+      return cacheUri && (await context.snapshotFile(cacheUri)) ? [...touched, { uri: cacheUri, change: 'change' }] : touched;
+    });
+
+    if (!written || !recorded) {
       throw new AgentToolError(`Nothing written: a map appeared at ${plan.files[0]?.path} meanwhile, and the tools never replace one.`);
     }
-    return [
-      `Generated ${name} into ${ready.target.label}. Files written:`,
-      ...plan.files.map(({ path }) => `  ${path}`),
-      ...(written.cacheWarning ? [`Map cache: ${written.cacheWarning}`] : input.addToMapCache === false ? [] : ["Map cache: the map's record is in the target's maps/MapCache.ini."]),
-      ...(plan.notes ?? []),
-      ...lines,
-      `Inspect it with bigfs_inspectMap path=${written.address}; open it in the map editor to look at it and edit it.`,
-    ].join('\n');
+    return {
+      files: recorded.files,
+      changeId: recorded.changeId,
+      text: [
+        `Generated ${name} into ${ready.target.label}. Files written:`,
+        ...plan.files.filter(({ uri }) => uri !== cacheUri).map(({ path }) => `  ${path}`),
+        ...(written.cacheWarning ? [`Map cache: ${written.cacheWarning}`] : input.addToMapCache === false ? [] : ["Map cache: the map's record is in the target's maps/MapCache.ini."]),
+        ...(plan.notes ?? []),
+        ...lines,
+        `Inspect it with bigfs_inspectMap path=${written.address}; open it in the map editor to look at it and edit it.`,
+      ].join('\n'),
+    };
   },
 });
 

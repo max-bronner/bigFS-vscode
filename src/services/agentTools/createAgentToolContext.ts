@@ -2,6 +2,7 @@ import * as path from 'path';
 import { Uri, commands, workspace } from 'vscode';
 import type { Memento } from 'vscode';
 import { describeFileLocation } from '../archives/describeFileLocation';
+import { findModChanges } from '../archives/findModChanges';
 import { getNodeUri } from '../archives/nodeAddress';
 import { getFileNodes } from '../archives/virtualTree';
 import { planModCopies, writeModCopies } from '../archives/writeModCopies';
@@ -9,19 +10,28 @@ import { createWriteTargetStore, listWriteTargets, resolveWriteTarget } from '..
 import type { Services } from '../createServices';
 import { composeEffectiveObject } from '../ini/effectiveObject';
 import { describeGraphPlace } from '../ini/describeGraphPlace';
+import { getAssetNamesToCheck } from '../ini/sageIniAssetCheck';
 import { createParseCache, readWorkspaceText } from '../ini/workspaceText';
+import { writeFileStates } from '../../platform/writeFileStates';
 import type { AgentToolContext, FilePlace, NewObjectAnswer } from './agentTool';
-import { AGENT_GUIDES } from './guideTools';
+import { createChangeJournal } from './changeJournal';
+import { KIT_SKILLS } from './guideTools';
 import { createObjectToolServices } from './objectToolServices';
 import { createMapToolServices } from './createMapToolServices';
+import { createAssetToolServices } from './createAssetToolServices';
 
-const GUIDE_FOLDER = ['assets', 'agentGuides'];
+const SKILL_FOLDER = ['assets', 'agentKit', 'skills'];
+
+const TEXT_FILE = /\.(ini|inc|str|txt|wnd)$/i;
+
+const REFERENCE_NAME = /^[a-z0-9-]{1,64}$/;
 
 const URI_PREFIX = /^[a-z][\w+.-]+:/i;
 
 export const createAgentToolContext = (services: Services, extensionUri: Uri, workspaceState: Memento): AgentToolContext => {
   const { archives, gameView, iniIndex, iniDocuments, gameLanguage } = services;
   const targets = createWriteTargetStore(workspaceState);
+  const journal = createChangeJournal();
 
   const describeFile = (uri: Uri): FilePlace => {
     const location = describeFileLocation(archives, uri);
@@ -64,6 +74,7 @@ export const createAgentToolContext = (services: Services, extensionUri: Uri, wo
       return path.isAbsolute(trimmed) ? Uri.file(trimmed) : undefined;
     },
     getGameRoot: (from) => gameView.getRoot(from),
+    listModChanges: async (from) => (await findModChanges(archives, gameView, from)).changes,
     getRefUri: (ref) => (ref.kind === 'entry' ? getNodeUri(ref.node) : ref.uri),
     readGameFile: async (ref) =>
       ref.kind === 'entry' ? archives.getFileContent(ref.node) : workspace.fs.readFile(ref.uri),
@@ -78,14 +89,18 @@ export const createAgentToolContext = (services: Services, extensionUri: Uri, wo
           },
         })),
       ),
-    readGuide: async (topic) => {
-      if (!AGENT_GUIDES.some((guide) => guide.topic === topic)) {
+    readGuide: async (topic, reference) => {
+      if (!KIT_SKILLS.includes(topic) || (reference !== undefined && !REFERENCE_NAME.test(reference))) {
         return undefined;
       }
 
-      const bytes = await workspace.fs.readFile(Uri.joinPath(extensionUri, ...GUIDE_FOLDER, `${topic}.md`));
+      const file = reference === undefined ? ['SKILL.md'] : ['references', `${reference}.md`];
+      const bytes = await workspace.fs.readFile(Uri.joinPath(extensionUri, ...SKILL_FOLDER, topic, ...file)).then(
+        (read) => read,
+        () => undefined,
+      );
 
-      return new TextDecoder().decode(bytes);
+      return bytes && new TextDecoder().decode(bytes);
     },
     listWriteTargets: () => {
       const kept = resolveWriteTarget(archives, targets.get());
@@ -117,5 +132,20 @@ export const createAgentToolContext = (services: Services, extensionUri: Uri, wo
       runCommand: (command, request) => commands.executeCommand(command, request),
     }),
     maps: createMapToolServices(services),
+    assets: createAssetToolServices(services),
+    journal,
+    snapshotFile: async (uri) => {
+      const isThere = await workspace.fs.stat(uri).then(
+        () => true,
+        () => false,
+      );
+
+      if (!isThere) {
+        return undefined;
+      }
+      return TEXT_FILE.test(uri.path) ? { text: await readWorkspaceText(uri) } : { bytes: await workspace.fs.readFile(uri) };
+    },
+    writeFileStates: (writes, label) => writeFileStates(writes, label),
+    listAssetNames: (from) => getAssetNamesToCheck(services.locator, from),
   };
 };

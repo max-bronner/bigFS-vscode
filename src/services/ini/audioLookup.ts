@@ -1,21 +1,10 @@
 import type { Uri } from 'vscode';
 import { createParseCache } from './workspaceText';
-import { readAudioDefinition } from '../../game/audio/sageAudioResolve';
+import { AUDIO_KEYWORDS, readAudioDefinition } from '../../game/audio/sageAudioResolve';
 import type { AudioLookup } from '../../game/audio/sageAudioResolve';
 import { forEachBlock } from '../../formats/ini/sageIniParser';
 import type { SageIniDocuments } from './sageIniDocuments';
 import type { SageIniIndex } from './sageIniIndex';
-
-export const AUDIO_KEYWORDS = [
-  'AudioEvent',
-  'DialogEvent',
-  'MusicTrack',
-  'AmbientStream',
-  'StreamedSound',
-  'Multisound',
-  'NewEvaEvent',
-  'PredefinedEvaEvent',
-];
 
 const VIDEO_KEYWORD = 'Video';
 

@@ -8,21 +8,9 @@ import { getDefinitionNodeId, getPinnedKey } from '../../game/objects/objectGrap
 import type { BuiltObjectGraph } from '../../game/objects/objectGraph';
 import { checkCopyName, planDefinitionCopy, suggestCopyName } from '../../game/objects/planDefinitionCopy';
 import type { PlacementSource } from '../../game/objects/planDefinitionCopy';
-import {
-  choosePlacement,
-  confirmPlacement,
-  describeRewires,
-  findCommonGamePath,
-  findGameNode,
-  openModGame,
-  checkTargetName,
-  findTakenName,
-  pickWriteTarget,
-  readCopyTarget,
-  readModLoads,
-  readPortRewires,
-  writeModEdits,
-} from './copyDefinitionIntoMod';
+import { choosePlacement, confirmPlacement, describeRewires, checkTargetName, findTakenName, pickWriteTarget, readPortRewires } from './copyDefinitionIntoMod';
+import { findCommonGamePath, findGameNode, openModGame, readCopyTarget, readModLoads } from '../../services/archives/modGame';
+import { writeModEdits } from '../../services/archives/writeModEdits';
 import type { CopyOutcome, CopyServices } from './copyDefinitionIntoMod';
 import { getTargetPrefix } from './writeTarget';
 

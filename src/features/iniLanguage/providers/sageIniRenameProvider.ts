@@ -1,5 +1,5 @@
-import { Position, Range, WorkspaceEdit, l10n } from 'vscode';
-import type { RenameProvider, TextDocument } from 'vscode';
+import { Position, Range, WorkspaceEdit, l10n, window } from 'vscode';
+import type { RenameProvider, TextDocument, Uri } from 'vscode';
 import type { SageIniDocuments } from '../../../services/ini/sageIniDocuments';
 import type { SageIniIndex } from '../../../services/ini/sageIniIndex';
 import { resolveSageSymbol } from '../../../formats/ini/sageIniSymbol';
@@ -51,16 +51,75 @@ const findSymbol = async (
   );
 };
 
+interface RenamePlace {
+  uri: Uri;
+  line: number;
+  start: number;
+  end: number;
+}
+
+export type RenamePlan =
+  | { places: RenamePlace[]; skipped: Uri[] }
+  | { refusal: string };
+
+export const planSageIniRename = (
+  index: Pick<SageIniIndex, 'findMacro' | 'findMacroUses' | 'findDefinitions' | 'findReferences' | 'describeOrigin'>,
+  symbol: { name: string; namespaces: readonly string[] },
+  from: Uri,
+  isReadOnly: (uri: Uri) => boolean,
+): RenamePlan => {
+  const refuse = (definition: RenamePlace): RenamePlan => ({
+    refusal: l10n.t(
+      '{0} is defined in {1}, which bigFS keeps read-only, so it is not renamed. Copy the definition into your mod first.',
+      symbol.name,
+      index.describeOrigin(definition.uri),
+    ),
+  });
+  const found: RenamePlace[] = [];
+  const macro = index.findMacro(symbol.name, from);
+
+  if (macro) {
+    if (isReadOnly(macro.uri)) {
+      return refuse(macro);
+    }
+    found.push(macro, ...index.findMacroUses(symbol.name, from));
+  } else {
+    const winners: RenamePlace[] = [];
+
+    for (const namespace of symbol.namespaces) {
+      const definitions = index.findDefinitions(namespace, symbol.name, from);
+
+      if (definitions.length) {
+        winners.push(definitions[0]);
+      }
+      found.push(...definitions, ...index.findReferences(namespace, symbol.name, from));
+    }
+
+    if (winners.length && winners.every((winner) => isReadOnly(winner.uri))) {
+      return refuse(winners[0]);
+    }
+  }
+
+  const places = new Map(found.map((place) => [`${place.uri.toString()}#${place.line}:${place.start}`, place]));
+  const kept = [...places.values()];
+  const skipped = new Map(
+    kept.filter((place) => isReadOnly(place.uri)).map((place) => [place.uri.toString(), place.uri]),
+  );
+
+  return { places: kept.filter((place) => !skipped.has(place.uri.toString())), skipped: [...skipped.values()] };
+};
+
 export const createSageIniRenameProvider = (
   documents: SageIniDocuments,
   index: SageIniIndex,
+  isReadOnly: (uri: Uri) => boolean,
 ): RenameProvider => ({
   async prepareRename(document, position) {
     const symbol = await findSymbol(documents, document, position);
 
     if (
       !symbol ||
-      (!symbol.namespaces.length && !index.findMacro(symbol.name))
+      (!symbol.namespaces.length && !index.findMacro(symbol.name, document.uri))
     ) {
       throw new Error(
         l10n.t('Only a definition, a reference or a macro can be renamed'),
@@ -84,31 +143,26 @@ export const createSageIniRenameProvider = (
     await index.whenReady();
     await index.syncOpenDocuments();
 
-    const edit = new WorkspaceEdit();
-    const replace = (place: {
-      uri: TextDocument['uri'];
-      line: number;
-      start: number;
-      end: number;
-    }) =>
-      edit.replace(
-        place.uri,
-        new Range(place.line, place.start, place.line, place.end),
-        newName,
-      );
+    const plan = planSageIniRename(index, symbol, document.uri, isReadOnly);
 
-    const macro = index.findMacro(symbol.name);
-
-    if (macro) {
-      replace(macro);
-      index.findMacroUses(symbol.name).forEach(replace);
-
-      return edit;
+    if ('refusal' in plan) {
+      throw new Error(plan.refusal);
     }
 
-    for (const namespace of symbol.namespaces) {
-      index.findDefinitions(namespace, symbol.name).forEach(replace);
-      index.findReferences(namespace, symbol.name).forEach(replace);
+    const edit = new WorkspaceEdit();
+
+    for (const place of plan.places) {
+      edit.replace(place.uri, new Range(place.line, place.start, place.line, place.end), newName);
+    }
+
+    if (plan.skipped.length) {
+      void window.showWarningMessage(
+        l10n.t(
+          '{0} keeps its old name in files bigFS keeps read-only: {1}',
+          symbol.name,
+          plan.skipped.map((uri) => index.describeOrigin(uri)).join(', '),
+        ),
+      );
     }
 
     return edit;

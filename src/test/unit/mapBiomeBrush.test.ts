@@ -41,11 +41,14 @@ const loadPage = () => {
     ...(require('../../webview/map/mapCheckView') as typeof import('../../webview/map/mapCheckView')),
     ...(require('../../webview/map/texturePicker') as typeof import('../../webview/map/texturePicker')),
     ...(require('../../webview/map/state') as typeof import('../../webview/map/state')),
+    ...(require('../../webview/map/brush/classWidths') as typeof import('../../webview/map/brush/classWidths')),
   };
   /* eslint-enable @typescript-eslint/no-require-imports */
 };
 
-const { createScatterTool, describeAddRefusal, receiveCheckFacts, state } = loadPage();
+const { createClassWidths, createScatterTool, receiveCheckFacts, state } = loadPage();
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 const { recordMapEdit } = requireWithVscode(
   {},
@@ -66,7 +69,7 @@ const forest = (changes: Partial<MapBrush> = {}): MapBrush => ({
   ...changes,
 });
 
-const buildForestMap = (): MapFile =>
+const buildForestMap = (classes = [GRASS, FOREST, ROCK]): MapFile =>
   parseMap(
     buildTerrainMap(SIZE, SIZE, new Array(SIZE * SIZE).fill(10), [
       {
@@ -76,7 +79,7 @@ const buildForestMap = (): MapFile =>
           width: SIZE,
           height: SIZE,
           tiles: Array.from({ length: SIZE * SIZE }, (_, at) => getStampedTile(GRASS, at % SIZE, Math.floor(at / SIZE))),
-          classes: [GRASS, FOREST, ROCK],
+          classes,
         }),
       },
       { name: 'ObjectsList', version: 3, payload: new Uint8Array(0) },
@@ -117,7 +120,8 @@ let isApplying = false;
 const createTool = (mapBrush: MapBrush) => {
   const sent: { patch?: TerrainPatch; edits: MapEdit[]; label: string }[] = [];
   const notices: string[] = [];
-  const added: string[] = [];
+  const asked: string[][] = [];
+  const classWidths = createClassWidths((names) => asked.push(names));
   const options: ScatterToolOptions = {
     element: undefined as never,
     values: { mapBrush, isEraseAll: false, brush: { ...DEFAULT_BRUSH, size: mapBrush.options.size / 10, softEdge: mapBrush.options.edgeFalloff / 100, falloff: 'smooth', strength: 1 } },
@@ -138,13 +142,9 @@ const createTool = (mapBrush: MapBrush) => {
     terrain: {
       onChange: () => undefined,
       sendWithPatch: (patch, edits, label) => sent.push({ patch, edits, label }),
-      addTextureClass(name) {
-        const refusal = describeAddRefusal(state.terrain?.textures?.textureClasses ?? []);
-
-        if (!refusal) {
-          added.push(name);
-        }
-        return refusal;
+      classWidths,
+      setTextureClasses(classes) {
+        state.terrain!.textures!.textureClasses = classes;
       },
     },
   };
@@ -159,7 +159,7 @@ const createTool = (mapBrush: MapBrush) => {
     handler.pointerup!(event);
   };
 
-  return { sent, notices, added, stroke, tool };
+  return { sent, notices, asked, classWidths, stroke, tool };
 };
 
 const classOf = (tile: number) => createTileLayout([GRASS, FOREST, ROCK]).getCell(tile)?.textureClass;
@@ -515,25 +515,46 @@ suite('Map biome brush', () => {
       assert.match(objectsOnly.sent[0].label, /^Scatter \d+ objects$/);
     });
 
-    test('a texture the map lacks is asked for through the add path before the stroke paints, and its budget refusal said', () => {
-      setPage([GRASS, ROCK]);
+    test('a texture the map lacks waits for its width, then the stroke adds its class with the patch and the objects as one undo step (key test)', async () => {
+      const rock = { ...ROCK, firstTile: 4 };
 
-      const { sent, notices, added, stroke } = createTool(forest());
+      setPage([GRASS, rock]);
+
+      const { sent, notices, asked, classWidths, stroke } = createTool(forest());
 
       stroke(200, 200);
-      assert.deepStrictEqual(added, ['ForestFloor']);
-      assert.match(notices[0], /ForestFloor, which the map lacks/);
-      stroke(200, 200);
-      assert.deepStrictEqual(added, ['ForestFloor'], 'asked once while the editor adds it');
-      assert.match(notices[1], /Adding the texture ForestFloor/);
+      assert.deepStrictEqual(asked, [['ForestFloor']]);
+      assert.match(notices[0], /Reading the texture of ForestFloor/);
       assert.strictEqual(sent.length, 0);
 
+      classWidths.receive({ kind: 'textureClassWidth', name: 'ForestFloor', width: 2 });
+      await settle();
+      assert.strictEqual(sent.length, 1, 'the held stroke is painted once the width arrives');
+
+      const [{ patch, edits, label }] = sent;
+
+      assert.deepStrictEqual(edits[0], { kind: 'textureClassAdd', name: 'ForestFloor', width: 2, firstTile: 8 });
+      assert.ok(edits.slice(1).length > 0 && edits.slice(1).every((edit) => edit.kind === 'objectAdd'));
+
+      const document: SnapshotDocument<MapFile> = { uri: { path: '/maps/a/a.map' } as vscode.Uri, snapshot: buildForestMap([GRASS, rock]), isReadOnly: false, views: new Set(), dispose: () => undefined };
+      const before = document.snapshot;
+      const steps: { label?: string; undo: () => void }[] = [];
+
+      recordMapEdit({ fire: (event: { label?: string; undo: () => void }) => steps.push(event) }, document, toTerrainPatchEdit(patch!, edits, label));
+      assert.deepStrictEqual(steps.map((step) => step.label), ['Paint Forest']);
+      assert.deepStrictEqual(document.snapshot.blendTiles!.textureClasses, state.terrain!.textures!.textureClasses);
+      assert.ok(Array.from(document.snapshot.blendTiles!.tiles).some((tile) => createTileLayout(document.snapshot.blendTiles!.textureClasses).getCell(tile)?.textureClass === 2));
+      steps[0].undo();
+      assert.deepStrictEqual(writeMap(document.snapshot), writeMap(before));
+    });
+
+    test('a texture past the tile budget refuses the stroke and says why', () => {
       setPage([GRASS, { firstTile: 4, tileCount: 3091, width: 1, name: 'Huge' }]);
 
       const full = createTool(forest());
 
+      full.classWidths.receive({ kind: 'textureClassWidth', name: 'ForestFloor', width: 2 });
       full.stroke(200, 200);
-      assert.deepStrictEqual(full.added, []);
       assert.strictEqual(full.sent.length, 0);
       assert.match(full.notices[0], /cannot take: .*tiles/);
     });

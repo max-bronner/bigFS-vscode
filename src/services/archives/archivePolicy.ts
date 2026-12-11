@@ -23,6 +23,7 @@ export class ProtectedArchiveError extends Error {
 
 export interface ArchivePolicy {
   isArchiveReadOnly(archive: PolicedArchive): boolean;
+  isGameArchive(archive: PolicedArchive): boolean;
   ensureArchiveWritable(archive: PolicedArchive): void;
   isProtectedPath(archivePath: string): boolean;
   isFileReadOnly(uri: Uri, sources?: readonly ArchiveSource[]): boolean;
@@ -52,17 +53,13 @@ export const createArchivePolicy = (
     return source.kind === 'mod' ? undefined : source.kind;
   };
 
-  const isProtected = (pathInSource: string, source: ArchiveSource): boolean => {
-    if (!isProtectingGameArchives()) {
-      return false;
-    }
-
+  const isShipped = (pathInSource: string, source: ArchiveSource): boolean => {
     const installs = getInstallFolderCandidates(pathInSource)
       .map((folder) => ({ folder, game: findInstallGame(source, folder) }))
       .filter((install): install is { folder: string; game: GameId } => !!install.game);
 
     if (!installs.length) {
-      return isProtectedPath(`${source.baseUri.fsPath}/${pathInSource}`);
+      return isGameArchiveBelow(`${source.baseUri.fsPath}/${pathInSource}`, getInstallPaths());
     }
 
     return installs.some(({ folder, game }) =>
@@ -70,8 +67,16 @@ export const createArchivePolicy = (
     );
   };
 
+  const isProtected = (pathInSource: string, source: ArchiveSource): boolean =>
+    isProtectingGameArchives() && isShipped(pathInSource, source);
+
   return {
     isProtectedPath,
+    isGameArchive: (archive) => {
+      const source = findSource(archive.sourceId);
+
+      return !!source && isShipped(archive.pathInSource, source);
+    },
     isArchiveReadOnly: (archive) => {
       const source = findSource(archive.sourceId);
 

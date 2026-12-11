@@ -95,6 +95,8 @@ export const getNeighbourMask = (width: number, height: number, x: number, y: nu
   return mask;
 };
 
+export const getBlendRecordLimit = (version: number): number => (version < 14 ? 0xffff : 0xffffffff);
+
 export interface BlendRecordIndex {
   find(record: MapBlendRecord): number;
   readonly added: readonly MapBlendRecord[];

@@ -1,4 +1,5 @@
 import { describeError } from '../../core/errors';
+import type { PriorityQueue } from '../../core/createPriorityQueue';
 import { decodeWindows1252 } from '../../core/windows1252';
 import type { MapFile } from '../../formats/map/mapFile';
 import { getTextureCandidates } from '../../formats/ini/sageIniAssets';
@@ -99,8 +100,9 @@ export const sendTerrainAssets = async (
   map: MapFile,
   sources: TerrainTextureSources,
   post: (message: unknown) => unknown,
+  queue?: PriorityQueue,
 ): Promise<void> => {
-  await sendTerrainTextures(map.blendTiles?.textureClasses ?? [], sources, post);
+  await sendTerrainTextures(map.blendTiles?.textureClasses ?? [], sources, post, { queue });
   await sendWaterAssets(map, sources, post);
 };
 

@@ -28,7 +28,7 @@ suite('Mod packages', () => {
       },
     );
     assert.deepStrictEqual(
-      buildOverrideReport(FILES, '!Mod.big', BASE, 'gameFolder').overrides,
+      buildOverrideReport(FILES, '__Mod.big', BASE, 'gameFolder').overrides,
       [
         { path: 'data/ini/weapon.ini', over: ['_patch.big', 'INI.big'] },
         { path: 'Data/INI/Object.ini', over: ['INI.big'] },

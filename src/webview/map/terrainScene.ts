@@ -1,6 +1,10 @@
 import { describeError } from '../../core/errors';
 import type { MapLight } from '../../formats/map/mapFile';
 import { decodeDds, decodeTga } from '../../formats/texture/textureTools';
+import type { RgbaImage } from '../../formats/texture/textureTools';
+import { overrideTexture } from '../shared/uploadTextures';
+import { createTerrainTypeImages } from './terrainTypeImages';
+import type { TerrainTypeImage } from './terrainTypeImages';
 import {
   createRtsCamera,
   frameMap,
@@ -98,6 +102,7 @@ import type {
   RoadStylesMessage,
   TerrainAssetMessage,
   TerrainTextureMessage,
+  TerrainTypeTextureMessage,
   TerrainView,
   WaterSettingsMessage,
 } from './protocol';
@@ -152,6 +157,9 @@ export interface TerrainView3d {
 
 export interface TerrainScene {
   receiveTexture(message: TerrainTextureMessage): void;
+  preloadTexture(message: TerrainTypeTextureMessage): void;
+  hasTypeImage(name: string): boolean;
+  overrideTexture(stem: string, image: RgbaImage | undefined): void;
   receiveAsset(message: TerrainAssetMessage): void;
   receiveWaterSettings(message: WaterSettingsMessage): void;
   setWater(isPreview?: boolean): void;
@@ -343,6 +351,8 @@ const buildTerrainScene = (
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: true });
   const none: TerrainScene = {
     receiveTexture() {},
+    preloadTexture() {},
+    hasTypeImage: () => false,
     receiveAsset() {},
     receiveWaterSettings() {},
     setWater() {},
@@ -381,6 +391,7 @@ const buildTerrainScene = (
     getView: () => ({ focus: [0, 0, 0], yaw: 0, pitch: 0, distance: 0 }),
     setView() {},
     refreshTerrain() {},
+    overrideTexture() {},
     setTextureClasses() {},
     dispose: () => canvas.remove(),
   };
@@ -456,7 +467,18 @@ const buildTerrainScene = (
   const staleBatches = new Set<string>();
   let mergeTimer: ReturnType<typeof setTimeout> | undefined;
   const classTextures = new Map<number, { color: WebGLTexture; normal: WebGLTexture | undefined }>();
+  const classImages = new Map<
+    number,
+    { tiles: number; color: RgbaImage; colorStem: string; normal: RgbaImage | undefined; normalStem: string }
+  >();
+  const textureOverrides = new Map<string, RgbaImage>();
   const missing = new Map<number, string>();
+  const typeImages = createTerrainTypeImages({
+    getClasses: () => classes,
+    isDrawn: (textureClass) => classTextures.has(textureClass) || missing.has(textureClass),
+    draw: (textureClass, image) => drawClass(textureClass, image),
+  });
+  const texturedAt: Record<string, number> = {};
   const assets = new Map<string, WebGLTexture>();
   const missingAssets = new Map<string, string>();
   const buffers = new Set<WebGLBuffer>();
@@ -1487,6 +1509,7 @@ const buildTerrainScene = (
       return { bodies: waterBodies.length, rivers: riverDraws.length, riverSkips, waveSkips: shoreWaves.skips };
     },
     pcaWater: pcaWater.stats,
+    texturedAt,
   };
 
   const draw = (now: number) => {
@@ -1949,6 +1972,38 @@ const buildTerrainScene = (
     return getPointerRay(camera, (clientX - box.left) / Math.max(box.width, 1), (clientY - box.top) / Math.max(box.height, 1), getAspect());
   }
 
+  const uploadClass = (textureClass: number) => {
+    const images = classImages.get(textureClass);
+    const old = classTextures.get(textureClass);
+
+    if (!images) {
+      return;
+    }
+    if (old) {
+      gl.deleteTexture(old.color);
+      if (old.normal) {
+        gl.deleteTexture(old.normal);
+      }
+    }
+    const colorOverride = textureOverrides.get(images.colorStem);
+    const color = colorOverride ? { ...colorOverride, pixels: colorOverride.pixels.map((value, at) => (at % 4 === 3 ? 255 : value)) } : images.color;
+    const normal = textureOverrides.get(images.normalStem) ?? images.normal;
+
+    classTextures.set(textureClass, {
+      color: uploadClassTexture(color, images.tiles),
+      normal: normal && uploadClassTexture(normal, images.tiles),
+    });
+  };
+  const drawClass = (textureClass: number, image: TerrainTypeImage) => {
+    if ('missing' in image) {
+      missing.set(textureClass, image.missing);
+      return;
+    }
+    missing.delete(textureClass);
+    classImages.set(textureClass, { tiles: classes[textureClass]?.width ?? 0, ...image });
+    uploadClass(textureClass);
+    texturedAt[classes[textureClass]?.name ?? ''] ??= Date.now();
+  };
   const tryDecode = (bytes: Uint8Array, path: string | undefined, onFailure: (reason: string) => void) => {
     try {
       return decodeTexture(bytes, path);
@@ -1960,40 +2015,28 @@ const buildTerrainScene = (
 
   return {
     receiveTexture(message) {
-      if (
-        isDisposed ||
-        isLost ||
-        message.textureClass >= classes.length ||
-        classTextures.has(message.textureClass) ||
-        missing.has(message.textureClass)
-      ) {
+      if (isDisposed || isLost || message.textureClass >= classes.length) {
         return;
       }
-
-      const tiles = classes[message.textureClass]?.width ?? 0;
-      const image = message.bytes
-        ? tryDecode(new Uint8Array(message.bytes), message.path, (reason) => missing.set(message.textureClass, reason))
-        : undefined;
-
-      if (!message.bytes) {
-        missing.set(message.textureClass, message.missing ?? 'missing');
+      if (message.isReplacing) {
+        missing.delete(message.textureClass);
+      } else if (classTextures.has(message.textureClass) || missing.has(message.textureClass)) {
+        return;
       }
-      if (image) {
-        for (let at = 3; at < image.pixels.length; at += 4) {
-          image.pixels[at] = 255;
-        }
-
-        const normalImage = message.normalBytes
-          ? tryDecode(new Uint8Array(message.normalBytes), message.normalPath, () => {})
-          : undefined;
-        classTextures.set(message.textureClass, {
-          color: uploadClassTexture(image, tiles),
-          normal: normalImage && uploadClassTexture(normalImage, tiles),
-        });
-      }
+      typeImages.receiveClassTexture(message);
       describeStatus();
       requestDraw();
     },
+    preloadTexture(message) {
+      if (isDisposed || isLost) {
+        return;
+      }
+      if (typeImages.preload(message)) {
+        describeStatus();
+        requestDraw();
+      }
+    },
+    hasTypeImage: (name) => typeImages.has(name),
     receiveAsset(message) {
       if (isDisposed || isLost || assets.has(message.name) || missingAssets.has(message.name)) {
         return;
@@ -2211,6 +2254,23 @@ const buildTerrainScene = (
       keepAboveGround(camera, groundHeight);
       requestDraw();
     },
+    overrideTexture(stem, image) {
+      if (image) {
+        textureOverrides.set(stem, image);
+      } else {
+        textureOverrides.delete(stem);
+      }
+      if (isDisposed || isLost) {
+        return;
+      }
+      classImages.forEach((images, textureClass) => {
+        if (images.colorStem === stem || images.normalStem === stem) {
+          uploadClass(textureClass);
+        }
+      });
+      overrideTexture(gl as unknown as WebGLRenderingContext, stem, image);
+      requestDraw();
+    },
     setTextureClasses() {
       classes = source.textures?.textureClasses ?? [];
       Object.assign(plan, planTerrain(source));
@@ -2225,8 +2285,12 @@ const buildTerrainScene = (
             }
           }
           classTextures.delete(textureClass);
+          classImages.delete(textureClass);
           missing.delete(textureClass);
         }
+      }
+      if (typeImages.drawWaiting()) {
+        requestDraw();
       }
       describeStatus();
     },

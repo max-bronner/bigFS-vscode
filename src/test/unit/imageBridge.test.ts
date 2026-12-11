@@ -453,7 +453,7 @@ suite('Edit Image', () => {
         const { copyImageIntoMod } = requireWithVscode(
           vscode,
           // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded while the stand-in for vscode is in place
-          () => require('../../features/imageBridge/copyImageIntoMod') as typeof import('../../features/imageBridge/copyImageIntoMod'),
+          () => require('../../services/editorBridge/copyImageIntoMod') as typeof import('../../services/editorBridge/copyImageIntoMod'),
         );
         const kept: unknown[] = [];
         const modSource = { id: 'mod', kind: 'mod', base: false, external: false, baseUri: toFileUri(mod), label: 'mod' };
@@ -483,6 +483,17 @@ suite('Edit Image', () => {
         assert.strictEqual(again?.fsPath, copy.fsPath);
         assert.strictEqual(await readFile(copy.fsPath, 'utf8'), 'edited in the mod', 'the mod\'s copy is not written over');
         assert.strictEqual(await readFile(retail.fsPath, 'utf8'), 'retail', 'the game\'s file is untouched');
+
+        const asked: string[] = [];
+        const declined = await copyImageIntoMod(archives as never, store as never, retail as never, { kind: 'folder', fsPath: mod }, async (held) => {
+          asked.push(held.fsPath);
+          return false;
+        });
+        const accepted = await copyImageIntoMod(archives as never, store as never, retail as never, { kind: 'folder', fsPath: mod }, async () => true);
+
+        assert.strictEqual(declined, undefined, 'a no gives no file to write');
+        assert.deepStrictEqual(asked, [copy.fsPath]);
+        assert.strictEqual(accepted?.fsPath, copy.fsPath);
       } finally {
         await rm(root, { recursive: true, force: true });
       }

@@ -47,6 +47,12 @@ export const detectFolderKind = async (folder: Uri): Promise<InstallKind> => {
   }
 };
 
+export const readModdingGame = (): GameId | undefined => {
+  const game = settings.moddingGame.get();
+
+  return game === 'bfme2' || game === 'rotwk' ? game : undefined;
+};
+
 const readFolderGame = (folder: Uri): GameId | undefined => {
   const game = settings.folderGame.getFor(folder);
 
@@ -85,6 +91,7 @@ export const createSources = async (): Promise<ArchiveSource[]> => {
 
   const baseKinds = await Promise.all(baseFolders.map(detectFolderKind));
   const isForRotwk =
+    readModdingGame() === 'rotwk' ||
     baseKinds.includes('rotwk') ||
     sources.some((source) => source.kind === 'rotwk' || source.game === 'rotwk');
 

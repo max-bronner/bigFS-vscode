@@ -9,6 +9,7 @@ import {
 } from './fileActions';
 import { deleteArchives, renameArchive } from './archiveFileActions';
 import { refuseDirtyEditors } from './dirtyEditors';
+import type { ArchiveDeleteUndo } from './createArchiveDeleteUndo';
 import { isArchiveRoot } from '../../services/archives/virtualTree';
 import type { RegisterNodeCommand } from '../../services/archives/nodeCommands';
 import type { VirtualNode } from '../../services/archives/virtualNode';
@@ -127,6 +128,7 @@ const addFiles = async (
 export const registerFileCommands = (
   register: RegisterNodeCommand,
   archiveModel: ArchiveModel,
+  deleteUndo: ArchiveDeleteUndo,
 ): void => {
   register('bigfs.newFile', ([target]) => createFile(target));
   register('bigfs.newFolder', ([target]) => createFolder(target));
@@ -136,7 +138,7 @@ export const registerFileCommands = (
     const archiveRoots = targets.filter(isArchiveRoot);
 
     if (archiveRoots.length) {
-      await deleteArchives(archiveModel, archiveRoots);
+      await deleteArchives(archiveModel, archiveRoots, deleteUndo);
     }
 
     await deleteNodes(

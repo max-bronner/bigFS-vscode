@@ -5,7 +5,7 @@ suite('checkArchiveWins', () => {
   test('an archive the engine orders first wins the path, and one with nothing to beat wins too', () => {
     assert.deepStrictEqual(
       [
-        checkArchiveWins({ layer: 0, archive: '!!quickgame.big' }, { layer: 0, archive: 'ini.big' }),
+        checkArchiveWins({ layer: 0, archive: '__quickgame.big' }, { layer: 0, archive: 'ini.big' }),
         checkArchiveWins({ layer: 0, archive: '_mymod.big' }, { layer: 0, archive: 'ini.big' }),
         checkArchiveWins({ layer: 0, archive: 'mymod.big' }, undefined),
         checkArchiveWins({ layer: 0, archive: 'mymod.big' }, { layer: 0, archive: 'mymod.big' }),
@@ -18,13 +18,15 @@ suite('checkArchiveWins', () => {
     assert.deepStrictEqual(
       [
         checkArchiveWins({ layer: 0, archive: 'mymod.big' }, { layer: 0, archive: 'ini.big' }),
-        checkArchiveWins({ layer: 0, archive: '!mod.big' }, { layer: 0, archive: '!!quickgame.big' }),
+        checkArchiveWins({ layer: 0, archive: '_mod.big' }, { layer: 0, archive: '__quickgame.big' }),
+        checkArchiveWins({ layer: 0, archive: '!!mymod.big' }, { layer: 0, archive: 'ini.big' }),
         checkArchiveWins({ layer: 1, archive: 'mods/zz.big' }, { layer: 1, archive: 'mods/ini.big' }),
       ],
       [
-        { wins: false, suggestion: '!mymod.big' },
-        { wins: false, suggestion: '!!mod.big' },
-        { wins: false, suggestion: '!zz.big' },
+        { wins: false, suggestion: '_mymod.big' },
+        { wins: false, suggestion: '__mod.big' },
+        { wins: false, suggestion: '_mymod.big' },
+        { wins: false, suggestion: '_zz.big' },
       ],
     );
   });

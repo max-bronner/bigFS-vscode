@@ -12,6 +12,8 @@ import type { PlayerColour } from "./w3dHouseColour";
 import type { W3dTexture } from "./w3dMaterialChunks";
 import type { W3dMaterialDraw } from "./w3dMaterialTypes";
 import type { W3dMesh } from "./w3dTools";
+import { UV_MAPPER } from "./w3dUvMapper";
+import type { W3dUvMapper } from "./w3dUvMapper";
 
 export interface SceneDraw
   extends Omit<W3dMaterialDraw, "texture" | "detailTexture" | "normalMap"> {
@@ -35,13 +37,29 @@ export interface SceneTexture extends RgbaImage {
   luminanceJpeg?: Uint8Array;
 }
 
+export type DrawnTextureRole = "colour" | "normalMap" | "other";
+
+export type DrawnTextureUse = "detail" | "environment" | "moving" | "bump" | "houseColour";
+
+export interface DrawnTexture {
+  name: string;
+  stem: string;
+  role: DrawnTextureRole;
+  uses: DrawnTextureUse[];
+  texture?: number;
+  meshes: string[];
+  passes: number[];
+}
+
 export interface SceneDraws {
   textures: SceneTexture[];
   addressing: SceneTextureAddressing[];
+  textureStems: string[];
   missing: string[];
   playerColours: PlayerColour[];
   draws: SceneDraw[][];
   uvs: (Float32Array | undefined)[];
+  drawnTextures: DrawnTexture[];
 }
 
 const flipV = (uvs: Float32Array): Float32Array =>
@@ -59,7 +77,16 @@ const getBumpOffsets = (image: RgbaImage): RgbaImage => {
   return offsets;
 };
 
+const getOverrideStem = (name: string): string =>
+  name.slice(name.search(/[^\\/]*$/)).replace(/\.[^.]*$/, "").toLowerCase();
+
 const removeExtension = (fileName: string): string => fileName.replace(/\.[^.]*$/, "");
+
+export const listTextureFiles = (name: string): string[] => {
+  const stem = removeExtension(name);
+
+  return [`${stem}.dds`, `${stem}.tga`, `${stem}.png`];
+};
 
 const loadTexture = async (
   name: string,
@@ -67,13 +94,13 @@ const loadTexture = async (
   tools: ToolBox,
   decodePng: DecodePng | undefined,
 ): Promise<SceneTexture | undefined> => {
-  const stem = removeExtension(name);
+  const [ddsFile, tgaFile, pngFile] = listTextureFiles(name);
 
-  for (const [extension, tool] of [
-    [".dds", decodeDdsTool],
-    [".tga", decodeTgaTool],
+  for (const [file, tool] of [
+    [ddsFile, decodeDdsTool],
+    [tgaFile, decodeTgaTool],
   ] as const) {
-    const bytes = await loadFile(`${stem}${extension}`);
+    const bytes = await loadFile(file);
 
     if (bytes) {
       try {
@@ -87,7 +114,7 @@ const loadTexture = async (
     return undefined;
   }
 
-  const [alpha, colour] = await Promise.all([loadFile(`${stem}.png`), loadFile(`${stem}.jpg`)]);
+  const [alpha, colour] = await Promise.all([loadFile(pngFile), loadFile(`${removeExtension(name)}.jpg`)]);
 
   try {
     const image = alpha && decodePng(alpha);
@@ -96,6 +123,98 @@ const loadTexture = async (
   } catch {
     return undefined;
   }
+};
+
+export const loadSceneTexture = (
+  name: string,
+  loadFile: LoadFile,
+  tools: ToolBox,
+  decodePng?: DecodePng,
+): Promise<SceneTexture | undefined> => loadTexture(name, loadFile, tools, decodePng);
+
+const isEnvironmentMapper = (mapper: W3dUvMapper | undefined): boolean =>
+  !!mapper &&
+  [
+    UV_MAPPER.ENVIRONMENT,
+    UV_MAPPER.CHEAP_ENVIRONMENT,
+    UV_MAPPER.WS_CLASSIC_ENVIRONMENT,
+    UV_MAPPER.WS_ENVIRONMENT,
+    UV_MAPPER.BUMP_ENVIRONMENT,
+  ].some((type) => type === mapper.type);
+
+const isMovingMapper = (mapper: W3dUvMapper | undefined): boolean =>
+  !!mapper &&
+  [UV_MAPPER.LINEAR_OFFSET, UV_MAPPER.SINE_LINEAR_OFFSET, UV_MAPPER.ROTATE, UV_MAPPER.GRID].some(
+    (type) => type === mapper.type,
+  );
+
+const getMapperUse = (mapper: W3dUvMapper | undefined): DrawnTextureUse | undefined =>
+  isEnvironmentMapper(mapper) ? "environment" : isMovingMapper(mapper) ? "moving" : undefined;
+
+interface DrawSample {
+  name: string;
+  role: DrawnTextureRole;
+  use?: DrawnTextureUse;
+}
+
+const listDrawSamples = (draw: W3dMaterialDraw, mask: string | undefined): DrawSample[] => {
+  const [firstMapper, secondMapper] = draw.surface.mappers ?? [];
+  const drawn: DrawSample[] = [];
+
+  if (draw.texture) {
+    drawn.push(
+      draw.surface.bumpOffset
+        ? { name: draw.texture.name, role: "other", use: "bump" }
+        : { name: draw.texture.name, role: "colour", use: getMapperUse(firstMapper) },
+    );
+  }
+  if (draw.detailTexture) {
+    drawn.push({ name: draw.detailTexture.name, role: "other", use: getMapperUse(secondMapper) ?? "detail" });
+  }
+  if (draw.normalMap) {
+    drawn.push({ name: draw.normalMap, role: "normalMap" });
+  }
+  if (mask) {
+    drawn.push({ name: mask, role: "other", use: "houseColour" });
+  }
+  return drawn;
+};
+
+const listDrawnTextures = (
+  meshes: readonly W3dMesh[],
+  getMask: (draw: W3dMaterialDraw) => string | undefined,
+  findTexture: (name: string) => number | undefined,
+): DrawnTexture[] => {
+  const listed = new Map<string, DrawnTexture>();
+  const addOnce = <T>(list: T[], value: T) => {
+    if (!list.includes(value)) {
+      list.push(value);
+    }
+  };
+
+  for (const mesh of meshes) {
+    for (const draw of mesh.draws) {
+      for (const { name, role, use } of listDrawSamples(draw, getMask(draw))) {
+        const stem = getOverrideStem(name);
+        const key = `${role}|${stem}`;
+        let texture = listed.get(key);
+
+        if (!texture) {
+          if (listed.size >= MAX_TEXTURE_NAMES) {
+            continue;
+          }
+          texture = { name, stem, role, uses: [], texture: findTexture(name), meshes: [], passes: [] };
+          listed.set(key, texture);
+        }
+        if (use) {
+          addOnce(texture.uses, use);
+        }
+        addOnce(texture.meshes, mesh.name);
+        addOnce(texture.passes, draw.pass);
+      }
+    }
+  }
+  return [...listed.values()];
 };
 
 interface TextureUse extends W3dTexture {
@@ -167,6 +286,7 @@ export const loadSceneDraws = async (
     : [];
   const textures: SceneTexture[] = [];
   const addressing: SceneTextureAddressing[] = [];
+  const textureStems: string[] = [];
   const indexOfUse = new Map<string, number>();
 
   for (const [key, use] of uses) {
@@ -176,9 +296,19 @@ export const loadSceneDraws = async (
       indexOfUse.set(key, textures.length);
       textures.push(use.isBumpMap ? getBumpOffsets(image) : image);
       addressing.push({ clampU: use.clampU, clampV: use.clampV });
+      textureStems.push(use.isBumpMap ? "" : getOverrideStem(use.name));
     }
   }
 
+  const indexOfName = new Map<string, number>();
+
+  for (const [key, use] of [...uses].sort(([, a], [, b]) => Number(!!a.isBumpMap) - Number(!!b.isBumpMap))) {
+    const at = indexOfUse.get(key);
+
+    if (at !== undefined && !indexOfName.has(use.name)) {
+      indexOfName.set(use.name, at);
+    }
+  }
   const findIndex = (use: TextureUse | undefined) =>
     use && indexOfUse.get(getUseKey(use));
   const flipAll = meshes.map(() => {
@@ -195,6 +325,7 @@ export const loadSceneDraws = async (
   return {
     textures,
     addressing,
+    textureStems,
     missing: [...drawnNames].filter((name) => !decoded.get(name)),
     playerColours,
     draws: meshes.map((mesh, at) =>
@@ -210,5 +341,10 @@ export const loadSceneDraws = async (
       })),
     ),
     uvs: meshes.map((mesh, at) => flipAll[at](mesh.uvs)),
+    drawnTextures: listDrawnTextures(
+      meshes,
+      (draw) => getMaskUse(draw)?.name,
+      (name) => indexOfName.get(name),
+    ),
   };
 };

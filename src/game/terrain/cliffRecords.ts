@@ -1,5 +1,7 @@
 import type { MapCliffRecord, MapTextureClass } from '../../formats/map/mapBlendTiles';
 import { TILE_PIXELS } from '../../formats/map/mapTextureClasses';
+import { getCliffRecordClass } from './cellCliff';
+import { createTileLayout } from './tileLayout';
 
 export interface CliffRecordSource {
   width: number;
@@ -8,6 +10,7 @@ export interface CliffRecordSource {
   classes: readonly MapTextureClass[];
   getCliffClass(x: number, y: number): number | undefined;
   minRange?: number;
+  leadClass?: number;
 }
 
 export interface BuiltCliffRecords {
@@ -233,7 +236,7 @@ export const buildCliffRecords = (source: CliffRecordSource): BuiltCliffRecords 
     counts.set(textureClass, (counts.get(textureClass) ?? 0) + 1);
   }
 
-  const first = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
+  const first = source.leadClass ?? [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
   const ordered = [...built.filter((each) => each.textureClass === first), ...built.filter((each) => each.textureClass !== first)];
 
   ordered.forEach(({ cell }, index) => {
@@ -341,4 +344,33 @@ export const rebuildCliffRecords = (
     }
   }
   return { cliffs: out, records: next };
+};
+
+export const setCliffTexture = (
+  cliffs: ArrayLike<number>,
+  records: readonly MapCliffRecord[],
+  classes: readonly MapTextureClass[],
+  textureClass: number | undefined,
+): BuiltCliffRecords => {
+  const entry = textureClass === undefined ? undefined : classes[textureClass];
+
+  if (!entry) {
+    return { cliffs: new Uint32Array(cliffs.length), records: [] };
+  }
+
+  const layout = createTileLayout(classes);
+  const found = records.findIndex((record) => getCliffRecordClass(layout, record) === textureClass);
+  const moved = new Uint32Array(records.length + 1);
+  let ordered: MapCliffRecord[];
+
+  if (found < 0) {
+    const side = Math.fround(STEP_TEXELS / (Math.max(entry.width, 1) * TILE_PIXELS));
+
+    ordered = [{ tile: entry.firstTile << 2, uvs: [0, side, side, side, side, 0, 0, 0], flip: 0, unknown: 0 }, ...records];
+    records.forEach((_, at) => (moved[at + 1] = at + 2));
+  } else {
+    ordered = [records[found], ...records.slice(0, found), ...records.slice(found + 1)];
+    records.forEach((_, at) => (moved[at + 1] = at === found ? 1 : at < found ? at + 2 : at + 1));
+  }
+  return { cliffs: Uint32Array.from(cliffs, (index) => moved[index] ?? 0), records: ordered };
 };

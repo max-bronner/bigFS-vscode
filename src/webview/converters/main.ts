@@ -125,6 +125,7 @@ const addDropped = async (dataTransfer: DataTransfer, converter?: ConverterKind)
     }),
     {
       image: getDropKeys('image'),
+      upscale: getDropKeys('upscale'),
       cursor: getDropKeys('cursor'),
       video: getDropKeys('video'),
       strings: getDropKeys('strings'),
@@ -234,6 +235,11 @@ document.body.append(
     'image',
     l10n.t('Image to game texture'),
     l10n.t('PNG, JPEG, BMP, GIF, WebP, TGA or DDS to the TGA or DDS the game reads.'),
+  ),
+  createCard(
+    'upscale',
+    l10n.t('Upscale textures'),
+    l10n.t('TGA, DDS or PNG textures to two or four times their size: Lanczos3 or xBRZ, sharpened if you like.'),
   ),
   createCard('cursor', l10n.t('Cursor'), l10n.t('PNG images to .cur cursors, with the pixel that points.')),
   createCard('video', l10n.t('Movie to VP6'), l10n.t('Videos or numbered frames to the VP6 movie the game plays.')),

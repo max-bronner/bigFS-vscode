@@ -1,5 +1,16 @@
 import type { SageBlock, SageDocument } from '../../formats/ini/sageIniParser';
 
+export const AUDIO_KEYWORDS = [
+  'AudioEvent',
+  'DialogEvent',
+  'MusicTrack',
+  'AmbientStream',
+  'StreamedSound',
+  'Multisound',
+  'NewEvaEvent',
+  'PredefinedEvaEvent',
+];
+
 export const MAX_AUDIO_DEPTH = 4;
 
 export interface AudioDefinition {

@@ -10,7 +10,7 @@ export interface CellCliff {
 
 const SLOT_TO_CORNER = [0, 1, 3, 2];
 
-const getRecordClass = (layout: TileLayout, record: MapCliffRecord | undefined) =>
+export const getCliffRecordClass = (layout: TileLayout, record: MapCliffRecord | undefined): number | undefined =>
   record && record.tile >= 0 && record.tile <= 0xffff
     ? layout.getCell(record.tile)?.textureClass
     : undefined;
@@ -22,7 +22,7 @@ export const getCellCliff = (
   layerClass: number | undefined,
 ): CellCliff | undefined => {
   const record = index > 0 ? records[index - 1] : undefined;
-  const textureClass = getRecordClass(layout, record);
+  const textureClass = getCliffRecordClass(layout, record);
 
   if (!record || textureClass === undefined || textureClass !== layerClass) {
     return undefined;
@@ -39,7 +39,7 @@ export const getCellCliff = (
 export const getMapCliffClass = (
   layout: TileLayout,
   records: readonly MapCliffRecord[],
-): number | undefined => getRecordClass(layout, records[0]);
+): number | undefined => getCliffRecordClass(layout, records[0]);
 
 const STRETCH_LIMIT = 1.5;
 const TILE_LIMIT = 4;

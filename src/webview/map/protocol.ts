@@ -31,6 +31,7 @@ import type { MergedCatalogue, UserCatalogue } from '../../game/mapgen/catalogue
 import type { MapPalette } from '../../game/mapbrush/mapPalette';
 import type { AnimationMode } from '../../game/terrain/ambientMotion';
 import type { TerrainSource } from '../../game/terrain/terrainChunk';
+import type { ImportedTerrainTexture } from '../../game/terrain/terrainTypeImport';
 import type { WaterMaterial, WaterSkySet } from '../../game/terrain/waterShader';
 import type { ScriptTreeNode } from '../shared/scriptTreeText';
 import type { LayoutTarget } from './barLayout';
@@ -42,6 +43,7 @@ import type { ResolvedObjectSets } from '../../game/mapgen/world/objectSets';
 import type { RetailUsageTable } from '../../game/mapgen/catalogue/retailUsageTable';
 import type { Catalogue } from '../../game/mapgen/catalogue/buildCatalogue';
 import type { PanelSettings } from '../../game/mapgen/panelGenerator';
+import type { TextureOverrideMessage } from '../shared/textureOverrideMessage';
 
 export type { GeneratorBiomeChoice, GeneratorPresetList };
 
@@ -180,6 +182,7 @@ export interface TerrainTextureMessage {
   missing: string | undefined;
   normalPath?: string;
   normalBytes?: Uint8Array;
+  isReplacing?: boolean;
 }
 
 export interface TerrainAssetMessage {
@@ -196,6 +199,30 @@ export interface TextureThumbnailMessage {
   image?: RgbaImage;
   missing?: string;
 }
+
+export interface TerrainTypeTextureMessage extends Omit<TerrainTextureMessage, 'kind' | 'textureClass' | 'isReplacing'> {
+  kind: 'terrainTypeTexture';
+}
+
+export interface TextureClassWidthMessage {
+  kind: 'textureClassWidth';
+  name: string;
+  width?: number;
+  refusal?: string;
+}
+
+export interface TerrainImageFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+export interface ImportTargetView {
+  kind: 'folder' | 'archive';
+  fsPath: string;
+  label: string;
+}
+
+export type ImportTargetChoice = { kind: 'folder' | 'archive'; fsPath: string } | 'ask';
 
 export interface WaterSettingsMessage {
   kind: 'waterSettings';
@@ -343,6 +370,7 @@ export interface MapNotice {
 }
 
 export type MapToPage =
+  | TextureOverrideMessage
   | MapMessage
   | MapNotice
   | TerrainPatchMessage
@@ -371,8 +399,13 @@ export type MapToPage =
   | { kind: 'critters'; critters: CritterTemplate[] }
   | MapStringsMessage
   | TerrainClassesMessage
+  | TextureClassWidthMessage
+  | TerrainTypeTextureMessage
   | WaterMessage
   | { kind: 'terrainTypes'; names: string[] }
+  | { kind: 'terrainImages'; files: TerrainImageFile[] }
+  | { kind: 'importTargets'; targets: ImportTargetView[]; takenTextures: string[] }
+  | { kind: 'terrainImport'; names: string[]; message: string; isError?: boolean }
   | { kind: 'roadTypes'; names: string[] }
   | { kind: 'clipboardText'; text: string }
   | { kind: 'brushes'; brushes: MapBrush[] }
@@ -408,6 +441,12 @@ export type FromMapPage =
   | { kind: 'loadTerrainTextures' }
   | { kind: 'listTerrainTypes' }
   | { kind: 'addTextureClass'; name: string }
+  | { kind: 'prepareTerrainTypes'; widths: string[]; textures: string[] }
+  | { kind: 'pickTerrainImages' }
+  | { kind: 'listImportTargets' }
+  | { kind: 'importTerrainTextures'; textures: ImportedTerrainTexture[]; target: ImportTargetChoice }
+  | { kind: 'editTerrainTexture'; name: string }
+  | { kind: 'newTerrainTexture' }
   | { kind: 'loadTerrainAssets'; names: string[] }
   | { kind: 'loadTextureThumbnails'; names: string[] }
   | { kind: 'loadObjectModels'; templates: string[]; forThumbnail?: boolean }

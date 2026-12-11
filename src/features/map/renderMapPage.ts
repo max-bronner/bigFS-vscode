@@ -262,10 +262,36 @@ export const renderMapPage = (
   #topbar .texture-item, #topbar .texture-result { display: flex; align-items: center; gap: 6px; padding: 2px 8px; justify-content: flex-start; }
   #topbar .texture-item[aria-pressed=true] { background: var(--vscode-list-activeSelectionBackground, rgba(128, 128, 128, 0.25)); color: var(--vscode-list-activeSelectionForeground, inherit); }
   .texture-item .texture-swatch { width: 28px; height: 28px; }
+  .brush-swatch { display: inline-flex; flex-wrap: wrap; overflow: hidden; }
+  .brush-swatch > * { flex: none; border: none; border-radius: 0; }
   .texture-search { margin: 6px 8px 2px; width: calc(100% - 16px); box-sizing: border-box; }
   .texture-reason { padding: 2px 8px; }
   .texture-budget { font-variant-numeric: tabular-nums; }
   .texture-budget.over-hard { color: var(--vscode-editorError-foreground, #f14c4c); }
+  #topbar .texture-import-entry, .texture-import-entry { display: block; margin: 2px 8px; padding: 2px 6px; text-align: left; width: calc(100% - 16px); box-sizing: border-box; }
+  .texture-row { display: flex; align-items: center; }
+  .texture-row .texture-item { flex: 1; min-width: 0; }
+  #topbar .texture-edit, .texture-edit { flex: none; min-width: 24px; min-height: 24px; margin-right: 4px; padding: 0 4px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: 0.7; }
+  .texture-edit:hover, .texture-edit:focus-visible { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2)); }
+  .texture-edit:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  .texture-menu.texture-drop { outline: 2px dashed var(--vscode-focusBorder, #0078d4); outline-offset: -2px; }
+  .texture-import-backdrop { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.45); }
+  .texture-import-backdrop[hidden] { display: none; }
+  .texture-import { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; background: var(--vscode-editorWidget-background, #252526); color: var(--vscode-editorWidget-foreground, var(--vscode-foreground, #ccc)); border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #454545)); box-shadow: 0 4px 16px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.5)); }
+  .texture-import-heading { margin: 0; font-size: 1.15em; }
+  .texture-import-about { margin: 0; }
+  .texture-import-rows { display: flex; flex-direction: column; gap: 6px; }
+  .texture-import-row { display: grid; grid-template-columns: 40px minmax(0, 14em) minmax(0, 1fr); gap: 4px 10px; align-items: start; padding: 6px 0; border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35)); }
+  .texture-import-thumbnail { width: 40px; height: 40px; border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.4)); }
+  .texture-import-files { display: flex; flex-direction: column; min-width: 0; } .texture-import-files > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .texture-import-files > .texture-import-size { white-space: normal; }
+  .texture-import-fields { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .texture-import-name { width: 100%; box-sizing: border-box; }
+  .texture-import-choices { display: flex; flex-wrap: wrap; gap: 4px; } .texture-import-choices select { width: auto; flex: 1 1 8em; min-width: 0; }
+  .texture-import-notes { margin: 0; padding-left: 1.2em; font-size: 0.92em; opacity: 0.85; }
+  .texture-import-problem, .texture-import-refusal, .texture-import-status.texture-import-error { color: var(--vscode-errorForeground, #f14c4c); }
+  .texture-import-target { display: flex; align-items: center; gap: 6px; } .texture-import-target > span { white-space: nowrap; } .texture-import-target select { width: auto; flex: 1 1 auto; min-width: 0; }
+  .texture-import-budget { font-variant-numeric: tabular-nums; } .texture-import-budget.over-hard > span:first-child { color: var(--vscode-editorError-foreground, #f14c4c); }
+  .texture-import-buttons { display: flex; justify-content: flex-end; gap: 6px; }
   .auto-paint-panel { width: 500px; max-height: min(420px, 70vh); overflow: auto; white-space: normal; padding: 4px 0; }
   .auto-paint-switch { display: flex; align-items: center; gap: 4px; padding: 2px 8px; }
   .auto-paint-rule { display: flex; align-items: center; gap: 4px; padding: 2px 8px; white-space: nowrap; }
@@ -291,7 +317,18 @@ export const renderMapPage = (
   .brush-options { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin: 6px 0; }
   .brush-options label { display: flex; justify-content: space-between; align-items: center; gap: 4px; } .brush-options input[type=number] { width: 64px; }
   .brush-texture { border: 1px solid var(--vscode-panel-border); margin: 6px 0; padding: 2px 6px 4px; } .brush-texture legend { opacity: 0.75; padding: 0 4px; }
-  .brush-texture th:nth-child(1) { width: 34%; } .brush-texture th:nth-child(2) { width: 17%; } .brush-texture th:nth-child(3) { width: 30%; } .brush-texture th:nth-child(5) { width: 24px; }
+  .band-bar { position: relative; display: flex; height: 18px; margin: 8px 4px; border: 1px solid var(--vscode-panel-border); user-select: none; }
+  .band-segment { display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 11px; }
+  .band-handle { position: absolute; top: -4px; bottom: -4px; width: 8px; margin-left: -4px; border-radius: 2px; background: var(--vscode-foreground, #ccc); border: 1px solid var(--vscode-editor-background, #1e1e1e); opacity: 0.85; cursor: ew-resize; touch-action: none; }
+  .band-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 2px 0; } .band-row label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .band-row input[type=number] { width: 52px; } .band-name { min-width: 56px; padding-left: 4px; border-left: 4px solid; } .band-width { min-width: 90px; }
+  .band-segment.band-0 { background: rgba(79, 193, 255, 0.35); } .band-name.band-0 { border-color: rgb(79, 193, 255); }
+  .band-segment.band-1 { background: rgba(137, 209, 133, 0.35); } .band-name.band-1 { border-color: rgb(137, 209, 133); }
+  .band-segment.band-2 { background: rgba(204, 167, 0, 0.35); } .band-name.band-2 { border-color: rgb(204, 167, 0); }
+  .band-segment.band-3 { background: rgba(197, 134, 192, 0.35); } .band-name.band-3 { border-color: rgb(197, 134, 192); }
+  .band-segment.band-4 { background: rgba(244, 135, 113, 0.35); } .band-name.band-4 { border-color: rgb(244, 135, 113); }
+  .band-segment.band-5 { background: rgba(156, 220, 254, 0.35); } .band-name.band-5 { border-color: rgb(156, 220, 254); }
+  .brush-texture th.column-swatch { width: 22px; } .brush-texture th.column-cover { width: 42px; } .brush-texture th.column-value { width: 40px; } .brush-texture th.column-band { width: 40px; } .brush-texture th.column-remove { width: 24px; }
   details.catalogue { margin: 8px 0; } details.catalogue > summary { cursor: pointer; font-weight: 600; margin-bottom: 4px; }
   .catalogue-filters { flex-wrap: wrap; gap: 4px; margin: 4px 0; } .catalogue-filters input[type=search] { flex: 1; min-width: 80px; }
   .catalogue-list { max-height: 280px; overflow: auto; border: 1px solid var(--vscode-panel-border); }

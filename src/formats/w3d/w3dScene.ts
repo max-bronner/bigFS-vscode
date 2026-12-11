@@ -20,6 +20,7 @@ import type { HasFile, TextureLayers } from "./w3dTextureSwaps";
 import type {
   DecodePng,
   LoadFile,
+  DrawnTexture,
   SceneDraw,
   SceneTexture,
   SceneTextureAddressing,
@@ -81,8 +82,10 @@ export interface ModelScene {
   hlod?: SceneHlod;
   textures: SceneTexture[];
   addressing?: SceneTextureAddressing[];
+  textureStems?: string[];
   missing: string[];
   textureNames?: string[];
+  drawnTextures?: DrawnTexture[];
   playerColours?: PlayerColour[];
   hierarchy?: string;
   skeleton?: SceneSkeleton;
@@ -444,7 +447,7 @@ export const buildW3dScene = async (
   const worn = layers.length
     ? await swapTextures(file.meshes, layers, loadFile, isSubObjectNamed, hasFile, !!decodePng)
     : { meshes: file.meshes, missing: [] };
-  const { textures, addressing, missing, playerColours, draws, uvs } = await loadSceneDraws(
+  const { textures, addressing, textureStems, missing, playerColours, draws, uvs, drawnTextures } = await loadSceneDraws(
     worn.meshes,
     loadFile,
     tools,
@@ -521,6 +524,7 @@ export const buildW3dScene = async (
     hlod: sceneHlod,
     textures,
     addressing,
+    textureStems,
     missing: [...new Set([...missing, ...worn.missing])],
     textureNames: [
       ...new Set(
@@ -529,6 +533,7 @@ export const buildW3dScene = async (
         ),
       ),
     ],
+    drawnTextures,
     playerColours,
     hierarchy: hierarchy?.name,
     skeleton: hierarchy && toSceneSkeleton(hierarchy),

@@ -75,9 +75,13 @@ const { checkTargetWins, findWriteTarget, getTargetUri, isInTarget, resolveWrite
   vscodeStub,
   () => require('../../services/archives/writeTargets') as typeof import('../../services/archives/writeTargets'),
 );
-const { readCopyTarget, writeModEdits } = requireWithVscode(
+const { readCopyTarget } = requireWithVscode(
   vscodeStub,
-  () => require('../../features/objectGraph/copyDefinitionIntoMod') as typeof import('../../features/objectGraph/copyDefinitionIntoMod'),
+  () => require('../../services/archives/modGame') as typeof import('../../services/archives/modGame'),
+);
+const { writeModEdits } = requireWithVscode(
+  vscodeStub,
+  () => require('../../services/archives/writeModEdits') as typeof import('../../services/archives/writeModEdits'),
 );
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -91,10 +95,10 @@ const makeArchive = (name: string, folder = 'C:/Games/ROTWK', sourceId = 'rotwk'
   return { ...archive, root: { archive, entryPath: '' } };
 };
 
-const quickgame = makeArchive('!!quickgame.big');
+const quickgame = makeArchive('__quickgame.big');
 const late = makeArchive('zmod.big');
 const retail = makeArchive('ini.big');
-const mine = makeArchive('!mine.big', 'C:/Mods/MyMod', 'mymod');
+const mine = makeArchive('__mine.big', 'C:/Mods/MyMod', 'mymod');
 
 const createArchives = (sources: (typeof game | typeof mod | typeof other)[]) => {
   const archives = [late, retail, quickgame, mine];
@@ -146,15 +150,15 @@ suite('Where the object graph writes', () => {
 
     assert.strictEqual(findWriteTarget(archives, store, gameFile as never), undefined);
 
-    pickLabel = '!!quickgame.big';
+    pickLabel = '__quickgame.big';
     const chosen = await askWriteTarget(archives, store, gameFile as never);
 
     assert.deepStrictEqual(
       pickLists[0].map((item) => item.label),
-      ['$(file-zip) !!quickgame.big', '$(file-zip) zmod.big', '$(file-zip) Choose Archive…', '$(new-file) New Archive…'],
+      ['$(file-zip) __quickgame.big', '$(file-zip) zmod.big', '$(file-zip) Choose Archive…', '$(new-file) New Archive…'],
     );
     assert.strictEqual(typeof chosen === 'object' && chosen.archive, quickgame);
-    assert.deepStrictEqual(store.get(), { kind: 'archive', fsPath: 'C:/Games/ROTWK/!!quickgame.big' });
+    assert.deepStrictEqual(store.get(), { kind: 'archive', fsPath: 'C:/Games/ROTWK/__quickgame.big' });
     assert.strictEqual(findWriteTarget(archives, store, gameFile as never)?.archive, quickgame);
     assert.strictEqual(pickLists.length, 1);
   });
@@ -165,8 +169,8 @@ suite('Where the object graph writes', () => {
     const store = createWriteTargetStore(state as never);
 
     assert.strictEqual(findWriteTarget(archives, store, gameFile as never)?.fsPath, 'C:/Mods/MyMod');
-    await store.set({ kind: 'archive', fsPath: 'C:/Games/ROTWK/!!quickgame.big' });
-    assert.strictEqual(findWriteTarget(archives, store, gameFile as never)?.label, '!!quickgame.big');
+    await store.set({ kind: 'archive', fsPath: 'C:/Games/ROTWK/__quickgame.big' });
+    assert.strictEqual(findWriteTarget(archives, store, gameFile as never)?.label, '__quickgame.big');
     assert.deepStrictEqual(
       [
         resolveWriteTarget(archives, { kind: 'archive', fsPath: 'C:/Games/ROTWK/ini.big' }),
@@ -183,7 +187,7 @@ suite('Where the object graph writes', () => {
     const archives = createArchives([mod, game, other]) as never;
     const store = createWriteTargetStore(createState() as never);
 
-    await store.set({ kind: 'archive', fsPath: 'C:/Games/ROTWK/!!quickgame.big' });
+    await store.set({ kind: 'archive', fsPath: 'C:/Games/ROTWK/__quickgame.big' });
 
     assert.deepStrictEqual(
       [
@@ -191,20 +195,20 @@ suite('Where the object graph writes', () => {
         findWriteTarget(archives, store, gameFile as never)?.label,
         findWriteTarget(archives, store, FakeUri.file('C:/Other/data/ini/object/unit.ini') as never)?.fsPath,
       ],
-      ['C:/Mods/MyMod', '!!quickgame.big', 'C:/Mods/MyMod'],
+      ['C:/Mods/MyMod', '__quickgame.big', 'C:/Mods/MyMod'],
     );
 
-    await store.set({ kind: 'archive', fsPath: 'C:/Mods/MyMod/!mine.big' });
-    assert.strictEqual(findWriteTarget(archives, store, FakeUri.file('C:/Mods/MyMod/data/ini/object/unit.ini') as never)?.label, '!mine.big');
+    await store.set({ kind: 'archive', fsPath: 'C:/Mods/MyMod/__mine.big' });
+    assert.strictEqual(findWriteTarget(archives, store, FakeUri.file('C:/Mods/MyMod/data/ini/object/unit.ini') as never)?.label, '__mine.big');
   });
 
   test('a file goes into the archive at its game path, which is inside the place and nowhere else', async () => {
     const archives = createArchives([game]);
-    const target = resolveWriteTarget(archives as never, { kind: 'archive', fsPath: 'C:/Games/ROTWK/!!quickgame.big' })!;
+    const target = resolveWriteTarget(archives as never, { kind: 'archive', fsPath: 'C:/Games/ROTWK/__quickgame.big' })!;
     const uri = getTargetUri(target, 'data/ini/weapon.ini');
     const created = await readCopyTarget(target, { root: buildGameTree([]), isModFile: () => false } as never, 'data/ini/weapon.ini');
 
-    assert.deepStrictEqual([uri.toString(), getTargetPrefix(target)], ['bigfs:/rotwk/!!quickgame.big/data/ini/weapon.ini', 'Quickgame']);
+    assert.deepStrictEqual([uri.toString(), getTargetPrefix(target)], ['bigfs:/rotwk/__quickgame.big/data/ini/weapon.ini', 'Quickgame']);
     assert.deepStrictEqual(created, { kind: 'create', uri: uri.toString(), lines: [], holdsDefinition: false });
     assert.deepStrictEqual(
       [isInTarget(archives as never, target, uri as never), isInTarget(archives as never, target, FakeUri.parse('bigfs:/rotwk/zmod.big/data/ini/weapon.ini') as never)],
@@ -217,18 +221,18 @@ suite('Where the object graph writes', () => {
     const winner = { entryPath: 'data/ini/weapon.ini', origin: 'ini.big', ref: { kind: 'entry', node: { archive: retail, entryPath: 'data/ini/weapon.ini' } } };
     const gameView = { getRoot: async () => buildGameTree([winner]) };
     const losing = resolveWriteTarget(archives as never, { kind: 'archive', fsPath: 'C:/Games/ROTWK/zmod.big' })!;
-    const winning = resolveWriteTarget(archives as never, { kind: 'archive', fsPath: 'C:/Games/ROTWK/!!quickgame.big' })!;
+    const winning = resolveWriteTarget(archives as never, { kind: 'archive', fsPath: 'C:/Games/ROTWK/__quickgame.big' })!;
     const winnerUri = FakeUri.parse('bigfs:/rotwk/ini.big/data/ini/weapon.ini');
     const planned = [{ kind: 'create' as const, uri: getTargetUri(losing, 'data/ini/weapon.ini').toString(), lines: ['Weapon A', 'End'] }];
     const outcome = await writeModEdits({ archives, gameView } as never, losing, planned, 'New weapon');
 
     assert.deepStrictEqual(
       [checkTargetWins(archives as never, winning, 'data/ini/weapon.ini', winnerUri as never), checkTargetWins(archives as never, losing, 'data/ini/weapon.ini', winnerUri as never)],
-      [{ wins: true }, { wins: false, suggestion: '!zmod.big' }],
+      [{ wins: true }, { wins: false, suggestion: '_zmod.big' }],
     );
     assert.deepStrictEqual(outcome, {
       kind: 'refused',
-      reason: 'zmod.big loses to ROTWK › ini.big at data/ini/weapon.ini, so the game would go on loading that copy. Renamed !zmod.big, the archive would win.',
+      reason: 'zmod.big loses to ROTWK › ini.big at data/ini/weapon.ini, so the game would go on loading that copy. Renamed _zmod.big, the archive would win.',
     });
 
     const shadowed = { entryPath: 'data/ini/weapon.ini', origin: 'zmod.big', ref: { kind: 'entry', node: { archive: late, entryPath: 'data/ini/weapon.ini' } } };
@@ -239,17 +243,17 @@ suite('Where the object graph writes', () => {
 
   test('a refused save of the archive says the system refused it, in the words a refused write uses', async () => {
     const archives = createArchives([game]);
-    const target = { ...resolveWriteTarget(archives as never, { kind: 'archive', fsPath: 'C:/Games/ROTWK/!!quickgame.big' })!, fsPath: 'C:/bigfs-missing-folder/!!quickgame.big' };
+    const target = { ...resolveWriteTarget(archives as never, { kind: 'archive', fsPath: 'C:/Games/ROTWK/__quickgame.big' })!, fsPath: 'C:/bigfs-missing-folder/__quickgame.big' };
     const planned = [{ kind: 'create' as const, uri: getTargetUri(target, 'data/ini/weapon.ini').toString(), lines: ['Weapon A', 'End'] }];
     const outcome = await writeModEdits({ archives, gameView: { getRoot: async () => buildGameTree([]) } } as never, target, planned, 'New weapon');
 
-    assert.match(typeof outcome === 'object' && outcome.kind === 'refused' ? outcome.reason : '', /allow writing !!quickgame\.big/);
-    assert.match(errorsShown.at(-1)?.[0] ?? '', /allow writing !!quickgame\.big/);
+    assert.match(typeof outcome === 'object' && outcome.kind === 'refused' ? outcome.reason : '', /allow writing __quickgame\.big/);
+    assert.match(errorsShown.at(-1)?.[0] ?? '', /allow writing __quickgame\.big/);
   });
 
   test('a new file outside the chosen place is refused before anything is written', async () => {
     const archives = createArchives([game]);
-    const target = resolveWriteTarget(archives as never, { kind: 'archive', fsPath: 'C:/Games/ROTWK/!!quickgame.big' })!;
+    const target = resolveWriteTarget(archives as never, { kind: 'archive', fsPath: 'C:/Games/ROTWK/__quickgame.big' })!;
     const planned = [{ kind: 'create' as const, uri: 'bigfs:/rotwk/zmod.big/data/ini/weapon.ini', lines: ['Weapon A', 'End'] }];
     const outcome = await writeModEdits({ archives, gameView: {} } as never, target, planned, 'New weapon');
 

@@ -7,7 +7,7 @@ import { registerParticleTemplates } from './particleTemplates';
 
 export const registerParticles = (
   context: ExtensionContext,
-  { iniDocuments, iniIndex, locator }: Services,
+  { iniDocuments, iniIndex, locator, textureOverrides }: Services,
 ): void => {
   const selector = { language: SAGE_INI_LANGUAGE };
 
@@ -18,6 +18,7 @@ export const registerParticles = (
       iniDocuments,
       iniIndex,
       locator,
+      textureOverrides,
     ),
     ...registerParticlePreview(context, selector, iniIndex, locator),
     registerParticleTemplates(),

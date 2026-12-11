@@ -12,6 +12,7 @@ import { renderConvertersPage } from './renderConvertersPage';
 
 const CONVERTER_COMMANDS: Record<ConverterKind, string> = {
   image: 'bigfs.convertPng',
+  upscale: 'bigfs.upscaleTextures',
   cursor: 'bigfs.convertPngToCursor',
   video: 'bigfs.convertToVp6',
   strings: 'bigfs.convertStringTable',
@@ -41,7 +42,7 @@ const collectFiles = (converter: ConverterKind, given: readonly vscode.Uri[]): T
 
 export const createConvertersView = (context: vscode.ExtensionContext): vscode.Disposable => {
   let view: vscode.WebviewView | undefined;
-  const listed: Record<ConverterKind, string[]> = { image: [], cursor: [], video: [], strings: [] };
+  const listed: Record<ConverterKind, string[]> = { image: [], upscale: [], cursor: [], video: [], strings: [] };
   const receiver = createDropReceiver();
   const copyPaths = new Map<string, string>();
 

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { getGamePath } from '../../services/archives/findFileVersions';
 import type { GraphOwnership } from '../../webview/objectGraph/protocol';
-import { findGameNode, getFileUri, openModGame } from './copyDefinitionIntoMod';
+import { findGameNode, getFileUri, openModGame } from '../../services/archives/modGame';
 import type { CopyServices } from './copyDefinitionIntoMod';
 import { findWriteTarget, getTargetUri } from '../../services/archives/writeTargets';
 

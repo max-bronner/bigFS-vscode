@@ -200,7 +200,7 @@ export class AptEditorProvider
       this.tools,
     );
 
-    document.restore(fresh.snapshot());
+    document.revertTo(fresh);
     await this.redraws.get(document)?.();
   }
 

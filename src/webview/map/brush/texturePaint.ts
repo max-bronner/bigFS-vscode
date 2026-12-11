@@ -1,19 +1,29 @@
 import type { MapBlendRecord, MapCliffRecord, MapTextureClass } from '../../../formats/map/mapBlendTiles';
 import { PAINTED_CLIFF_VERSION, TOO_OLD_TO_EDIT } from '../../../formats/map/mapTerrain';
 import type { TerrainPatch } from '../../../formats/map/mapTerrain';
+import type { MapEdit } from '../../../formats/map/mapEdit';
+import { describeTextureBudgetRefusal } from '../../../formats/map/mapTextureClasses';
 import { getFractalNoise } from '../../../game/mapgen/noise';
 import { findAutoPaintRule, readCellGround } from '../../../game/terrain/autoPaint';
 import type { AutoPaintRule } from '../../../game/terrain/autoPaint';
-import { createBlendRecordIndex, createBlendRecordKeys, regenerateBlends } from '../../../game/terrain/blendGenerate';
+import { createBlendRecordIndex, createBlendRecordKeys, getBlendRecordLimit, regenerateBlends } from '../../../game/terrain/blendGenerate';
 import type { BlendRecordIndex } from '../../../game/terrain/blendGenerate';
-import { isMixEmpty, pickMixedClass } from '../../../game/terrain/textureMix';
+import { createHardEdgeReader } from '../../../game/terrain/hardEdges';
+import type { HardEdgeReader } from '../../../game/terrain/hardEdges';
+import { softenEdges } from '../../../game/terrain/softenEdges';
+import type { BrushMerge, MapBrush } from '../../../game/mapbrush/mapBrush';
+import { getMixSeed, isMixEmpty, pickBandedClass, pickMixedClass, resolveTextureMix } from '../../../game/terrain/textureMix';
 import type { TextureMix } from '../../../game/terrain/textureMix';
 import { createTileLayout, getStampedTile } from '../../../game/terrain/tileLayout';
 import type { TileLayout } from '../../../game/terrain/tileLayout';
 import type { HeightsView, TerrainView } from '../protocol';
+import { countTextureTiles } from '../texturePicker';
+import { createBandRuler } from './bandRuler';
+import type { BandRuler } from './bandRuler';
 import { getFootprint, joinRects } from './brushCore';
 import type { BrushFootprint, BrushSettings, CellRect } from './brushCore';
-import type { BrushPoint, BrushStrokeTarget } from './brushEngine';
+import type { BrushPoint, BrushStrokeTarget, StrokeWait } from './brushEngine';
+import type { ClassWidths } from './classWidths';
 import { relayCliffRecords } from './terrainSculpt';
 import { l10n } from '../../../core/l10n';
 
@@ -23,6 +33,12 @@ export const TEXTURE_EDGES: readonly { value: TextureEdge; label: string }[] = [
   { value: 'hard', label: l10n.t('Hard') },
   { value: 'soft', label: l10n.t('Soft') },
   { value: 'noise', label: l10n.t('Noise') },
+];
+
+export const TEXTURE_MERGES: readonly { value: BrushMerge; label: string }[] = [
+  { value: 'mixed', label: l10n.t('Mixed') },
+  { value: 'outwards', label: l10n.t('Outwards') },
+  { value: 'inwards', label: l10n.t('Inwards') },
 ];
 
 export interface TextureCells {
@@ -37,6 +53,8 @@ interface CellPaint {
   rank: number;
 }
 
+type CellPick = CellPaint | 'before' | undefined;
+
 interface PaintPass {
   cells: TextureCells;
   width: number;
@@ -45,7 +63,8 @@ interface PaintPass {
   edge: TextureEdge;
   ranks: Uint8Array;
   reached: Uint8Array;
-  recess?: EdgeRecess;
+  isRecessed?: (x: number, y: number) => boolean;
+  reader?: HardEdgeReader;
   before: Record<(typeof FIELDS)[number], Uint32Array>;
   keepBefore(rect: CellRect): void;
   readBefore(field: (typeof FIELDS)[number], index: number): number;
@@ -63,23 +82,33 @@ const growRect = (rect: CellRect, width: number, height: number): CellRect => {
   return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 };
 
-const paintCells = (pass: PaintPass, rect: CellRect, pick: (x: number, y: number) => CellPaint | undefined): CellRect => {
+const paintCells = (pass: PaintPass, rect: CellRect, pick: (x: number, y: number) => CellPick): CellRect => {
   const { cells, width, height, ranks } = pass;
   const ring = growRect(rect, width, height);
   const painted = new Uint8Array(rect.width * rect.height);
 
   pass.keepBefore(growRect(ring, width, height));
 
+  const dabBefore = pass.reader && (['tiles', 'blends', 'extraBlends'] as const).map((field) => copyRect(cells[field], width, ring));
+
   for (let y = rect.y; y < rect.y + rect.height; y++) {
     for (let x = rect.x; x < rect.x + rect.width; x++) {
       const paint = pick(x, y);
+      const at = y * width + x;
+
+      if (paint === 'before') {
+        if (ranks[at] > 0) {
+          FIELDS.forEach((field) => (cells[field][at] = pass.readBefore(field, at)));
+          ranks[at] = 0;
+        }
+        continue;
+      }
+
       const entry = paint && pass.classes[paint.textureClass];
 
       if (!paint || !entry) {
         continue;
       }
-
-      const at = y * width + x;
 
       cells.tiles[at] = getStampedTile(entry, x, y);
       pass.reached[at] = 1;
@@ -105,7 +134,7 @@ const paintCells = (pass: PaintPass, rect: CellRect, pick: (x: number, y: number
     }
     return ring;
   }
-  const recess = pass.recess;
+  const { isRecessed } = pass;
 
   regenerateBlends(
     {
@@ -119,12 +148,34 @@ const paintCells = (pass: PaintPass, rect: CellRect, pick: (x: number, y: number
       getClass: (tile) => pass.layout.getCell(tile)?.textureClass,
       ranks,
       before: pass.before,
-      ...(recess && { isRecessed: (index: number) => isRecessedCell(recess, index % width, Math.floor(index / width)) }),
+      ...(isRecessed && { isRecessed: (index: number) => isRecessed(index % width, Math.floor(index / width)) }),
     },
     ring,
     pass.index,
   );
-  return ring;
+  if (!pass.reader) {
+    return ring;
+  }
+  pass.reader.reread(rect);
+
+  const changedCells = new Uint8Array(ring.width * ring.height);
+
+  for (let y = ring.y; y < ring.y + ring.height; y++) {
+    for (let x = ring.x; x < ring.x + ring.width; x++) {
+      const at = (y - ring.y) * ring.width + x - ring.x;
+
+      changedCells[at] = dabBefore![0][at] !== cells.tiles[y * width + x] || dabBefore![1][at] !== cells.blends[y * width + x] || dabBefore![2][at] !== cells.extraBlends[y * width + x] ? 1 : 0;
+    }
+  }
+  const { changed } = softenEdges(
+    { width, height, tiles: cells.tiles, blends: cells.blends, extraBlends: cells.extraBlends, classes: pass.classes, records: pass.records },
+    pass.reader,
+    ring,
+    pass.index,
+    { isInArea: (x, y) => changedCells[(y - ring.y) * ring.width + x - ring.x] === 1 },
+  );
+
+  return changed ? joinRects(ring, changed)! : ring;
 };
 
 const isNextTo = (isPainted: (x: number, y: number) => boolean, x: number, y: number) => {
@@ -228,16 +279,23 @@ export interface TexturePaintHost {
   getEdge?(): TextureEdge;
   getEdgeNoise?(): EdgeNoise;
   getEdgeRecess?(): EdgeRecess | undefined;
+  getMerge?(): BrushMerge;
   getAutoPaintRules?(): readonly AutoPaintRule[] | undefined;
-  getMix?(): TextureMix | undefined;
+  getMapBrush?(): MapBrush | undefined;
+  classWidths?: ClassWidths;
+  setTextureClasses?(classes: MapTextureClass[]): void;
+  getAddedClassWait?(): StrokeWait | undefined;
+  isCliffTextureCleared?(): boolean;
   onPicked(textureClass: number): void;
-  send(patch: TerrainPatch, label: string): void;
+  send(patch: TerrainPatch, label: string, edits?: MapEdit[]): void;
   onChange(rect: CellRect): void;
 }
 
 export interface TexturePaint extends BrushStrokeTarget {
   paintMap(rules: readonly AutoPaintRule[]): string;
   isReached(x: number, y: number): boolean;
+  readonly ruler: BandRuler | undefined;
+  dabAtPointer(at: BrushPoint): void;
 }
 
 const copyRect = (values: ArrayLike<number>, width: number, rect: CellRect): number[] => {
@@ -253,10 +311,24 @@ const copyRect = (values: ArrayLike<number>, width: number, rect: CellRect): num
 
 const FIELDS = ['tiles', 'blends', 'extraBlends', 'cliffs'] as const;
 
-const getRecordLimit = (version: number) => (version < 14 ? 0xffff : 0xffffffff);
+interface AddedClasses {
+  classes: MapTextureClass[];
+  before: readonly MapTextureClass[];
+}
 
 export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
-  let stroke: { pass: PaintPass; label: string; recordsFrom: number; dirty?: CellRect; frameDirty?: CellRect } | undefined;
+  let stroke:
+    | {
+        pass: PaintPass;
+        label: string;
+        recordsFrom: number;
+        mix: TextureMix | undefined;
+        ruler: BandRuler | undefined;
+        added?: AddedClasses;
+        dirty?: CellRect;
+        frameDirty?: CellRect;
+      }
+    | undefined;
   let layout: { classes: readonly MapTextureClass[]; layout: TileLayout } | undefined;
   const recordKeys = createBlendRecordKeys();
 
@@ -289,39 +361,128 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
     return undefined;
   };
 
-  const createPass = (edge: TextureEdge): PaintPass => {
+  const getRecess = (edge: TextureEdge): ((x: number, y: number) => boolean) | undefined => {
+    const merge = edge === 'hard' ? 'outwards' : (host.getMerge?.() ?? 'mixed');
+    const recess = merge === 'mixed' ? host.getEdgeRecess?.() : undefined;
+
+    return merge === 'inwards' ? () => true : recess && ((x, y) => isRecessedCell(recess, x, y));
+  };
+  const createPass = (edge: TextureEdge, isStroke: boolean): PaintPass => {
     const cells = getCells()!;
     const heights = host.getHeights()!;
     const terrain = host.getTerrain()!;
     const records = terrain.textures!.blendRecords as MapBlendRecord[];
+    const classes = getClasses();
 
     return {
       cells,
       width: heights.width,
       height: heights.height,
-      classes: getClasses(),
+      classes,
       edge,
       ranks: new Uint8Array(heights.width * heights.height),
       reached: new Uint8Array(heights.width * heights.height),
-      recess: edge === 'hard' ? undefined : host.getEdgeRecess?.(),
+      isRecessed: getRecess(edge),
+      ...(isStroke && edge !== 'hard' && { reader: createHardEdgeReader({ ...cells, textureClasses: classes, blendRecords: records }, heights.width) }),
       ...createBefore(cells, heights.width, heights.height),
       records,
-      index: createBlendRecordIndex(records, getRecordLimit(terrain.passability?.version ?? PAINTED_CLIFF_VERSION), recordKeys),
+      index: createBlendRecordIndex(records, getBlendRecordLimit(terrain.passability?.version ?? PAINTED_CLIFF_VERSION), recordKeys),
       layout: getLayout(),
     };
   };
 
-  const pickByMix = (mix: TextureMix) => {
+  const pickByMix = (mix: TextureMix, ruler: BandRuler | undefined) => {
     const heights = host.getHeights()!;
     const scale = host.getTerrain()?.verticalScale ?? 1;
+    const radius = host.brush.size;
 
-    return (x: number, y: number): CellPaint | undefined => pickMixedClass(mix, readCellGround(heights.samples, heights.width, heights.height, scale, x, y), x, y);
+    return (x: number, y: number): CellPick => {
+      const ground = readCellGround(heights.samples, heights.width, heights.height, scale, x, y);
+
+      if (!ruler) {
+        return pickMixedClass(mix, ground, x, y);
+      }
+
+      const distance = ruler.claimCell(x, y);
+
+      if (distance === undefined) {
+        return undefined;
+      }
+
+      const share = distance / radius;
+      return pickBandedClass(mix, ground, x, y, share) ?? 'before';
+    };
   };
-  const getMix = (): TextureMix | undefined => {
-    const mix = host.getMix?.();
+  const resolveMix = () => {
+    const mapBrush = host.getMapBrush?.();
+
+    return mapBrush?.texture && resolveTextureMix(mapBrush.texture, getClasses(), getMixSeed(mapBrush.name), mapBrush.bands);
+  };
+
+  const refuseMix = (resolved: { mix: TextureMix; missing: string[] }): string | undefined => {
+    if (!resolved.missing.length) {
+      return isMixEmpty(resolved.mix) ? l10n.t('This map brush has no texture the map holds') : undefined;
+    }
+
+    const widths = host.classWidths;
+
+    if (!widths || !host.setTextureClasses) {
+      return l10n.t('Add {0} to the map\'s textures first', resolved.missing[0]);
+    }
+
+    const classes = getClasses();
+    let classCount = classes.length;
+    let tileCount = countTextureTiles(classes);
+
+    for (const name of resolved.missing) {
+      const answer = widths.get(name);
+
+      if (!answer) {
+        continue;
+      }
+
+      if (!('width' in answer)) {
+        return l10n.t('This map brush paints {0}, which the map cannot take: {1}', name, answer.refusal);
+      }
+
+      const refusal = describeTextureBudgetRefusal(classCount, tileCount, answer.width);
+
+      if (refusal) {
+        return l10n.t('This map brush paints {0}, which the map cannot take: {1}', name, refusal);
+      }
+      classCount++;
+      tileCount += answer.width * answer.width;
+    }
+    return undefined;
+  };
+
+  const addMissingClasses = (missing: readonly string[]): AddedClasses | undefined => {
+    const before = getClasses();
+    const added: MapTextureClass[] = [];
+    let firstTile = countTextureTiles(before);
+
+    for (const name of missing) {
+      const answer = host.classWidths?.get(name);
+
+      if (!answer || !('width' in answer)) {
+        return undefined;
+      }
+      added.push({ firstTile, tileCount: answer.width * answer.width, width: answer.width, name });
+      firstTile += answer.width * answer.width;
+    }
+    if (!added.length) {
+      return undefined;
+    }
+    host.setTextureClasses!([...before, ...added]);
+    return { classes: added, before };
+  };
+
+  const takeBackClasses = (added: AddedClasses | undefined) => {
     const classes = getClasses();
 
-    return mix && { ...mix, rules: mix.rules.filter((rule) => classes[rule.textureClass]), weighted: mix.weighted.filter((entry) => classes[entry.textureClass]) };
+    if (added && classes.length === added.before.length + added.classes.length && added.classes.every((entry, at) => classes[added.before.length + at] === entry)) {
+      host.setTextureClasses!([...added.before]);
+    }
   };
 
   const pickByRules = (rules: readonly AutoPaintRule[]) => {
@@ -342,7 +503,7 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
     return heights && textures
       ? relayCliffRecords(
           heights,
-          { ...textures, cliffs: pass.cells.cliffs, cliffRecords: textures.cliffRecords as MapCliffRecord[] },
+          { ...textures, cliffs: pass.cells.cliffs, cliffRecords: textures.cliffRecords as MapCliffRecord[], isCliffTextureCleared: host.isCliffTextureCleared?.() },
           pass.layout,
           rect,
           (x, y) => pass.ranks[y * pass.width + x] === 0,
@@ -377,71 +538,102 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
     (pass.records as MapBlendRecord[]).length = recordsFrom;
   };
 
+  const paintFootprint = (current: NonNullable<typeof stroke>, heights: HeightsView, at: BrushPoint) => {
+    const { pass, mix, ruler } = current;
+    const noise = host.getEdgeNoise?.() ?? { scale: 8, seed: 0 };
+    const footprint = getFootprint(at[0], at[1], pass.edge === 'noise' ? { ...host.brush, falloff: 'smooth' } : { ...host.brush, falloff: 'hard' }, heights.width, heights.height);
+
+    if (!footprint) {
+      return;
+    }
+
+    const { rect, weights } = footprint;
+    const rules = getRules();
+    const byRules = mix ? pickByMix(mix, ruler) : rules.length ? pickByRules(rules) : undefined;
+    const textureClass = host.getTextureClass()!;
+    let changed: CellRect;
+
+    try {
+      changed = paintCells(pass, rect, (x, y) => {
+        const weight = weights[(y - rect.y) * rect.width + x - rect.x];
+        const isPainted = pass.edge === 'noise' ? isNoisePainted(weight, x, y, noise.scale, noise.seed) : weight > 0;
+
+        if (!isPainted) {
+          return undefined;
+        }
+
+        const paint = byRules ? byRules(x, y) : { textureClass, rank: 1 };
+
+        if ((!paint || paint === 'before') && mix?.weighted.length) {
+          pass.reached[y * pass.width + x] = 1;
+        }
+        return paint;
+      });
+    } catch {
+      changed = growRect(growRect(rect, heights.width, heights.height), heights.width, heights.height);
+    }
+    current.dirty = joinRects(current.dirty, changed);
+    current.frameDirty = joinRects(current.frameDirty, changed);
+  };
+
+  const paintDab = (at: BrushPoint, isAtPointer: boolean) => {
+    const heights = host.getHeights();
+
+    if (!stroke || !heights || !getCells()) {
+      return;
+    }
+    stroke.ruler?.moveTo(at);
+    paintFootprint(stroke, heights, at);
+    if (isAtPointer) {
+      stroke.ruler?.takeBack();
+    }
+  };
+
   return {
     kind: 'dabs',
     refuse() {
       const textureClass = host.getTextureClass();
-      const mix = getMix();
+      const resolved = resolveMix();
 
-      if (mix) {
-        return refuseMap() ?? (isMixEmpty(mix) ? l10n.t('This map brush has no texture the map holds') : undefined);
+      if (resolved) {
+        return refuseMap() ?? refuseMix(resolved);
+      }
+      if (!getRules().length && host.getAddedClassWait?.()) {
+        return refuseMap();
       }
       return refuseMap() ?? (getRules().length || (textureClass !== undefined && getClasses()[textureClass]) ? undefined : l10n.t('Pick a texture to paint first'));
     },
+    getWait() {
+      const resolved = resolveMix();
+
+      if (!resolved) {
+        return getRules().length ? undefined : host.getAddedClassWait?.();
+      }
+
+      const asked = host.classWidths && resolved.missing.filter((name) => !host.classWidths!.get(name));
+
+      return asked?.length
+        ? { reason: l10n.t('Reading the texture of {0}: the stroke is painted once it has arrived', asked.join(', ')), done: host.classWidths!.whenAnswered(asked) }
+        : undefined;
+    },
     begin() {
       const rules = getRules();
-      const pass = createPass(host.getEdge?.() ?? 'hard');
+      const added = addMissingClasses(resolveMix()?.missing ?? []);
+      const pass = createPass(host.getEdge?.() ?? 'hard', true);
+      const mapBrush = host.getMapBrush?.();
+      const mix = resolveMix()?.mix;
 
       stroke = {
+        added,
         pass,
-        label: getMix() ? l10n.t('Paint texture') : rules.length ? l10n.t('Auto-paint') : l10n.t('Paint {0}', pass.classes[host.getTextureClass()!].name),
+        label: mix ? l10n.t('Paint {0}', mapBrush!.name) : rules.length ? l10n.t('Auto-paint') : l10n.t('Paint {0}', pass.classes[host.getTextureClass()!].name),
         recordsFrom: pass.records.length,
+        mix,
+        ruler: mix?.bands && mapBrush?.bands ? createBandRuler(mapBrush.bands.mode, pass.width, pass.height) : undefined,
       };
     },
-    dab(at) {
-      const heights = host.getHeights();
-
-      if (!stroke || !heights || !getCells()) {
-        return;
-      }
-
-      const { pass } = stroke;
-      const noise = host.getEdgeNoise?.() ?? { scale: 8, seed: 0 };
-      const footprint = getFootprint(at[0], at[1], pass.edge === 'noise' ? { ...host.brush, falloff: 'smooth' } : { ...host.brush, falloff: 'hard' }, heights.width, heights.height);
-
-      if (!footprint) {
-        return;
-      }
-
-      const { rect, weights } = footprint;
-      const mix = getMix();
-      const rules = getRules();
-      const byRules = mix ? pickByMix(mix) : rules.length ? pickByRules(rules) : undefined;
-      const textureClass = host.getTextureClass()!;
-      let changed: CellRect;
-
-      try {
-        changed = paintCells(pass, rect, (x, y) => {
-          const weight = weights[(y - rect.y) * rect.width + x - rect.x];
-          const isPainted = pass.edge === 'noise' ? isNoisePainted(weight, x, y, noise.scale, noise.seed) : weight > 0;
-
-          if (!isPainted) {
-            return undefined;
-          }
-
-          const paint = byRules ? byRules(x, y) : { textureClass, rank: 1 };
-
-          if (!paint && mix?.weighted.length) {
-            pass.reached[y * pass.width + x] = 1;
-          }
-          return paint;
-        });
-      } catch {
-        changed = growRect(rect, heights.width, heights.height);
-      }
-      stroke.dirty = joinRects(stroke.dirty, changed);
-      stroke.frameDirty = joinRects(stroke.frameDirty, changed);
-    },
+    dab: (at) => paintDab(at, false),
+    dabAtPointer: (at) => paintDab(at, true),
     flush() {
       if (stroke?.frameDirty) {
         host.onChange(stroke.frameDirty);
@@ -453,6 +645,7 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
 
       stroke = undefined;
       if (!done?.dirty || !getCells()) {
+        takeBackClasses(done?.added);
         return;
       }
 
@@ -464,19 +657,25 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
 
       const patch = toPatch(done.pass, done.dirty, done.recordsFrom, cliffRecords);
 
-      if (patch) {
-        host.send(patch, done.label);
+      if (!patch) {
+        takeBackClasses(done.added);
+        return;
       }
+      host.send(
+        patch,
+        done.label,
+        done.added?.classes.map((entry): MapEdit => ({ kind: 'textureClassAdd', name: entry.name, width: entry.width, firstTile: entry.firstTile })),
+      );
     },
     cancel() {
       const done = stroke;
 
       stroke = undefined;
-      if (!done?.dirty || !getCells()) {
-        return;
+      if (done?.dirty && getCells()) {
+        undoPass(done.pass, done.dirty, done.recordsFrom);
+        host.onChange(done.dirty);
       }
-      undoPass(done.pass, done.dirty, done.recordsFrom);
-      host.onChange(done.dirty);
+      takeBackClasses(done?.added);
     },
     pick(at: BrushPoint) {
       const heights = host.getHeights();
@@ -502,6 +701,9 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
 
       return !!pass && x >= 0 && y >= 0 && x < pass.width && y < pass.height && pass.reached[y * pass.width + x] > 0;
     },
+    get ruler() {
+      return stroke?.ruler;
+    },
     paintMap(given) {
       const refusal = refuseMap();
       const rules = getRules(given);
@@ -514,7 +716,7 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
       }
 
       const edge = host.getEdge?.() ?? 'hard';
-      const pass = createPass(edge === 'noise' ? 'soft' : edge);
+      const pass = createPass(edge === 'noise' ? 'soft' : edge, false);
       const recordsFrom = pass.records.length;
       const rect = { x: 0, y: 0, width: pass.width, height: pass.height };
 

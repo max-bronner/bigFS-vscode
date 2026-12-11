@@ -22,10 +22,10 @@ import {
 import type { ExplorerRow, FolderRow, GameRow } from '../../services/archives/explorerRow';
 import { GameViewModel } from '../../services/archives/gameViewModel';
 import { getGameFiles } from '../../game/install/gameView';
-import { getContextValue } from './getContextValue';
+import { getContextValue, getSourceContextValue } from './getContextValue';
 import { getParentRow } from './getParentRow';
 import { findAssetCatalogue } from '../../services/archives/findAssetCatalogue';
-import { findSourceFor } from '../../services/archives/archiveSource';
+import { findSourceFor, readModdingGame } from '../../services/archives/archiveSource';
 import { ASSET_CATALOGUE_NAME } from '../../formats/asset/assetCatalogue';
 import { getOriginalTime } from '../../node/originalCopy';
 
@@ -215,7 +215,10 @@ export class BigTreeDataProvider implements TreeDataProvider<ExplorerRow>, Dispo
       item.id = `/${element.source.id}`;
       item.iconPath = new ThemeIcon('root-folder');
       item.resourceUri = element.source.baseUri;
-      item.contextValue = getContextValue('source');
+      const moddingGame = readModdingGame();
+
+      item.contextValue = getSourceContextValue(element.source.kind, moddingGame);
+      item.description = element.source.kind === moddingGame ? l10n.t('modding this game') : undefined;
 
       return item;
     }

@@ -3,6 +3,7 @@ import type { Services } from '../../services/createServices';
 import { registerLaunchCommands } from './launchCommands';
 import { registerInstallDetectCommands } from './installDetectCommands';
 import { registerFileAccessCommands } from './fileAccessCommands';
+import { registerModdingGameCommands } from './moddingGameCommands';
 
 export const registerInstalls = (
   context: ExtensionContext,
@@ -11,4 +12,5 @@ export const registerInstalls = (
   registerLaunchCommands(context);
   registerInstallDetectCommands(context, archives.whenReady());
   registerFileAccessCommands(context, archives);
+  registerModdingGameCommands(context);
 };

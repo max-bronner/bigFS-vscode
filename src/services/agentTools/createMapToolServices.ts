@@ -14,17 +14,19 @@ import type { Services } from '../createServices';
 import { generateInLoadOrder } from '../map/generateMap';
 import { createMapCheckFactReader, readObjectLimits } from '../map/mapCheckFacts';
 import { getPreviewUri } from '../map/mapSettingsFiles';
-import { createMapCacheSources } from '../map/newMapCache';
+import { MAP_CACHE_PATH, createMapCacheSources } from '../map/newMapCache';
 import { getMapEntryPaths, writeNewMap, type NewMapFiles } from '../map/writeNewMap';
 
 export interface NewMapFilePlan {
   path: string;
   exists: boolean;
+  uri?: Uri;
 }
 
 export interface NewMapPlan {
   files: NewMapFilePlan[];
   refusal?: string;
+  cacheUri?: Uri;
 }
 
 export interface MapToolServices {
@@ -79,7 +81,10 @@ export const createMapToolServices = ({ archives, gameView, mapReaders }: Pick<S
         if ([folder, ...uris].some((uri) => archives.isReadOnlyUri(uri))) {
           return refuseInstall(target.fsPath);
         }
-        return { files: await Promise.all(uris.map(async (uri) => ({ path: uri.fsPath, exists: await isThere(uri) }))) };
+        return {
+          files: await Promise.all(uris.map(async (uri) => ({ path: uri.fsPath, exists: await isThere(uri), uri }))),
+          cacheUri: Uri.joinPath(mapUri, '..', '..', 'MapCache.ini'),
+        };
       }
       if (archives.isReadOnlyUri(Uri.file(target.fsPath))) {
         return refuseInstall(target.fsPath);
@@ -94,8 +99,9 @@ export const createMapToolServices = ({ archives, gameView, mapReaders }: Pick<S
           files: entries.map((entry) => {
             const uri = getChildUri(archive.root, entry);
 
-            return { path: formatAddress(uri), exists: !!archives.getNode(uri) };
+            return { path: formatAddress(uri), exists: !!archives.getNode(uri), uri };
           }),
+          cacheUri: getChildUri(archive.root, MAP_CACHE_PATH),
         };
       }
 

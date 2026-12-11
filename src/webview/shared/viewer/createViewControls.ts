@@ -24,12 +24,18 @@ export interface ViewChoices {
   sky: string;
 }
 
+export interface ViewControlsState extends ViewChoices {
+  houseChoice: string;
+}
+
 export interface ViewControls {
   basicControls: HTMLElement[];
   settingsControls: HTMLElement[];
   choices: ViewChoices;
   setModel(model: ViewerModel | undefined, showsBareSkeleton?: boolean): void;
   toggleBones(): void;
+  getState(): ViewControlsState;
+  setState(state: ViewControlsState): void;
 }
 
 const pressedButton = (text: string, title: string, pressed: boolean) => {
@@ -67,6 +73,7 @@ export const getKeptLevel = (levelCount: number, picked: number | undefined): nu
 export const createViewControls = (
   onChange: (status: string) => void,
   settings: SettingsSection<ViewerSettings>,
+  onInput: () => void = () => undefined,
 ): ViewControls => {
   const kept = settings.values;
   const choices: ViewChoices = {
@@ -143,7 +150,10 @@ export const createViewControls = (
       onChange(describe(choices[key]));
     };
 
-    button.onclick = flip;
+    button.onclick = () => {
+      flip();
+      onInput();
+    };
     return flip;
   };
   const toggleBones = toggle(
@@ -158,7 +168,10 @@ export const createViewControls = (
     settings.set('bones', pickedBones);
   };
 
-  bones.onclick = pickBones;
+  bones.onclick = () => {
+    pickBones();
+    onInput();
+  };
 
   const toggleNames = toggle(
     names,
@@ -172,6 +185,7 @@ export const createViewControls = (
     if (choices.showBoneNames && !choices.showBones) {
       pickBones();
     }
+    onInput();
   };
   toggle(model, 'showMeshes', (on) => l10n.t('model {0}', on ? 'shown' : 'hidden'), 'meshes');
   toggle(textures, 'showTextures', (on) => l10n.t('textures {0}', on ? 'shown' : 'off'), 'textures');
@@ -220,8 +234,12 @@ export const createViewControls = (
 
       setHouseColour(colour, name);
     }
+    onInput();
   };
-  customHouse.oninput = () => setHouseColour(fromHex(customHouse.value), customHouse.value);
+  customHouse.oninput = () => {
+    setHouseColour(fromHex(customHouse.value), customHouse.value);
+    onInput();
+  };
   customHouse.onchange = () => settings.set('customHouse', customHouse.value);
   setPlayerColours([]);
   toggle(boxes, 'showBoxes', (on) => l10n.t('boxes {0} ({1})', on ? 'shown' : 'hidden', boxCount), 'boxes');
@@ -231,6 +249,7 @@ export const createViewControls = (
     pickedLevel = choices.lod;
     settings.set('lod', pickedLevel);
     onChange(`LOD ${choices.lod}`);
+    onInput();
   };
   const setSky = (colour: string) => {
     choices.sky = colour;
@@ -244,6 +263,7 @@ export const createViewControls = (
     if (!isCustom) {
       setSky(sky.value);
       settings.set('sky', sky.value);
+      onInput();
       return;
     }
     customSky.value = choices.sky;
@@ -252,14 +272,21 @@ export const createViewControls = (
     } catch {
     }
   };
-  customSky.oninput = () => setSky(customSky.value);
+  customSky.oninput = () => {
+    setSky(customSky.value);
+    onInput();
+  };
   customSky.onchange = () => settings.set('sky', customSky.value);
 
-  const isListedSky = SKIES.some(([, value]) => value === choices.sky);
+  const showSky = () => {
+    const isListedSky = SKIES.some(([, value]) => value === choices.sky);
 
-  sky.value = isListedSky ? choices.sky : CUSTOM_SKY;
-  customSky.value = choices.sky;
-  customSky.hidden = isListedSky;
+    sky.value = isListedSky ? choices.sky : CUSTOM_SKY;
+    customSky.value = choices.sky;
+    customSky.hidden = isListedSky;
+  };
+
+  showSky();
 
   const setLevels = (lods: NonNullable<ViewerModel['hlod']>['lods']) => {
     levels.replaceChildren(
@@ -300,5 +327,35 @@ export const createViewControls = (
       setLevels(shown?.hlod?.lods ?? []);
     },
     toggleBones: pickBones,
+    getState: () => ({ ...choices, houseChoice: house.value }),
+    setState: (state) => {
+      const buttons = [
+        [bones, 'showBones'],
+        [names, 'showBoneNames'],
+        [model, 'showMeshes'],
+        [textures, 'showTextures'],
+        [boxes, 'showBoxes'],
+        [grid, 'showGrid'],
+      ] as const;
+
+      for (const [button, key] of buttons) {
+        choices[key] = state[key];
+        button.setAttribute('aria-pressed', String(state[key]));
+      }
+      choices.sky = state.sky;
+      showSky();
+      choices.houseColour = state.houseColour;
+      if ([...house.options].some((option) => option.value === state.houseChoice)) {
+        house.value = state.houseChoice;
+      }
+      if (state.houseColour && house.value === CUSTOM_HOUSE_COLOUR) {
+        customHouse.value = toHex(state.houseColour);
+      }
+      customHouse.hidden = house.hidden || house.value !== CUSTOM_HOUSE_COLOUR;
+      if (state.lod === undefined || [...levels.options].some((option) => option.value === String(state.lod))) {
+        choices.lod = state.lod;
+        levels.value = state.lod === undefined ? (levels.options[levels.options.length - 1]?.value ?? '') : String(state.lod);
+      }
+    },
   };
 };

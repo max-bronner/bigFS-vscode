@@ -185,7 +185,7 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
   const controls = element('fieldset', undefined, 'create-controls');
   const loading = element('div', undefined, 'create-note');
   const catalogueLink = element('button', l10n.t('Generation catalogue…'));
-  const existingNote = element('div', l10n.t('Generate replaces the terrain, water and objects of this map; Undo brings them back.'), 'create-note warning');
+  const existingNote = element('div', l10n.t('Generate replaces this whole map: terrain, water, objects, scripts, players, teams and areas. Undo brings it back.'), 'create-note warning');
   const cards = element('div', undefined, 'create-cards');
   const presetSelect = element('select');
   const savePreset = element('button', l10n.t('Save…'));

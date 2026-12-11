@@ -130,6 +130,8 @@ export interface ScatterDab {
   getClearance(template: string, scale: number): number;
   admit(template: string): string | undefined;
   maxCount: number;
+  getBand?(x: number, y: number): number | undefined;
+  bandDensity?: readonly number[];
 }
 
 export interface ScatterDabResult {
@@ -211,7 +213,7 @@ export const isGroundAllowed = (x: number, y: number, options: ScatterOptions, g
 export const getDabSeed = (strokeSeed: number, dab: number): number => hashPoint(dab, 0x5ca7, strokeSeed);
 
 export const planScatterDab = (dab: ScatterDab): ScatterDabResult => {
-  const { centre, options, rows, ground, hash } = dab;
+  const { centre, options, rows, ground, hash, getBand } = dab;
   const placements: ScatterPlacement[] = [];
   const usable = rows.filter((row) => row.weight > 0);
 
@@ -221,13 +223,25 @@ export const planScatterDab = (dab: ScatterDab): ScatterDabResult => {
 
   const random = createRandom(dab.seed);
   const templates = new Set(usable.map((row) => row.template.toLowerCase()));
+  const getDensityFactor = (band: number) => (dab.bandDensity?.[band] ?? 100) / 100;
+  const weighPoint = (x: number, y: number) => {
+    const weight = getScatterWeight(Math.hypot(x - centre[0], y - centre[1]), options);
+
+    if (!getBand) {
+      return weight;
+    }
+
+    const band = getBand(x, y);
+
+    return band === undefined ? 0 : weight * getDensityFactor(band);
+  };
   const present = hash
     .listWithin(centre[0], centre[1], options.size)
     .filter((slot) => templates.has(hash.objects[slot].template.toLowerCase()))
-    .reduce((sum, slot) => sum + getScatterWeight(Math.hypot(hash.objects[slot].x - centre[0], hash.objects[slot].y - centre[1]), options), 0);
-  let deficit = getExpectedCount(options) - present;
+    .reduce((sum, slot) => sum + weighPoint(hash.objects[slot].x, hash.objects[slot].y), 0);
+  let deficit = getBand ? 0 : getExpectedCount(options) - present;
 
-  if (deficit <= 0) {
+  if (!getBand && deficit <= 0) {
     return { placements };
   }
 
@@ -236,21 +250,42 @@ export const planScatterDab = (dab: ScatterDab): ScatterDabResult => {
   const candidates = samplePoissonDisc({ centre, radius: options.size, spacing, attempts: CANDIDATE_ATTEMPTS }, random);
   const candidateDensity = candidates.length / (Math.PI * options.size * options.size);
   const share = Math.min(options.density / 10000 / Math.max(candidateDensity, 1e-9), 1);
+  const rowsByBand = new Map<number, ScatterRow[]>();
+  const listBandRows = (band: number) => {
+    let found = rowsByBand.get(band);
+
+    if (!found) {
+      found = usable.filter((row) => row.band === undefined || row.band === band);
+      rowsByBand.set(band, found);
+    }
+    return found;
+  };
+
+  if (getBand) {
+    deficit = candidates.reduce((sum, [x, y]) => sum + share * weighPoint(x, y), 0) - present;
+  }
 
   for (const [x, y] of candidates) {
     if (deficit <= 0 || placements.length >= dab.maxCount) {
       break;
     }
 
-    const weight = getScatterWeight(Math.hypot(x - centre[0], y - centre[1]), options);
-    const chance = share * weight * getClusterFactor(x, y, options.clustering, dab.clusterSeed);
-    const roll = random.next();
+    const band = getBand?.(x, y);
 
-    if (roll >= chance || !isGroundAllowed(x, y, options, ground)) {
+    if (getBand && band === undefined) {
       continue;
     }
 
-    const row = pickWeighted(usable, random.next())!;
+    const choices = band === undefined ? usable : listBandRows(band);
+    const weight = getScatterWeight(Math.hypot(x - centre[0], y - centre[1]), options) * (band === undefined ? 1 : getDensityFactor(band));
+    const chance = share * weight * getClusterFactor(x, y, options.clustering, dab.clusterSeed);
+    const roll = random.next();
+
+    if (!choices.length || roll >= chance || !isGroundAllowed(x, y, options, ground)) {
+      continue;
+    }
+
+    const row = pickWeighted(choices, random.next())!;
     const scale = getScatterScale(row, random);
     const angle = getScatterAngle(row, random);
     const clearance = dab.getClearance(row.template, scale);

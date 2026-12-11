@@ -376,8 +376,10 @@ export class SageIniIndex implements Disposable {
     return table;
   }
 
-  public findMacroUses(name: string): readonly SageReference[] {
-    return this.tables.constantUses.get(name.toLowerCase()) ?? [];
+  public findMacroUses(name: string, from?: Uri): readonly SageReference[] {
+    const found = this.tables.constantUses.get(name.toLowerCase()) ?? [];
+
+    return from ? this.order(found, from) : found;
   }
 
   public getMacros(from?: Uri): SageMacro[] {

@@ -15,10 +15,10 @@ export const checkArchiveWins = (archive: LoadPosition & { archive: string }, wi
 
   const at = archive.archive.replace(/\\/g, '/').lastIndexOf('/');
   const folder = archive.archive.slice(0, at + 1);
-  const name = archive.archive.slice(at + 1);
+  const name = archive.archive.slice(at + 1).replace(/^!+/, '');
 
   for (let marks = 1; marks <= MAX_MARKS; marks++) {
-    const suggestion = `${'!'.repeat(marks)}${name}`;
+    const suggestion = `${'_'.repeat(marks)}${name}`;
 
     if (compareArchivePaths(`${folder}${suggestion}`, winner.archive) < 0) {
       return { wins: false, suggestion };

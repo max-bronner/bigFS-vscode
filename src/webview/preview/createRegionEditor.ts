@@ -5,12 +5,13 @@ import type { SettingsSection } from '../shared/createPreviewSettings';
 import type { TextureSettings } from './previewPageSettings';
 import { createRegionLayer } from './regionLayer';
 import { createRegionPanel } from './regionPanel';
-import type { FileUse, FromPreviewPage, RegionsMessage } from './protocol';
+import type { FileUse, FromPreviewPage, RegionsMessage, ToPreviewPage } from './protocol';
 
 export interface RegionEditor {
   mount(stage: HTMLElement): void;
   show(message: RegionsMessage): void;
   showUses(uses: readonly FileUse[]): void;
+  showModels(message: Extract<ToPreviewPage, { kind: 'textureModels' }>): void;
   fit(
     cssWidth: number,
     cssHeight: number,
@@ -26,6 +27,7 @@ export const createRegionEditor = (
 ): RegionEditor => {
   let content: RegionsMessage = { kind: 'regions', regions: [] };
   let uses: readonly FileUse[] = [];
+  let models: Extract<ToPreviewPage, { kind: 'textureModels' }> | undefined;
 
   const select = (id: string) => {
     content = { ...content, selected: id };
@@ -46,6 +48,7 @@ export const createRegionEditor = (
     onSelect: select,
     onEdit: edit,
     onReveal: ({ uri, line }) => post({ kind: 'reveal', uri, line }),
+    onOpenModel: (file) => post({ kind: 'openModel', file }),
   });
 
   const setPanelWidth = createPanelSplitter(panelRoot, {
@@ -59,13 +62,14 @@ export const createRegionEditor = (
 
   function render() {
     layer.setRegions(content.regions, content.selected);
-    show({ ...content, uses });
+    show({ ...content, uses, models: models?.models, modelProgress: models?.progress });
   }
 
   return {
     mount(stage) {
       content = { kind: 'regions', regions: [] };
       uses = [];
+      models = undefined;
       stage.append(layer.element);
       render();
     },
@@ -87,6 +91,10 @@ export const createRegionEditor = (
     },
     showUses(found) {
       uses = found;
+      render();
+    },
+    showModels(message) {
+      models = message;
       render();
     },
     fit: layer.fit,

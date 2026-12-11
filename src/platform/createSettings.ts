@@ -5,6 +5,8 @@ export type SageGameId = 'rotwk' | 'bfme2' | 'bfme1';
 export type ExplorerView = 'archives' | 'game';
 export type FolderGame = 'auto' | 'bfme2' | 'rotwk';
 
+export type AgentWriteConfirmation = 'editor' | 'client';
+
 export type AutoReveal = boolean | 'focusNoScroll';
 
 export type ConfigurationSource = (scope?: ConfigurationScope) => Pick<
@@ -43,6 +45,7 @@ export const createSettings = (source: ConfigurationSource) => {
     baseGameFolder: define<string>('bigfs.baseGameFolder', ''),
     underlyingGameFolder: define<string>('bigfs.underlyingGameFolder', ''),
     folderGame: define<FolderGame>('bigfs.folderGame', 'auto'),
+    moddingGame: define<FolderGame>('bigfs.moddingGame', 'auto'),
     protectGameArchives: define<boolean>('bigfs.protectGameArchives', true),
     gameExecutable: define<string>('bigfs.game.executable', ''),
     gameArguments: define<string[]>('bigfs.game.arguments', []),
@@ -50,6 +53,8 @@ export const createSettings = (source: ConfigurationSource) => {
     vp6KeyFrameSeconds: define<number>('bigfs.vp6.keyFrameSeconds', 2),
     agentServerEnabled: define<boolean>('bigfs.agentServer.enabled', false),
     agentServerAllowWrites: define<boolean>('bigfs.agentServer.allowWrites', false),
+    agentServerConfirmWrites: define<AgentWriteConfirmation>('bigfs.agentServer.confirmWrites', 'editor'),
+    agentPreviewImages: define<boolean>('bigfs.agent.previewImages', false),
     playgroundMap: define<string>('bigfs.playground.map', 'maps/map mp fords of isen ii/map mp fords of isen ii.map'),
     mapObjectLimits: define<unknown>('bigfs.map.objectLimits', {
       total: { soft: 4000, hard: 5000 },

@@ -67,7 +67,7 @@ const createNewArchive = async (
 ): Promise<ModTarget | string | undefined> => {
   const chosen = await vscode.window.showSaveDialog({
     title,
-    defaultUri: folder && vscode.Uri.joinPath(folder, '!!mod.big'),
+    defaultUri: folder && vscode.Uri.joinPath(folder, '__mod.big'),
     filters: { 'BIG archive': ['big'] },
     saveLabel: vscode.l10n.t('Create Archive'),
   });

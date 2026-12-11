@@ -3,7 +3,10 @@ import { Uri, WorkspaceEdit, window, workspace, l10n } from 'vscode';
 import { toArchiveFileName } from '../../core/entryName';
 import { askForName, confirmDeleteArchives } from '../../platform/dialogs';
 import { createArchiveFile } from '../../node/createArchiveFile';
+import { findRecycledFile } from '../../node/recycleBin';
+import type { RecycledFile } from '../../node/recycleBin';
 import { refuseDirtyEditors } from './dirtyEditors';
+import type { ArchiveDeleteUndo } from './createArchiveDeleteUndo';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import type { ExplorerRow } from '../../services/archives/explorerRow';
 import type { VirtualNode } from '../../services/archives/virtualNode';
@@ -190,6 +193,7 @@ export const renameArchive = async (
 export const deleteArchives = async (
   archiveModel: ArchiveModel,
   roots: readonly VirtualNode[],
+  deleteUndo: ArchiveDeleteUndo,
 ): Promise<number> => {
   const readOnly = roots.filter((root) => archiveModel.isReadOnly(root.archive));
 
@@ -209,10 +213,23 @@ export const deleteArchives = async (
     return 0;
   }
 
-  for (const root of roots) {
-    await workspace.fs.delete(Uri.file(root.archive.archivePath), {
-      useTrash: true,
-    });
+  const recycled: RecycledFile[] = [];
+
+  try {
+    for (const root of roots) {
+      const { archivePath } = root.archive;
+      const since = Date.now();
+
+      await workspace.fs.delete(Uri.file(archivePath), { useTrash: true });
+
+      const file = await findRecycledFile(archivePath, since);
+
+      if (file) {
+        recycled.push(file);
+      }
+    }
+  } finally {
+    deleteUndo.add(recycled);
   }
 
   return roots.length;

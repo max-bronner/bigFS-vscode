@@ -4,7 +4,12 @@ import type { TerrainPatch } from './mapTerrain';
 export const toTerrainPatchEdit = (patch: TerrainPatch, edits: unknown, label?: string): MapEdit => {
   const patchEdit: MapEdit = { ...patch, kind: 'terrainPatch' };
 
-  return Array.isArray(edits) && edits.length
-    ? { kind: 'batch', edits: [patchEdit, ...(edits as MapEdit[])], label }
-    : { ...patchEdit, label };
+  if (!Array.isArray(edits) || !edits.length) {
+    return { ...patchEdit, label };
+  }
+
+  const isClassAdd = (edit: MapEdit) => edit?.kind === 'textureClassAdd';
+  const given = edits as MapEdit[];
+
+  return { kind: 'batch', edits: [...given.filter(isClassAdd), patchEdit, ...given.filter((edit) => !isClassAdd(edit))], label };
 };

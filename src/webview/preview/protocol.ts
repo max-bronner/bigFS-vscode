@@ -9,6 +9,9 @@ import type { RelatedModel } from '../../game/objects/findRelatedModels';
 import type { TextureVariant } from '../../game/objects/objectAppearance';
 import type { DetailFiles } from '../../game/objects/detailModels';
 import type { TextureLayers } from '../../formats/w3d/w3dTextureSwaps';
+import type { TextureOverrideMessage } from '../shared/textureOverrideMessage';
+import type { TextureModel } from '../../formats/w3d/textureModelIndex';
+import type { SceneTexture } from '../../formats/w3d/w3dSceneDraws';
 
 export interface ModelMessage extends ModelScene {
   shownOn?: string;
@@ -29,6 +32,14 @@ export interface FileUse {
   owner?: string;
   location?: FileLocation;
 }
+
+export interface TextureSource {
+  stem: string;
+  origin: 'game' | 'mod' | 'missing';
+  location?: FileLocation;
+}
+
+export type TextureAction = 'editImage' | 'normalMap' | 'upscale';
 
 export interface TextureMessage {
   kind: 'texture';
@@ -109,7 +120,40 @@ export type ToPreviewPage =
   | { kind: 'animationError'; message: string }
   | { kind: 'modelError'; file: string; message: string }
   | { kind: 'videoFrame'; index: number; pixels: Uint8Array }
-  | { kind: 'videoError'; message: string };
+  | { kind: 'videoError'; message: string }
+  | { kind: 'textureModels'; models: TextureModel[]; progress?: { done: number; total: number } }
+  | { kind: 'textureSources'; sources: TextureSource[] }
+  | { kind: 'textureReload'; stem: string; image: SceneTexture }
+  | TextureOverrideMessage;
+
+export type ComparedSide = 'original' | 'changed';
+
+export interface CompareSideLabel {
+  title: string;
+  loadOrder: string[];
+}
+
+export type CompareSideContent =
+  | ({ kind: 'model' } & ModelMessage)
+  | TextureMessage
+  | { kind: 'error'; message: string };
+
+export type ToComparePage =
+  | { kind: 'side'; side: ComparedSide; label: CompareSideLabel; content: CompareSideContent }
+  | { kind: 'animations'; side: ComparedSide; own: string[]; foreign: ForeignClip[] }
+  | {
+      kind: 'animation';
+      side: ComparedSide;
+      file: string;
+      animation: W3dAnimation;
+      skeleton?: SceneSkeleton;
+    }
+  | { kind: 'animationError'; side: ComparedSide; file: string; message: string };
+
+export type FromComparePage =
+  | { kind: 'ready' }
+  | { kind: 'keepSettings'; settings: Record<string, unknown> }
+  | { kind: 'animation'; side: ComparedSide; file: string };
 
 export type FromPreviewPage =
   | { kind: 'ready' }
@@ -131,4 +175,14 @@ export type FromPreviewPage =
   | { kind: 'videoFrame'; index: number }
   | { kind: 'saveCursorFrame'; index: number }
   | { kind: 'editModel' }
-  | { kind: 'editImage' };
+  | { kind: 'openModel'; file: string }
+  | { kind: 'editImage' }
+  | { kind: 'normalMap' }
+  | { kind: 'upscale' }
+  | { kind: 'openTexture'; texture: string }
+  | {
+      kind: 'textureAction';
+      texture: string;
+      action: TextureAction;
+      file?: string;
+    };

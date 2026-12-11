@@ -12,10 +12,12 @@ import type {
 } from '../../../formats/w3d/w3dScene';
 import { element } from '../element';
 import { createModelRenderer } from '../modelRenderer';
+import { overrideTexture, replaceTexture } from '../uploadTextures';
+import type { SceneTexture } from '../../../formats/w3d/w3dSceneDraws';
 import type { DrawOptions } from '../modelRenderer';
 import { createOrbit } from '../orbit';
 import type { Orbit } from '../orbit';
-import type { CameraBasis } from '../orbitBasis';
+import type { CameraBasis, OrbitPlace } from '../orbitBasis';
 import { buildGridLines } from './buildGridLines';
 import { getClipFrame, getClipSeconds } from './clipTiming';
 import { createClipPicker } from './createClipPicker';
@@ -24,8 +26,10 @@ import { createLineRenderer } from './createLineRenderer';
 import type { DrawLines } from './createLineRenderer';
 import { createPartsPanel } from './createPartsPanel';
 import { createTransport } from './createTransport';
+import type { TransportClock } from './createTransport';
 import { createBoneLabels } from './createBoneLabels';
 import { createViewControls } from './createViewControls';
+import type { ViewControlsState } from './createViewControls';
 import { describeDetailLevels, describeModel } from './describeModel';
 import { isFieldKey } from './isFieldKey';
 import type { ViewerModel } from './describeModel';
@@ -67,10 +71,18 @@ export interface ViewerClip {
 
 export interface ViewerOptions {
   onPickClip(id: string): void;
+  onPickBindPose?(): void;
+  isKeyTarget?(): boolean;
   partsHint?: string;
   settings: PreviewSettings;
   target?: Vec3;
   radius?: number;
+}
+
+export interface ViewerState {
+  camera: OrbitPlace;
+  view: ViewControlsState;
+  clock: TransportClock;
 }
 
 export type PartListener = (mesh: SceneMesh, on: boolean, othersShown: SceneMesh[]) => void;
@@ -109,6 +121,12 @@ export interface Viewer {
   drawModelShadow(matrix: number[], heightPlane: readonly number[]): void;
   showStatus(text: string): void;
   getCamera(): ViewerCamera;
+  overrideTexture(stem: string, image: SceneTexture | undefined): boolean;
+  replaceTexture(stem: string, image: SceneTexture): boolean;
+  setLight(light: Vec3 | undefined): void;
+  getState(): ViewerState;
+  setState(state: Partial<ViewerState>): void;
+  onInput(listener: (part: keyof ViewerState) => void): void;
 }
 
 const DEFAULT_TARGET: Vec3 = [0, 0, 20];
@@ -149,6 +167,8 @@ export const createViewer = (
   root: HTMLElement,
   {
     onPickClip,
+    onPickBindPose,
+    isKeyTarget = () => true,
     partsHint,
     settings,
     target = DEFAULT_TARGET,
@@ -173,7 +193,9 @@ export const createViewer = (
   const clipNotice = element('p');
   const levelFacts = element('p');
   const graphics = openContext(canvas, () => invalidate());
-  const orbit = createOrbit(canvas, target, radius, () => invalidate());
+  const inputListeners: ((part: keyof ViewerState) => void)[] = [];
+  const reportInput = (part: keyof ViewerState) => inputListeners.forEach((listener) => listener(part));
+  const orbit = createOrbit(canvas, target, radius, () => invalidate(), () => reportInput('camera'));
   const viewerSettings = settings.section(VIEWER_SECTION, VIEWER_SETTINGS);
 
   let model: ViewerModel | undefined;
@@ -185,6 +207,7 @@ export const createViewer = (
   let needsDraw = true;
   let grid = buildGridLines(0);
   let lastFrame = performance.now();
+  let viewLight: Vec3 | undefined;
 
   const invalidate = () => {
     needsDraw = true;
@@ -245,11 +268,13 @@ export const createViewer = (
       applyTime();
       layers.forEach((layer) => layer.onRestart?.());
     },
+    onInput: () => reportInput('clock'),
   }, viewerSettings);
   const picker = createClipPicker((id) => {
     transport.setPlaying(true);
     if (!id) {
       clearClip();
+      onPickBindPose?.();
       return;
     }
     showStatus(l10n.t('Loading {0}…', id));
@@ -259,7 +284,7 @@ export const createViewer = (
     showStatus(text);
     parts.refresh();
     invalidate();
-  }, viewerSettings);
+  }, viewerSettings, () => reportInput('view'));
   const boneLabels = createBoneLabels(canvas, () => {
     if (view.choices.showBones) {
       invalidate();
@@ -341,7 +366,11 @@ export const createViewer = (
     }
     renderer.draw(matrix, {
       offset,
-      light: basis.forward.map((axis) => -axis) as Vec3,
+      light: viewLight
+        ? ([0, 1, 2].map(
+            (axis) => basis.right[axis] * viewLight![0] + basis.up[axis] * viewLight![1] - basis.forward[axis] * viewLight![2],
+          ) as Vec3)
+        : (basis.forward.map((axis) => -axis) as Vec3),
       showBones: choices.showBones,
       showMeshes: choices.showMeshes,
       showTextures: choices.showTextures,
@@ -446,7 +475,8 @@ export const createViewer = (
           ))) ||
       event.ctrlKey ||
       event.metaKey ||
-      event.altKey
+      event.altKey ||
+      !isKeyTarget()
     ) {
       return;
     }
@@ -456,13 +486,17 @@ export const createViewer = (
     if (key === ' ') {
       event.preventDefault();
       transport.togglePlaying();
+      reportInput('clock');
     } else if (key === 'r') {
       transport.restart();
+      reportInput('clock');
     } else if (key === '.') {
       transport.step();
+      reportInput('clock');
     } else if (key === 'b') {
       if (model?.skeleton && !event.repeat) {
         view.toggleBones();
+        reportInput('view');
       }
     } else {
       layers.some((layer) => layer.onKey?.(key));
@@ -534,6 +568,22 @@ export const createViewer = (
       transport.refresh();
     },
     setModel,
+    overrideTexture: (stem, image) => {
+      const isDrawn = !!graphics && overrideTexture(graphics.gl, stem, image);
+
+      invalidate();
+      return isDrawn;
+    },
+    replaceTexture: (stem, image) => {
+      const isDrawn = !!graphics && replaceTexture(graphics.gl, stem, image, invalidate);
+
+      invalidate();
+      return isDrawn;
+    },
+    setLight: (light) => {
+      viewLight = light;
+      invalidate();
+    },
     getModel: () => model,
     getPose: () => pose,
     setClips: (list) => {
@@ -589,5 +639,22 @@ export const createViewer = (
     },
     showStatus,
     getCamera: () => getCamera(),
+    getState: () => ({ camera: orbit.getPlace(), view: view.getState(), clock: transport.getClock() }),
+    setState: ({ camera, view: choices, clock }) => {
+      if (camera) {
+        orbit.setPlace(camera);
+      }
+      if (choices) {
+        view.setState(choices);
+        parts.refresh();
+        invalidate();
+      }
+      if (clock) {
+        transport.setClock(clock);
+      }
+    },
+    onInput: (listener) => {
+      inputListeners.push(listener);
+    },
   };
 };

@@ -12,7 +12,7 @@ import type { ModTarget } from '../../services/archives/modTargets';
 import { createWriteTargetStore } from '../../services/archives/writeTargets';
 import type { Services } from '../../services/createServices';
 import { pickProgram, pickProgramFile } from '../../services/editorBridge/pickProgram';
-import { copyImageIntoMod } from './copyImageIntoMod';
+import { copyImageIntoMod } from '../../services/editorBridge/copyImageIntoMod';
 import { findDefaultEditorChoice, listImageEditorChoices } from './listImageEditorChoices';
 import type { ImageEditorChoice } from './listImageEditorChoices';
 import { startImageSession } from './startImageSession';

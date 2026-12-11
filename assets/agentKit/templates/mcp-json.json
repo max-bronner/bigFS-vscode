@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "bigfs": {
+      "type": "http",
+      "url": "${BIGFS_MCP_URL}",
+      "headers": {
+        "Authorization": "Bearer ${BIGFS_MCP_TOKEN}"
+      }
+    }
+  }
+}

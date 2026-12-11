@@ -1,3 +1,4 @@
+import type { MapTextureClass } from '../../formats/map/mapBlendTiles';
 import type { DictValue } from '../../formats/map/mapFile';
 import type { MapEdit } from '../../formats/map/mapEdit';
 import type { TerrainPatch } from '../../formats/map/mapTerrain';
@@ -5,15 +6,20 @@ import { isInsidePolygon } from '../../formats/map/mapGround';
 import { createObjectLimitTally } from '../../formats/map/objectLimitTally';
 import type { ObjectLimitTally } from '../../formats/map/objectLimitTally';
 import { hashPoint } from '../../game/mapgen/noise';
+import { findBand } from '../../game/mapbrush/brushBands';
 import { SCATTER_BOUNDS } from '../../game/mapbrush/mapBrush';
+import type { BrushBands } from '../../game/mapbrush/mapBrush';
 import { pairRoadSegments } from '../../game/terrain/roadMesh';
 import { getSurfaceHeight, getSurfaceNormal } from '../../game/terrain/terrainSurface';
-import { getMixSeed, resolveTextureMix } from '../../game/terrain/textureMix';
-import type { TextureMix } from '../../game/terrain/textureMix';
+import { getMixSeed } from '../../game/terrain/textureMix';
+import { createBandRuler } from './brush/bandRuler';
+import type { BandRuler } from './brush/bandRuler';
 import { BRUSH_SIZES } from './brush/brushCore';
 import type { BrushSettings, CellRect } from './brush/brushCore';
 import { createBrushEngine } from './brush/brushEngine';
+import type { BrushCursor } from './brush/brushCursor';
 import type { BrushEngine, BrushPoint, BrushStrokeTarget } from './brush/brushEngine';
+import type { ClassWidths } from './brush/classWidths';
 import { createSpatialHash, getDabSeed, planScatterDab, planScatterErase } from './brush/scatter';
 import type { ScatterGround, ScatterPlacement, SpatialHash } from './brush/scatter';
 import type { GhostMarker, ScatterGhost } from './brush/scatterGhost';
@@ -30,7 +36,8 @@ import { l10n } from '../../core/l10n';
 export interface ScatterTerrainHost {
   onChange(rect: CellRect): void;
   sendWithPatch(patch: TerrainPatch, edits: MapEdit[], label: string): void;
-  addTextureClass(name: string): string | undefined;
+  classWidths: ClassWidths;
+  setTextureClasses(classes: MapTextureClass[]): void;
 }
 
 export interface ScatterToolHost {
@@ -40,6 +47,7 @@ export interface ScatterToolHost {
   onGhostChanged(): void;
   onCursorChanged(): void;
   notify(message: string): void;
+  withdraw?(message: string): void;
   getModelReach(template: string): number | undefined;
   isApplying(): boolean;
 }
@@ -60,9 +68,8 @@ const DEFAULT_FOOTPRINT = 10;
 const MODEL_REACH_SHARE = 0.5;
 const MAX_MODEL_CLEARANCE = 40;
 const ROAD_POINT_FLAGS = 0x2 | 0x4;
-const ADD_WAIT_MS = 5000;
 const EDGE_NOISE_SCALE = 8;
-const EDGE_RECESS_SCALE = 3;
+export const EDGE_RECESS_SCALE = 3;
 
 const toWorld = ([x, y]: BrushPoint, border: number): [number, number] => [(x - border) * 10, (y - border) * 10];
 
@@ -177,11 +184,12 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
         ghost: ScatterGhost;
         isGhostStale: boolean;
         isTextured: boolean;
+        ruler: BandRuler | undefined;
+        isErasing: boolean;
       }
     | undefined;
-  let mix: TextureMix | undefined;
   let texturePatch: TerrainPatch | undefined;
-  const asked = new Map<string, number>();
+  let classAdds: MapEdit[] = [];
   let strokeSeed = 0;
   let capture: { onCapture: (corners: [number, number][]) => void; from?: [number, number]; to?: [number, number]; ghost: ScatterGhost } | undefined;
 
@@ -202,50 +210,20 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
       getEdge: () => values.mapBrush?.texture?.edge ?? 'noise',
       getEdgeNoise: () => ({ scale: EDGE_NOISE_SCALE, seed: strokeSeed }),
       getEdgeRecess: () => ({ share: EDGE_RECESS_SHARE, scale: EDGE_RECESS_SCALE, seed: strokeSeed }),
-      getMix: () => mix,
+      getMerge: () => values.mapBrush?.texture?.merge ?? 'mixed',
+      getMapBrush: () => values.mapBrush,
+      classWidths: terrainHost.classWidths,
+      setTextureClasses: (classes) => terrainHost.setTextureClasses(classes),
+      isCliffTextureCleared: () => state.isCliffTextureCleared,
       onPicked: () => undefined,
-      send: (patch) => (texturePatch = patch),
+      send(patch, _label, edits) {
+        texturePatch = patch;
+        classAdds = edits ?? [];
+      },
       onChange: (rect) => terrainHost.onChange(rect),
     });
 
-  const resolveMix = () => {
-    const part = values.mapBrush?.texture;
-
-    return part && resolveTextureMix(part, state.terrain?.textures?.textureClasses ?? [], getMixSeed(values.mapBrush!.name));
-  };
-
-  const refuseTexture = (): string | undefined => {
-    const resolved = resolveMix();
-
-    if (!resolved || !texturePaint || !terrainHost) {
-      return undefined;
-    }
-
-    const [name] = resolved.missing;
-
-    if (name !== undefined) {
-      const key = name.toLowerCase();
-      const now = Date.now();
-
-      if ((asked.get(key) ?? -Infinity) > now - ADD_WAIT_MS) {
-        return l10n.t('Adding the texture {0} to the map: paint again once it has arrived', name);
-      }
-
-      const refusal = terrainHost.addTextureClass(name);
-
-      if (refusal) {
-        return l10n.t('This map brush paints {0}, which the map cannot take: {1}', name, refusal);
-      }
-      asked.set(key, now);
-      return l10n.t('This map brush paints {0}, which the map lacks: adding it as Texture\'s Add texture… does; paint again once it has arrived', name);
-    }
-    mix = resolved.mix;
-
-    const refusal = texturePaint.refuse();
-
-    mix = undefined;
-    return refusal && l10n.t('This map brush paints texture: {0}', refusal);
-  };
+  const getRuler = (current: NonNullable<typeof stroke>) => (current.isTextured ? texturePaint?.ruler : current.ruler);
 
   const getClearance = (template: string, scale: number) => {
     const reach = host.getModelReach(template);
@@ -313,6 +291,77 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
     return markers;
   };
 
+  const getObjectBand = (ruler: BandRuler, bands: BrushBands, isLaid: (x: number, y: number) => boolean) => {
+    const border = getBorder();
+    const radius = host.options.getOptions().size / 10;
+    const seed = getMixSeed(values.mapBrush?.name ?? '');
+
+    return (worldX: number, worldY: number): number | undefined => {
+      const x = worldX / 10 + border;
+      const y = worldY / 10 + border;
+
+      return isLaid(x, y) ? findBand(bands, ruler.measure(x, y) / radius, x, y, seed) : undefined;
+    };
+  };
+
+  const layObjects = (at: BrushPoint, getBand?: (x: number, y: number) => number | undefined) => {
+    const current = stroke;
+    const mapBrush = values.mapBrush;
+
+    if (!current || !mapBrush || current.refusal) {
+      return;
+    }
+
+    const result = planScatterDab({
+      centre: toWorld(at, getBorder()),
+      options: host.options.getOptions(),
+      rows: mapBrush.rows,
+      seed: getDabSeed(current.seed, current.dabs++),
+      clusterSeed: hashPoint(current.seed, 0, 0x2c1b),
+      ground: current.ground,
+      hash: current.hash,
+      getClearance,
+      admit: (template) => current.tally.add(template),
+      maxCount: MAX_STROKE_OBJECTS - current.laid.size,
+      ...(getBand && { getBand, bandDensity: mapBrush.bands?.density }),
+    });
+    const firstSlot = current.hash.objects.length - result.placements.length;
+
+    result.placements.forEach((placement, offset) => current.laid.set(firstSlot + offset, placement));
+    current.isGhostStale ||= result.placements.length > 0;
+    if (result.refusal) {
+      current.refusal = result.refusal;
+      host.notify(l10n.t('{0}: the stroke stops here', result.refusal));
+    } else if (current.laid.size >= MAX_STROKE_OBJECTS && !current.refusal) {
+      current.refusal = l10n.t('A stroke lays up to {0} objects', formatNumber(MAX_STROKE_OBJECTS));
+      host.notify(l10n.t('{0}: the stroke stops here', current.refusal));
+    }
+  };
+
+  const layBandedObjects = (ruler: BandRuler, bands: BrushBands) => {
+    const last = ruler.path.length - 1;
+
+    if (ruler.mode === 'radial') {
+      layObjects(ruler.path[last], getObjectBand(ruler, bands, () => true));
+      return;
+    }
+    if (last === 0) {
+      return;
+    }
+    if (last === 1) {
+      layObjects(ruler.path[0], getObjectBand(ruler, bands, (x, y) => !ruler.isAhead(x, y, 0)));
+    }
+    layObjects(ruler.path[last], getObjectBand(ruler, bands, (x, y) => !ruler.isAhead(x, y, last)));
+  };
+
+  const finishBandedObjects = (ruler: BandRuler, bands: BrushBands) => {
+    const last = ruler.path.length - 1;
+
+    if (ruler.mode === 'path' && last >= 0) {
+      layObjects(ruler.path[last], getObjectBand(ruler, bands, (x, y) => last === 0 || ruler.isAhead(x, y, last)));
+    }
+  };
+
   const target: BrushStrokeTarget = {
     kind: 'dabs',
     refuse() {
@@ -331,8 +380,9 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
       if (!values.mapBrush.rows.length && !(values.mapBrush.texture && texturePaint)) {
         return l10n.t('This map brush has no templates to lay: Edit it in the Map brushes section');
       }
-      return refuseTexture();
+      return values.mapBrush.texture && texturePaint ? texturePaint.refuse() : undefined;
     },
+    getWait: () => (values.mapBrush?.texture && texturePaint ? texturePaint.getWait?.() : undefined),
     begin(at, isInverted) {
       const { facts, limits } = getCheckFacts();
       const hash = createSpatialHash();
@@ -343,7 +393,6 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
       texturePatch = undefined;
       strokeSeed = Math.floor(Math.random() * 0x100000000);
       if (isTextured) {
-        mix = resolveMix()?.mix;
         texturePaint!.begin(at, false);
 
         const border = getBorder();
@@ -357,6 +406,8 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
         ground,
         isTextured,
         tally: createObjectLimitTally(state.map.objects, facts, limits),
+        isErasing: isInverted,
+        ruler: !isTextured && values.mapBrush?.bands && state.heights ? createBandRuler(values.mapBrush.bands.mode, state.heights.width, state.heights.height) : undefined,
         laid: new Map(),
         erased: new Set(),
         refusal: undefined,
@@ -372,11 +423,12 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
         return;
       }
 
-      const centre = toWorld(at, getBorder());
-      const options = host.options.getOptions();
-      const seed = getDabSeed(current.seed, current.dabs++);
-
+      current.ruler?.moveTo(at);
+      current.isErasing = isInverted;
       if (isInverted) {
+        const centre = toWorld(at, getBorder());
+        const options = host.options.getOptions();
+        const seed = getDabSeed(current.seed, current.dabs++);
         const templates = new Set(mapBrush.rows.map((row) => row.template.toLowerCase()));
         const erased = planScatterErase({
           centre,
@@ -405,29 +457,17 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
       if (current.isTextured) {
         texturePaint!.dab(at, false);
       }
+      const ruler = getRuler(current);
 
-      const result = planScatterDab({
-        centre,
-        options,
-        rows: mapBrush.rows,
-        seed,
-        clusterSeed: hashPoint(current.seed, 0, 0x2c1b),
-        ground: current.ground,
-        hash: current.hash,
-        getClearance,
-        admit: (template) => current.tally.add(template),
-        maxCount: MAX_STROKE_OBJECTS - current.laid.size,
-      });
-      const firstSlot = current.hash.objects.length - result.placements.length;
-
-      result.placements.forEach((placement, offset) => current.laid.set(firstSlot + offset, placement));
-      current.isGhostStale ||= result.placements.length > 0;
-      if (result.refusal) {
-        current.refusal = result.refusal;
-        host.notify(l10n.t('{0}: the stroke stops here', result.refusal));
-      } else if (current.laid.size >= MAX_STROKE_OBJECTS && !current.refusal) {
-        current.refusal = l10n.t('A stroke lays up to {0} objects', formatNumber(MAX_STROKE_OBJECTS));
-        host.notify(l10n.t('{0}: the stroke stops here', current.refusal));
+      if (ruler && mapBrush.bands) {
+        layBandedObjects(ruler, mapBrush.bands);
+      } else {
+        layObjects(at);
+      }
+    },
+    dabAtPointer(at, isInverted) {
+      if (stroke?.isTextured && !isInverted && !stroke.refusal) {
+        texturePaint!.dabAtPointer(at);
       }
     },
     flush() {
@@ -445,15 +485,21 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
       const done = stroke;
       const name = values.mapBrush?.name ?? 'mapBrush';
 
+      const ruler = done && getRuler(done);
+
+      if (done && ruler && values.mapBrush?.bands && !done.isErasing) {
+        finishBandedObjects(ruler, values.mapBrush.bands);
+      }
       stroke = undefined;
       if (done?.isTextured) {
         texturePaint!.end(at);
       }
-      mix = undefined;
 
       const patch = texturePatch;
+      const added = classAdds;
 
       texturePatch = undefined;
+      classAdds = [];
       host.options.showCount('');
       host.onGhostChanged();
       if (!done || (!done.laid.size && !done.erased.size && !patch)) {
@@ -464,7 +510,7 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
       const adds = buildScatterEdits([...done.laid.values()], state.map.objects);
 
       if (patch && terrainHost) {
-        terrainHost.sendWithPatch(patch, [...deletes, ...adds], l10n.t('Paint {0}', name));
+        terrainHost.sendWithPatch(patch, [...added, ...deletes, ...adds], l10n.t('Paint {0}', name));
       } else {
         host.send([...deletes, ...adds], labelScatter(adds.length, deletes.length));
       }
@@ -473,7 +519,6 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
       if (stroke?.isTextured) {
         texturePaint!.cancel();
       }
-      mix = undefined;
       texturePatch = undefined;
       stroke = undefined;
       host.options.showCount('');
@@ -531,6 +576,7 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
     getBorder,
     onCursorChanged: host.onCursorChanged,
     notify: host.notify,
+    withdraw: host.withdraw,
     stepSize(direction) {
       const options = host.options.getOptions();
       const step = options.size + (direction > 0 ? 0 : -1) < 50 ? 5 : 10;
@@ -541,8 +587,25 @@ export const createScatterTool = (host: ScatterToolHost): ScatterTool => {
   });
 
   const cancelStroke = engine.cancel;
+  const getEngineCursor = Object.getOwnPropertyDescriptor(engine, 'cursor')!.get!.bind(engine);
+
+  const getCursor = (): BrushCursor | undefined => {
+    const cursor = getEngineCursor();
+    const mapBrush = values.mapBrush;
+
+    if (!cursor || capture || !mapBrush?.bands) {
+      return cursor;
+    }
+
+    const radiusScale = mapBrush.texture && texturePaint ? mapBrush.texture.radiusScale : 1;
+    const outer = host.options.getOptions().size * radiusScale;
+    const rings = mapBrush.bands.edges.slice(0, -1).map((edge) => edge * outer);
+
+    return { ...cursor, bands: radiusScale === 1 ? rings : [...rings, outer] };
+  };
 
   Object.defineProperty(engine, 'ghost', { get: () => capture?.ghost ?? stroke?.ghost });
+  Object.defineProperty(engine, 'cursor', { get: getCursor });
   return Object.assign(engine, {
     cancel() {
       if (cancelStroke()) {
