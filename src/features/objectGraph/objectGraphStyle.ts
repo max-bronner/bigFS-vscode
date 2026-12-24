@@ -15,13 +15,16 @@ button:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBack
 button:disabled { opacity: 0.4; cursor: default; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 input, select { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: 2px; font: inherit; padding: 2px 4px; }
-.toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--vscode-panel-border, #8884); background: var(--vscode-sideBar-background, var(--vscode-editor-background)); overflow: hidden; }
+.toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--vscode-panel-border, #8884); background: var(--vscode-sideBar-background, var(--vscode-editor-background)); position: relative; z-index: 6; }
 .toolbar .heading { flex: 1 1 0; min-width: 0; text-align: right; font-weight: 600; font-size: 1.05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar button { white-space: nowrap; flex: none; }
+.toolbar button[hidden] { display: none; }
+.toolbar .write-target { background: transparent; color: var(--vscode-textLink-foreground); padding: 2px 4px; }
+.toolbar .write-target:hover { text-decoration: underline; background: transparent; }
 .toolbar .levels { display: flex; flex: none; }
 .toolbar .levels button:first-child { border-radius: 2px 0 0 2px; }
 .toolbar .levels button:last-child { border-radius: 0 2px 2px 0; }
-.detail-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 3px 10px; border-bottom: 1px solid var(--vscode-panel-border, #8884); }
+.detail-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 3px 10px; border-bottom: 1px solid var(--vscode-panel-border, #8884); position: relative; z-index: 5; }
 .detail-bar[hidden] { display: none; }
 .breadcrumb { flex: 1 1 24em; min-width: 0; display: flex; align-items: center; gap: 2px; white-space: nowrap; overflow: hidden; font-size: 12px; }
 .breadcrumb .crumb { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -34,11 +37,10 @@ input, select { color: var(--vscode-input-foreground); background: var(--vscode-
 .search-bar input { width: 220px; }
 .search-bar button { padding: 1px 6px; background: none; }
 .search-count { min-width: 5.5em; font-size: 12px; color: var(--secondary-text); font-variant-numeric: tabular-nums; }
-.picker.view-menu { width: 190px; display: flex; flex-direction: column; gap: 6px; }
+.picker.view-menu, .picker.layout-menu { width: 190px; display: flex; flex-direction: column; gap: 6px; }
 .view-menu label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .picker.view-menu input { width: auto; margin: 0; }
-.view-menu button { align-self: flex-start; margin-top: 2px; }
-.toolbar .zoom { min-width: 3.2em; text-align: right; color: var(--secondary-text); font-variant-numeric: tabular-nums; }
+.view-menu button, .layout-menu button { align-self: flex-start; }
 .toolbar label { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
 .viewport {
   position: relative; flex: 1; overflow: hidden; outline: none; user-select: none;
@@ -46,9 +48,8 @@ input, select { color: var(--vscode-input-foreground); background: var(--vscode-
   background-image: radial-gradient(circle, color-mix(in srgb, var(--vscode-foreground) 16%, transparent) 1px, transparent 1.3px);
 }
 .viewport:focus-visible { box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); }
-.viewport.panning { cursor: grabbing; }
 .awaiting .world { pointer-events: none; opacity: 0.85; }
-.awaiting .viewport { cursor: progress; }
+.awaiting .viewport, .awaiting .viewport.panning { cursor: progress; }
 .viewport.far { background-image: none; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .node, .port, .wire, .wire-end, .expand { --ns: hsl(var(--hue, 210) calc(var(--ns-saturation) * var(--chroma, 1)) var(--ns-lightness)); }
@@ -59,7 +60,6 @@ svg.wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overfl
 .wire.missing { stroke: var(--vscode-errorForeground, #f48771); stroke-dasharray: 5 4; }
 .wire.selected { stroke: var(--vscode-focusBorder); stroke-width: 3.5; opacity: 1; }
 .wire.draft { stroke-dasharray: 7 5; stroke-width: 2.5; opacity: 1; pointer-events: none; }
-.wire-probe { fill: none; stroke: #000; visibility: hidden; pointer-events: none; }
 .wire-end { fill: var(--ns); stroke: var(--vscode-editorWidget-background, #252526); stroke-width: 2; cursor: grab; opacity: 0; }
 .wire-end.selected { opacity: 0.6; }
 .wire-end:hover, .wire-end:focus { opacity: 1; }
@@ -85,9 +85,8 @@ svg.wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overfl
 .node.incompatible { opacity: 0.3; }
 .node.compatible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ns) 55%, transparent), 0 2px 10px var(--vscode-widget-shadow, #0006); }
 .node.drop-target { box-shadow: 0 0 0 4px var(--ns); }
-.node.pulse { animation: pulse 0.6s ease-out 2; }
-@keyframes pulse { from { box-shadow: 0 0 0 0 var(--ns); } to { box-shadow: 0 0 0 14px transparent; } }
-@media (prefers-reduced-motion: reduce) { .node.pulse { animation: none; outline: 2px solid var(--ns); } }
+.node { --pulse-colour: var(--ns); }
+@media (prefers-reduced-motion: reduce) { .node.pulse { outline: 2px solid var(--ns); } }
 body.vscode-high-contrast .node, body.vscode-high-contrast-light .node { border-color: var(--vscode-contrastBorder); box-shadow: none; }
 .header { position: absolute; left: 0; right: 0; top: 0; padding: 6px 6px 0 8px; box-sizing: border-box; cursor: grab; }
 .title-line { display: flex; align-items: flex-start; gap: 5px; }
@@ -201,14 +200,9 @@ button.primary:hover { background: var(--vscode-button-hoverBackground); }
 .field-chosen { font-size: 12px; margin: 6px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 button.danger { border: 1px solid var(--vscode-errorForeground, #c33); padding: 2px 8px; }
 .menu-row input { flex: 1; min-width: 0; }
-.minimap { position: absolute; right: 12px; bottom: 12px; width: min(180px, 28%); height: min(120px, 22%); border-radius: 4px; cursor: pointer; background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 88%, transparent); border: 1px solid var(--vscode-widget-border, #8885); }
-.box-select { position: absolute; border: 1px solid var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 14%, transparent); pointer-events: none; }
 .toolbar button.level[aria-pressed=true], .concept-chips button[aria-pressed=true] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
 .concept-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; flex: 0 1 auto; }
-.chips-label { font-size: 12px; margin-right: 2px; }
 .concept-chips button { border-radius: 10px; padding: 1px 9px; font-size: 12px; }
-.overview-level .zoom.plane-only, .object-gone .zoom.plane-only { opacity: 0.4; }
-@media (max-width: 480px) { .minimap { display: none; } }
 .overview-host { flex: 1; overflow: auto; padding: 14px; }
 .overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); align-items: start; gap: 12px; }
 .overview-card { border: 1px solid var(--vscode-widget-border, #8885); border-radius: 6px; padding: 8px 10px 10px; background: var(--vscode-editorWidget-background, #252526); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -242,13 +236,6 @@ button.danger { border: 1px solid var(--vscode-errorForeground, #c33); padding: 
 .value-editor-choice { font-size: 12px; padding: 1px 6px; }
 .value-editor-refused { opacity: 0.7; }
 .value-editor-refusal { font-size: 12px; color: var(--secondary-text); white-space: normal; }
-.palette { width: 420px; }
-.palette ul { max-height: 320px; }
-.palette li { display: flex; flex-direction: column; padding: 3px 6px; cursor: pointer; white-space: normal; font-family: var(--vscode-font-family, sans-serif); }
-.palette li.active { background: var(--vscode-list-activeSelectionBackground, #094771); color: var(--vscode-list-activeSelectionForeground, #fff); }
-.palette li.palette-heading { cursor: default; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--secondary-text); padding-top: 6px; }
-.palette-label { overflow-wrap: anywhere; }
-.palette-detail { color: var(--secondary-text); font-size: 12px; overflow-wrap: anywhere; }
 .frame { position: absolute; left: 0; top: 0; z-index: 0; border: 1px dashed color-mix(in srgb, var(--vscode-foreground) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent); box-sizing: border-box; pointer-events: none; }
 .frame { --ns: hsl(var(--hue, 210) calc(var(--ns-saturation) * var(--chroma, 1)) var(--ns-lightness)); }
 .frame.frame-ability, .frame.frame-weaponSet { border-color: var(--ns); }
@@ -260,7 +247,6 @@ button.danger { border: 1px solid var(--vscode-errorForeground, #c33); padding: 
 .wiring, .wiring * { cursor: crosshair; }
 .wiring .node.drop-refused, .wiring .node.drop-refused * { cursor: not-allowed; }
 .wire-hint { position: absolute; z-index: 12; max-width: 280px; padding: 3px 6px; border-radius: 4px; font-size: 12px; pointer-events: none; white-space: normal; background: var(--vscode-editorHoverWidget-background, #252526); color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-errorForeground, #f48771); }
-.palette-badge { margin-left: 6px; font-size: 10px; padding: 0 4px; border-radius: 3px; border: 1px solid currentColor; text-transform: uppercase; letter-spacing: 0.04em; vertical-align: 1px; }
 .choice-menu { width: auto; min-width: 200px; max-width: 320px; }
 .picker.previewing { width: 640px; }
 .picker-body { display: flex; gap: 8px; align-items: stretch; }
@@ -272,7 +258,6 @@ button.danger { border: 1px solid var(--vscode-errorForeground, #c33); padding: 
 .field-control input[type="number"] { width: 7em; }
 .field-control .field-slider { width: 8em; padding: 0; accent-color: var(--vscode-focusBorder, #007fd4); }
 .field-control .field-unit, .field-control .field-axis { font-size: 12px; color: var(--secondary-text); }
-.field-control .field-picker { width: 2.4em; height: 1.8em; padding: 0 1px; cursor: pointer; background: none; }
 .field-control .field-channels { font-family: var(--vscode-editor-font-family, monospace); }
 .field-coord input[type="number"], .field-coord input[type="text"] { width: 5em; }
 .field-flags { width: 100%; }

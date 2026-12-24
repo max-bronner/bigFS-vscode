@@ -1,4 +1,4 @@
-export type SynthParameter = { type: number; text: string } | { coord: [number, number, number] };
+export type SynthParameter = { type: number; text: string; int?: number; real?: number } | { coord: [number, number, number] };
 
 export interface SynthCall {
   name: string;
@@ -92,8 +92,8 @@ export const buildScriptedMap = (spec: SynthScriptedMap): Uint8Array => {
           parameter.coord.forEach(inner.f32);
         } else {
           inner.u32(parameter.type);
-          inner.u32(0);
-          inner.f32(0);
+          inner.u32(parameter.int ?? 0);
+          inner.f32(parameter.real ?? 0);
           inner.str(parameter.text);
         }
       }

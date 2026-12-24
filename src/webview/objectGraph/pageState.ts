@@ -9,9 +9,8 @@ import { NO_FACTS } from '../../game/objects/objectFacts';
 import type { OverviewFacts } from '../../game/objects/objectFacts';
 import type { VsCodeApi } from '../shared/vscodeApi';
 import { element } from '../shared/element';
-import type { NamePicker } from './namePicker';
-
-export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+import type { NamePicker } from '../shared/plane/namePicker';
+import { SVG_NAMESPACE } from '../shared/plane/wirePath';
 
 export interface ViewState {
   isHidingSounds: boolean;

@@ -26,6 +26,11 @@ varying vec3 vToEye;
 // The environment mappers of w3d-format.md: a normal or reflection vector read
 // as a coordinate, in camera space or, for the WS ones, in world space
 vec2 generateUv(int mapper, vec2 stored) {
+  if (mapper == 3) {
+    // SCREEN: the projected vertex as a coordinate, V down as the screen is
+    vec4 clip = viewProjection * vec4(position + offset, 1.0);
+    return vec2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+  }
   if (mapper != 1 && mapper != 2 && mapper != 12 && mapper != 13) return stored;
   vec3 unit = normalize(normal);
   vec3 reflection = reflect(normalize(position + offset - eye), unit);
@@ -95,12 +100,17 @@ uniform vec3 materialEmissive;
 uniform float materialAlpha;
 uniform bool unlit;
 uniform bool modulate2x;
+uniform bool addsLighting;
 uniform bool ambientFromVertex;
 uniform bool diffuseFromVertex;
 uniform bool vertexIsLit;
 uniform bool vertexMultiplies;
 uniform vec3 vertexScale;
 uniform float vertexAlphaScale;
+uniform float pointLightRadius;
+uniform vec3 pointLightPosition;
+uniform vec3 pointLightDiffuse;
+uniform vec3 pointLightAmbient;
 const float SCENE_AMBIENT = 0.35;
 const float SCENE_LIGHT = 0.65;
 vec3 combineColour(vec3 local, vec3 other, float localAlpha, float otherAlpha) {
@@ -189,10 +199,18 @@ void main() {
   vec3 shaded = modulate2x
     ? clamp(base.rgb * clamp(lit, 0.0, 1.0) * 2.0, 0.0, 1.0)
     : base.rgb * lit;
+  if (addsLighting) shaded = clamp(base.rgb + lit, 0.0, 1.0);
   if (vertexMultiplies) shaded *= vertexColour;
   if (hasNormals && dot(unit, lightDirection) > 0.0) {
     vec3 halfway = normalize(lightDirection + normalize(vToEye));
     shaded += specularColour * SCENE_LIGHT * pow(max(dot(unit, halfway), 0.0), shininess);
+  }
+  if (pointLightRadius > 0.0 && !unlit) {
+    vec3 toLight = pointLightPosition - vPosition;
+    float away = length(toLight);
+    float reach = clamp(1.0 - away / pointLightRadius, 0.0, 1.0);
+    float facing = hasNormals && away > 0.0 ? max(dot(unit, toLight / away), 0.0) : 1.0;
+    shaded += base.rgb * (pointLightDiffuse * facing + pointLightAmbient) * reach * reach;
   }
   if (hasHouseMask) {
     vec4 mask = texture2D(houseMaskTex, vUv);

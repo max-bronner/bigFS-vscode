@@ -47,6 +47,7 @@ const start = () => {
     getHits: () => hits,
     pointAt: (event) => [event.offsetX, event.offsetY],
     findInstanceAt: () => undefined,
+    describe: () => '',
     inspect: () => {},
     render: () => {},
   });

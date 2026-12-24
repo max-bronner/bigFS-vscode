@@ -1,3 +1,4 @@
+import type { RiverForm } from '../archetypes/archetypeTypes';
 import type { WorldPoint } from '../layoutAnchors';
 
 export interface CourseStation {
@@ -11,6 +12,7 @@ export interface WaterCourse {
   kind: 'river' | 'stream';
   stations: CourseStation[];
   endsInLake: boolean;
+  form?: RiverForm;
 }
 
 export interface LakePlan {

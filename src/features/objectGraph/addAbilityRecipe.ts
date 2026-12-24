@@ -1,6 +1,4 @@
 import * as vscode from 'vscode';
-import { planObjectBlockEdit } from '../../game/objects/objectBlockEdits';
-import { readCommandSetButtons } from '../../game/objects/objectFacts';
 import { getDefinitionNodeId, listAddableFields } from '../../game/objects/objectGraph';
 import type { BuiltObjectGraph } from '../../game/objects/objectGraph';
 import {
@@ -8,175 +6,20 @@ import {
   describeAddedAbility,
   describeEffect,
   describeNewAbility,
-  findMainFile,
   isObjectStructure,
   nameAbility,
   pickButtonImage,
   planAbilityRecipe,
   readObjectValue,
 } from '../../game/objects/planAbilityRecipe';
-import type { AbilityRecipeEffect, CommandSetSlot } from '../../game/objects/planAbilityRecipe';
-import { describePlacement, suggestCopyName } from '../../game/objects/planDefinitionCopy';
-import type { CopyTarget, PlacementHolder } from '../../game/objects/planDefinitionCopy';
-import { getTargetPrefix } from './writeTarget';
-import { getTargetUri } from '../../services/archives/writeTargets';
-import type { WriteTarget } from '../../services/archives/writeTargets';
-import { getGamePath } from '../../services/archives/findFileVersions';
-import { checkTargetName, describeTakenNames, pickWriteTarget, readPlacementHolder, suggestFreeLabel } from './copyDefinitionIntoMod';
-import { openModGame, readCopyTarget } from '../../services/archives/modGame';
-import { writeModEdits } from '../../services/archives/writeModEdits';
-import type { CopyOutcome, CopyServices } from './copyDefinitionIntoMod';
-import { readEntryText } from '../../services/ini/archiveText';
-import type { ParsedFile } from '../../services/ini/workspaceText';
-import { createDefinitionFinder } from '../../services/ini/definitionLookups';
+import type { AbilityRecipeEffect } from '../../game/objects/planAbilityRecipe';
+import { getTargetPrefix } from '../../services/definitions/writeTarget';
+import { checkTargetName, pickWriteTarget } from '../../services/definitions/copyDefinitionIntoMod';
+import { openModGame } from '../../services/archives/modGame';
+import type { CopyOutcome, CopyServices } from '../../services/definitions/copyDefinitionIntoMod';
+import { askRecipeName, createTargetReader, findDefinitionFile, findRecipeObject, readRecipeObject, refuse, writeRecipe } from './recipeTargets';
 
 const NEW_POWER_ENUM = 'SPECIAL_WOUND_ARROW';
-
-const refuse = (reason: string): CopyOutcome => ({ kind: 'refused', reason });
-
-export type ModGame = Awaited<ReturnType<typeof openModGame>>;
-
-export const readDocument = async (parses: CopyServices['parses'], uri: vscode.Uri) => {
-  const document = await vscode.workspace.openTextDocument(uri);
-  const version = document.version;
-  const lines = document.getText().split(/\r?\n/);
-  const isCurrent = (file: ParsedFile | undefined): file is ParsedFile =>
-    file?.lines.length === lines.length && file.lines.every((line, at) => line === lines[at]);
-  let file = await parses.getFile(uri);
-
-  if (!isCurrent(file)) {
-    parses.delete(uri);
-    file = await parses.getFile(uri);
-  }
-  return isCurrent(file) && document.version === version ? { ...file, version } : undefined;
-};
-
-export const readLabelsTarget = async (
-  { archives, index }: CopyServices,
-  mod: WriteTarget,
-  game: ModGame,
-  from: vscode.Uri,
-  label: string | undefined,
-): Promise<{ placement: string; target: CopyTarget; holder: PlacementHolder } | string | undefined> => {
-  const table = label ? index.findString(label, from) : undefined;
-  const placement = table && getGamePath(archives, table.uri);
-
-  if (!table || !placement) {
-    return undefined;
-  }
-
-  const holder = await readPlacementHolder(game.root, placement, game.isModFile);
-  const isModTable = archives.loadOrder.findSource(table.uri)?.id === mod.source.id && !archives.isReadOnlyUri(table.uri);
-
-  if (holder.kind === 'mod' || isModTable) {
-    const target = await readCopyTarget(mod, game, placement);
-
-    return typeof target === 'string' ? target : { placement, target, holder: { kind: 'mod' } };
-  }
-  if (!mod.archive && mod.source.baseUri.scheme !== 'file') {
-    return vscode.l10n.t('{0} is not a folder on disk', mod.label);
-  }
-
-  const lines = (await readEntryText(table.uri)).split(/\r?\n/);
-
-  return {
-    placement,
-    target: { kind: 'create', uri: getTargetUri(mod, placement).toString(), lines, holdsDefinition: false },
-    holder: { kind: 'game', lineCount: lines.length },
-  };
-};
-
-export const findDefinitionFile = ({ archives, index }: CopyServices, namespace: string): string | undefined =>
-  findMainFile(index.getNames(namespace).flatMap((each) => index.findDefinitions(namespace, each).map((definition) => getGamePath(archives, definition.uri))));
-
-export const createTargetReader = (mod: WriteTarget, game: ModGame) => {
-  const targets: { placement: string; target: CopyTarget }[] = [];
-  const read = async (placement: string, sourceUri?: vscode.Uri) => {
-    const known = targets.find((each) => each.placement === placement);
-
-    if (known) {
-      return known.target;
-    }
-
-    const target = await readCopyTarget(mod, game, placement, sourceUri);
-
-    if (typeof target !== 'string') {
-      targets.push({ placement, target });
-    }
-    return target;
-  };
-
-  return { read, targets };
-};
-
-export const readRecipeCommandSet = async (
-  { archives, index, parses }: CopyServices,
-  built: BuiltObjectGraph,
-  from: vscode.Uri,
-  objectFile: { lines: readonly string[]; version: number },
-  prefix: string,
-  readTarget: (placement: string, sourceUri?: vscode.Uri) => Promise<CopyTarget | string>,
-): Promise<CommandSetSlot | CopyOutcome> => {
-  const { graph, snapshots } = built;
-  const commandSetRow = graph.nodes[0]?.rows.find((row) => row.keyword.toLowerCase() === 'commandset');
-  const commandSet = graph.nodes.find((node) => node.id === commandSetRow?.ports[0]?.target);
-
-  if (!commandSetRow || !commandSet?.place) {
-    return refuse(vscode.l10n.t('{0} names no command set the graph could load', graph.name));
-  }
-
-  const setUri = vscode.Uri.parse(commandSet.place.uri);
-
-  if (!commandSet.place.isReadOnly) {
-    const file = await readDocument(parses, setUri);
-    const block = file?.parsed.blocks.find((each) => each.startLine === commandSet.place!.line);
-
-    if (!file || !block) {
-      return { kind: 'stale' };
-    }
-    return { kind: 'edit', uri: setUri.toString(), version: file.version, lines: file.lines, startLine: block.startLine, endLine: block.endLine };
-  }
-
-  const placement = getGamePath(archives, setUri);
-  const seen = snapshots[commandSet.id];
-
-  if (!placement || !seen) {
-    return refuse(vscode.l10n.t('{0} is not at a path the game loads', commandSet.place.path));
-  }
-
-  const target = await readTarget(placement, setUri);
-
-  if (typeof target === 'string') {
-    return refuse(target);
-  }
-  return {
-    kind: 'copy',
-    name: suggestCopyName(commandSet.title, prefix, (each) => index.findDefinitions('CommandSet', each).length > 0),
-    definition: { lines: seen.lines, startLine: 0, endLine: seen.lines.length - 1 },
-    target,
-    rewired: [{ uri: from.toString(), version: objectFile.version, lines: objectFile.lines, ports: commandSetRow.ports.slice(0, 1) }],
-  };
-};
-
-export const listWholeCopies = async (
-  game: ModGame,
-  targets: readonly { placement: string }[],
-  labels: { placement: string; holder: PlacementHolder } | undefined,
-): Promise<string[]> => {
-  const copies: string[] = [];
-
-  for (const { placement } of targets) {
-    const holder = await readPlacementHolder(game.root, placement, game.isModFile);
-
-    if (holder.kind === 'game') {
-      copies.push(describePlacement(placement, holder));
-    }
-  }
-  if (labels?.holder.kind === 'game') {
-    copies.push(describePlacement(labels.placement, labels.holder));
-  }
-  return copies;
-};
 
 export const addAbilityRecipe = async (
   services: CopyServices,
@@ -184,74 +27,51 @@ export const addAbilityRecipe = async (
   from: vscode.Uri,
   asked: { name?: string; effect?: AbilityRecipeEffect['kind'] } = {},
 ): Promise<CopyOutcome> => {
-  const { index, parses } = services;
-  const { graph, snapshots } = built;
-  const object = graph.nodes[0];
   const { name } = asked;
   const isAsking = name === undefined;
+  const found = findRecipeObject(built, (title) => vscode.l10n.t("{0} names no command set the graph could load, which the ability's button goes into", title));
 
-  if (!object?.place || object.place.isReadOnly) {
-    return refuse(
-      object?.title
-        ? vscode.l10n.t('{0} is read-only: edit it in your mod first', object.title)
-        : vscode.l10n.t('The object is read-only: edit it in your mod first'),
-    );
+  if (!('object' in found)) {
+    return found;
   }
-
-  const commandSetRow = object.rows.find((row) => row.keyword.toLowerCase() === 'commandset');
-  const commandSet = graph.nodes.find((node) => node.id === commandSetRow?.ports[0]?.target);
-
-  if (!commandSetRow || !commandSet?.place) {
-    return refuse(vscode.l10n.t("{0} names no command set the graph could load, which the ability's button goes into", object.title));
-  }
-
+  const { object, commandSet } = found;
   const picked = await pickWriteTarget(services, from, isAsking);
 
   if (!('mod' in picked)) {
     return picked;
   }
-
   const { mod } = picked;
   const prefix = getTargetPrefix(mod);
-  const describeTaken = (base: string) => {
-    const { power, button, textLabel, modifier } = nameAbility(base);
-
-    return (
-      describeTakenNames(services, [
-        ['SpecialPower', power],
-        ['CommandButton', button],
-        ['ModifierList', modifier],
-      ]) ?? (index.findString(textLabel, from) !== undefined ? vscode.l10n.t('{0} already exists in a string table', textLabel) : undefined)
-    );
-  };
-  const check = (plain: string) => {
-    const base = deriveAbilityName(prefix, object.title, plain);
-
-    return !base ? vscode.l10n.t('Give it a name with a letter or a digit') : describeTaken(base);
-  };
-  const typed =
-    name ??
-    (await vscode.window.showInputBox({
+  const plain = await askRecipeName(
+    services,
+    from,
+    object.title,
+    prefix,
+    {
       title: vscode.l10n.t('Add an ability to {0}', object.title),
       prompt: vscode.l10n.t('What the ability is called, as players read it on its button'),
       placeHolder: vscode.l10n.t('War Cry'),
-      value: suggestFreeLabel(vscode.l10n.t('New Ability'), (label) => check(label) !== undefined),
-      validateInput: (value) => {
-        const problem = check(value);
-        const { power, button } = nameAbility(deriveAbilityName(prefix, object.title, value));
+      suggested: vscode.l10n.t('New Ability'),
+      names: (base) => {
+        const { power, button, textLabel, modifier } = nameAbility(base);
 
-        return problem ?? { message: vscode.l10n.t('Writes {0} and {1}', power, button), severity: vscode.InputBoxValidationSeverity.Info };
+        return {
+          definitions: [
+            ['SpecialPower', power],
+            ['CommandButton', button],
+            ['ModifierList', modifier],
+          ],
+          textLabel,
+          shown: [power, button],
+        };
       },
-    }));
+    },
+    name,
+  );
 
-  if (!typed?.trim()) {
-    return { kind: 'cancelled' };
+  if (typeof plain !== 'string') {
+    return plain;
   }
-  if (check(typed)) {
-    return refuse(check(typed)!);
-  }
-
-  const plain = typed.trim();
   const effect = isAsking
     ? (
         await vscode.window.showQuickPick(
@@ -311,48 +131,26 @@ export const addAbilityRecipe = async (
     return refuse(held);
   }
 
-  const displayName = readObjectValue(graph, 'DisplayName')?.split(/\s+/)[0];
-  const labels = await readLabelsTarget(services, mod, game, from, displayName);
+  const read = await readRecipeObject(services, built, from, { mod, game, prefix, read: readTarget }, commandSet, 'SpecialPowerModule');
 
-  if (typeof labels === 'string') {
-    return refuse(labels);
+  if (!('slot' in read)) {
+    return read;
   }
+  const { labels, objectFile, module, slot, buttons, unit } = read;
 
-  const objectFile = await readDocument(parses, from);
-
-  if (!objectFile) {
+  if (!module) {
     return { kind: 'stale' };
   }
-
-  const module = planObjectBlockEdit(objectFile.lines, objectFile.parsed, snapshots[object.id], {
-    kind: 'addModule',
-    slot: 'Behavior',
-    moduleType: 'SpecialPowerModule',
-  });
-
-  if (module.kind !== 'edit') {
-    return module.kind === 'stale' ? { kind: 'stale' } : refuse(module.reason);
-  }
-
-  const slot = await readRecipeCommandSet(services, built, from, objectFile, prefix, readTarget);
-
-  if (slot.kind !== 'edit' && slot.kind !== 'copy') {
-    return slot;
-  }
-
-  const findText = (label: string) => index.findString(label, from)?.text;
-  const buttons = await readCommandSetButtons(commandSet, createDefinitionFinder(index, parses, from), findText);
-  const unit = (displayName && findText(displayName)) || object.title;
   const planned = planAbilityRecipe({
     name: base,
-    module: { uri: from.toString(), version: objectFile.version, edit: module.edit },
+    module: { uri: from.toString(), version: objectFile.version, edit: module },
     powerTarget,
     buttonTarget,
     commandSet: slot,
-    slots: listAddableFields(graph, commandSet).filter((field) => /^\d+$/.test(field)),
-    isStructure: isObjectStructure(graph),
+    slots: listAddableFields(built.graph, commandSet).filter((field) => /^\d+$/.test(field)),
+    isStructure: isObjectStructure(built.graph),
     powerEnum: NEW_POWER_ENUM,
-    buttonImage: pickButtonImage(buttons, readObjectValue(graph, 'ButtonImage')),
+    buttonImage: pickButtonImage(buttons, readObjectValue(built.graph, 'ButtonImage')),
     labels: labels && { target: labels.target, text: plain, description: describeNewAbility(plain, unit) },
     effect: modifierTarget && { kind: 'boost', target: modifierTarget },
   });
@@ -361,21 +159,15 @@ export const addAbilityRecipe = async (
     return refuse(planned);
   }
 
-  const wholeCopies = await listWholeCopies(game, targets, labels);
-
-  if (isAsking && wholeCopies.length) {
-    const answer = await vscode.window.showWarningMessage(
-      vscode.l10n.t('Add the ability {0} to {1}?', plain, object.title),
-      { modal: true, detail: vscode.l10n.t('Writing it into the mod {0}.', wholeCopies.join('; ')) },
-      vscode.l10n.t('Add'),
-    );
-
-    if (!answer) {
-      return { kind: 'cancelled' };
-    }
-  }
-
-  const written = await writeModEdits(services, mod, planned.edits, vscode.l10n.t('Add the ability {0}', plain), isAsking);
+  const written = await writeRecipe(
+    services,
+    mod,
+    game,
+    { targets, labels },
+    planned.edits,
+    { question: vscode.l10n.t('Add the ability {0} to {1}?', plain, object.title), undoLabel: vscode.l10n.t('Add the ability {0}', plain) },
+    isAsking,
+  );
 
   if (written !== 'applied') {
     return written;
@@ -394,7 +186,7 @@ export const addAbilityRecipe = async (
       effect && { kind: effect, modifier: nameAbility(base).modifier },
     ),
     edits: planned.edits,
-    flash: { uri: from.toString(), line: module.edit.line },
+    flash: { uri: from.toString(), line: module.line },
     node: getDefinitionNodeId('SpecialPower', nameAbility(base).power),
   };
 };

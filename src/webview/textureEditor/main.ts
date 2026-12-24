@@ -1,4 +1,6 @@
 import { l10n } from '../../core/l10n';
+import { createActionMenu } from '../shared/createActionMenu';
+import { createZoomControl } from '../shared/createZoomControl';
 import type { RgbaImage } from '../../formats/texture/textureTools';
 import { measureWrapSeams } from '../../game/textureEditing/measureWrapSeams';
 import type { TextureOperation } from '../../game/textureEditing/runTextureOperation';
@@ -45,26 +47,71 @@ const createBarButton = (text: string, title: string, onClick: () => void): HTML
 
 const undoButton = createBarButton(l10n.t('Undo'), l10n.t('Undo the last edit (Ctrl+Z)'), () => step('undo'));
 const redoButton = createBarButton(l10n.t('Redo'), l10n.t('Redo the edit undone (Ctrl+Y)'), () => step('redo'));
-const modeButtons: [ViewMode, number, HTMLButtonElement][] = [
-  ['tiles', 1, createBarButton('1×1', l10n.t('The texture once'), () => setView({ mode: 'tiles', tiles: 1 }))],
-  ['tiles', 2, createBarButton('2×2', l10n.t('The texture repeated two by two'), () => setView({ mode: 'tiles', tiles: 2 }))],
-  ['tiles', 3, createBarButton('3×3', l10n.t('The texture repeated three by three'), () => setView({ mode: 'tiles', tiles: 3 }))],
-  ['afar', 8, createBarButton(l10n.t('From Afar'), l10n.t('The texture repeated eight by eight and shown small, as a field of it looks from the camera: a repeat that shows here shows in the game'), () => setView({ mode: 'afar' }))],
-  ['blend', 0, createBarButton(l10n.t('Blend'), l10n.t('The texture meeting the reference picked in the Match tab with a soft edge one cell wide, at the game’s scale of 64 texture pixels a cell, as terrain blends on a map'), () => setView({ mode: 'blend' }))],
+const VIEW_MODES: { mode: ViewMode; tiles: number; label: string; title: string }[] = [
+  { mode: 'tiles', tiles: 1, label: '1×1', title: l10n.t('The texture once') },
+  { mode: 'tiles', tiles: 2, label: '2×2', title: l10n.t('The texture repeated two by two') },
+  { mode: 'tiles', tiles: 3, label: '3×3', title: l10n.t('The texture repeated three by three') },
+  {
+    mode: 'afar',
+    tiles: 8,
+    label: l10n.t('From afar'),
+    title: l10n.t('The texture repeated eight by eight and shown small, as a field of it looks from the camera: a repeat that shows here shows in the game'),
+  },
+  {
+    mode: 'blend',
+    tiles: 0,
+    label: l10n.t('Blend'),
+    title: l10n.t('The texture meeting the reference picked in the Match tab with a soft edge one cell wide, at the game’s scale of 64 texture pixels a cell, as terrain blends on a map'),
+  },
 ];
-const offsetButton = createBarButton(l10n.t('Half Offset'), l10n.t('Show the texture wrapped by half its size, so its seams lie in the middle'), () => setView({ isOffset: !view.settings.isOffset }));
-const seamsButton = createBarButton(l10n.t('Seams'), l10n.t('Light up in red where neighbouring pixels differ far more than usual, which a seam does'), () => setView({ showSeams: !view.settings.showSeams }));
+const isShown = ({ mode, tiles }: (typeof VIEW_MODES)[number]) => view.settings.mode === mode && (mode !== 'tiles' || view.settings.tiles === tiles);
+const tilesMenu = createActionMenu(l10n.t('Tiles'), l10n.t('How the texture is laid out, and its seams shown'), () => [
+  ...VIEW_MODES.map((each) => ({
+    label: each.label,
+    title: each.title,
+    isChecked: isShown(each),
+    isDisabled: each.mode === 'blend' && !matchTool.getBlendPartner(),
+    keepsOpen: true,
+    onSelect: () => setView({ mode: each.mode, tiles: each.tiles || view.settings.tiles }),
+  })),
+  {
+    label: l10n.t('Half offset'),
+    title: l10n.t('Show the texture wrapped by half its size, so its seams lie in the middle'),
+    isChecked: view.settings.isOffset,
+    isSeparated: true,
+    keepsOpen: true,
+    onSelect: () => setView({ isOffset: !view.settings.isOffset }),
+  },
+  {
+    label: l10n.t('Seams'),
+    title: l10n.t('Light up in red where neighbouring pixels differ far more than usual, which a seam does'),
+    isChecked: view.settings.showSeams,
+    keepsOpen: true,
+    onSelect: () => setView({ showSeams: !view.settings.showSeams }),
+  },
+]);
 const channelSelect = element('select');
-const fitButton = createBarButton(l10n.t('Fit'), l10n.t('Fit the view'), () => setView({ zoom: 0 }));
-const actualButton = createBarButton('100%', l10n.t('One screen pixel a texture pixel'), () => setView({ zoom: 1 }));
-const zoomOut = createBarButton('−', l10n.t('Zoom out'), () => setView({ zoom: Math.max(1 / MAX_ZOOM, view.getScale() / 2) }));
-const zoomIn = createBarButton('+', l10n.t('Zoom in'), () => setView({ zoom: Math.min(MAX_ZOOM, view.getScale() * 2) }));
+const zoom = createZoomControl({
+  getScale: () => view.getScale(),
+  setScale: (scale) => setView({ zoom: scale }),
+  fit: () => setView({ zoom: 0 }),
+  isFitted: () => view.settings.zoom === 0,
+  min: 1 / MAX_ZOOM,
+  max: MAX_ZOOM,
+});
 const originalButton = createBarButton(l10n.t('Original'), l10n.t('Show the texture without the preview, to compare'), () => {
   state.showsOriginal = !state.showsOriginal;
   redraw();
 });
-const saveButton = createBarButton(l10n.t('Save'), l10n.t('Write the texture in its own format (Ctrl+S); a texture the game ships is written into a mod you pick'), () => vscode.postMessage({ kind: 'save' }));
-const saveAsButton = createBarButton(l10n.t('Save As…'), l10n.t('Write the texture to another file, as TGA, DDS or PNG'), () => vscode.postMessage({ kind: 'saveAs' }));
+const saveMenu = createActionMenu(l10n.t('Save'), l10n.t('Write the texture in its own format, or to another file'), () => [
+  {
+    label: l10n.t('Save'),
+    key: 'Ctrl+S',
+    title: l10n.t('Write the texture in its own format (Ctrl+S); a texture the game ships is written into a mod you pick'),
+    onSelect: () => vscode.postMessage({ kind: 'save' }),
+  },
+  { label: l10n.t('Save As…'), key: 'Ctrl+Shift+S', title: l10n.t('Write the texture to another file, as TGA, DDS or PNG'), onSelect: () => vscode.postMessage({ kind: 'saveAs' }) },
+]);
 const status = element('span', undefined, 'status');
 const busy = element('span', l10n.t('Working…'), 'busy');
 const problem = element('span', undefined, 'problem');
@@ -123,24 +170,21 @@ const group = (...children: HTMLElement[]) => {
 
 undoButton.id = 'undo';
 redoButton.id = 'redo';
-saveButton.id = 'save';
+saveMenu.button.id = 'save';
 applyButton.id = 'apply';
 previewButton.id = 'preview';
-offsetButton.id = 'offset';
-seamsButton.id = 'seams';
 originalButton.id = 'original';
 topbar.append(
   group(undoButton, redoButton),
-  group(...modeButtons.map(([, , button]) => button)),
-  group(offsetButton, seamsButton, channelSelect),
-  group(fitButton, actualButton, zoomOut, zoomIn),
-  group(originalButton),
+  group(tilesMenu.element, channelSelect),
+  group(zoom.element, originalButton),
   problem,
-  group(saveButton, saveAsButton),
+  saveMenu.element,
 );
 const body = element('div', undefined, 'body');
 
 body.append(view.element, side);
+zoom.bindWheel(view.element);
 root.append(topbar, body, status);
 
 const getShown = (): RgbaImage | undefined => (state.showsOriginal ? undefined : state.preview) ?? state.history?.current;
@@ -170,22 +214,16 @@ const redraw = () => {
   const partner = matchTool.getBlendPartner();
   const { settings } = view;
 
-  for (const [mode, tiles, button] of modeButtons) {
-    button.setAttribute('aria-pressed', String(settings.mode === mode && (mode !== 'tiles' || settings.tiles === tiles)));
-  }
-  modeButtons[4][2].disabled = !partner;
-  offsetButton.setAttribute('aria-pressed', String(settings.isOffset));
-  seamsButton.setAttribute('aria-pressed', String(settings.showSeams));
+  const mode = VIEW_MODES.find(isShown);
+
+  tilesMenu.setLabel(mode?.mode === 'tiles' ? l10n.t('Tiles {0}', mode.label) : (mode?.label ?? l10n.t('Tiles')));
   originalButton.setAttribute('aria-pressed', String(state.showsOriginal));
   originalButton.disabled = !state.preview;
-  fitButton.setAttribute('aria-pressed', String(settings.zoom === 0));
-  actualButton.setAttribute('aria-pressed', String(settings.zoom === 1));
   undoButton.disabled = !state.history?.canUndo;
   redoButton.disabled = !state.history?.canRedo;
   applyButton.disabled = !state.preview;
   previewButton.disabled = !state.history || !activeTool.getOperation();
-  saveButton.disabled = !state.history;
-  saveAsButton.disabled = !state.history;
+  saveMenu.button.disabled = !state.history;
   busy.hidden = !runner.isBusy;
   problem.textContent = state.error;
   for (const button of tabButtons) {
@@ -195,6 +233,7 @@ const redraw = () => {
     view.show(shown, settings.mode === 'blend' ? partner?.image : undefined);
     status.textContent = describeShown(shown);
   }
+  zoom.refresh();
 };
 
 const setView = (changed: Partial<TileViewSettings>) => {

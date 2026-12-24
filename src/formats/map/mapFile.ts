@@ -124,9 +124,41 @@ export interface MapTriggerArea {
   trailing: number;
 }
 
+export interface MapScriptParameter {
+  type: number;
+  int: number;
+  real: number;
+  text: string;
+  position?: [number, number, number];
+}
+
+export interface MapScriptCallRecord {
+  version: number;
+  ordinal: number;
+  nameKey: number;
+  values: MapScriptParameter[];
+  trailer: number[];
+}
+
 export interface MapScriptCall {
   name: string;
   parameters: string[];
+  enabled?: boolean;
+  record?: MapScriptCallRecord;
+}
+
+export interface MapScriptSequence {
+  runSequentially: boolean;
+  loop: boolean;
+  loopCount: number;
+  targetIsUnit: boolean;
+  target: string;
+  phases?: string;
+}
+
+export interface MapScriptRecord {
+  version: number;
+  orVersions?: number[];
 }
 
 export type MapScriptNode =
@@ -137,19 +169,25 @@ export type MapScriptNode =
       activeAt: number;
       subroutine: boolean;
       children: MapScriptNode[];
+      record?: MapScriptRecord;
     }
   | {
       kind: 'script';
       name: string;
       comment: string;
+      conditionComment?: string;
+      actionComment?: string;
       active: boolean;
       activeAt: number;
       oneShot: boolean;
       difficulties: string[];
       subroutine: boolean;
+      delaySeconds?: number;
+      sequence?: MapScriptSequence;
       conditions: MapScriptCall[][];
       actions: MapScriptCall[];
       actionsFalse: MapScriptCall[];
+      record?: MapScriptRecord;
     };
 
 const CONTAINERS = new Set([
@@ -159,6 +197,8 @@ const CONTAINERS = new Set([
   'ScriptList',
   'OrCondition',
 ]);
+
+const COORD3D = 16;
 
 const PREFIXED = new Set(['ScriptGroup', 'Script']);
 
@@ -704,31 +744,52 @@ const readCall = (
   names: Map<number, string>,
 ): MapScriptCall => {
   const data = createMapReader(body, chunk.start, chunk.end);
-
-  data.u32();
-
-  const key = data.u32();
+  const ordinal = data.u32() | 0;
+  const nameKey = data.u32() >>> 8;
   const parameters: string[] = [];
+  const values: MapScriptParameter[] = [];
 
   for (let count = data.u32() | 0; count > 0; count--) {
     const type = data.u32() | 0;
 
-    if (type === 16) {
-      parameters.push(
-        `(${[data.f32(), data.f32(), data.f32()].map((value) => Math.round(value * 10) / 10).join(', ')})`,
-      );
+    if (type === COORD3D) {
+      const position: [number, number, number] = [data.f32(), data.f32(), data.f32()];
+
+      values.push({ type, int: 0, real: 0, text: '', position });
+      parameters.push(`(${position.map((value) => Math.round(value * 10) / 10).join(', ')})`);
     } else {
       const int = data.i32();
       const real = data.f32();
       const text = readString(data);
 
+      values.push({ type, int, real, text });
       parameters.push(
         text || (real ? String(Math.round(real * 1000) / 1000) : String(int)),
       );
     }
   }
 
-  return { name: names.get(key >>> 8) ?? `#${key >>> 8}`, parameters };
+  const trailer = Array.from(data.bytes(data.remaining));
+
+  return {
+    name: names.get(nameKey) ?? `#${nameKey}`,
+    parameters,
+    enabled: trailer.length < 4 || trailer.slice(0, 4).some((byte) => byte !== 0),
+    record: { version: chunk.version, ordinal, nameKey, values, trailer },
+  };
+};
+
+const readSequence = (data: ByteReader, version: number): MapScriptSequence | undefined => {
+  if (version < 3) {
+    return undefined;
+  }
+  const runSequentially = data.u8() !== 0;
+  const loop = data.u8() !== 0;
+  const loopCount = data.i32();
+  const targetIsUnit = data.u8() !== 0;
+  const target = readString(data);
+
+  return { runSequentially, loop, loopCount, targetIsUnit, target, ...(version >= 4 ? { phases: readString(data) } : {}) };
 };
 
 const readScriptNodes = (
@@ -753,6 +814,7 @@ const readScriptNodes = (
           activeAt,
           subroutine,
           children: readScriptNodes(chunk.children ?? [], body, names),
+          record: { version: chunk.version },
         },
       ];
     }
@@ -763,21 +825,24 @@ const readScriptNodes = (
 
     const name = readString(data);
     const comment = readString(data);
-
-    readString(data);
-    readString(data);
-
+    const conditionComment = readString(data);
+    const actionComment = readString(data);
     const activeAt = data.offset;
     const [active, oneShot, easy, normal, hard, subroutine] = [
       0, 1, 2, 3, 4, 5,
     ].map(() => data.u8() !== 0);
+    const delaySeconds = data.i32();
+    const sequence = readSequence(data, chunk.version);
     const children = chunk.children ?? [];
+    const orChunks = children.filter((child) => child.name === 'OrCondition');
 
     return [
       {
         kind: 'script',
         name,
         comment,
+        conditionComment,
+        actionComment,
         active,
         activeAt,
         oneShot,
@@ -787,19 +852,20 @@ const readScriptNodes = (
           hard && 'hard',
         ].filter((value): value is string => Boolean(value)),
         subroutine,
-        conditions: children
-          .filter((child) => child.name === 'OrCondition')
-          .map((or) =>
-            (or.children ?? [])
-              .filter((child) => child.name === 'Condition')
-              .map((child) => readCall(child, body, names)),
-          ),
+        delaySeconds,
+        ...(sequence ? { sequence } : {}),
+        conditions: orChunks.map((or) =>
+          (or.children ?? [])
+            .filter((child) => child.name === 'Condition')
+            .map((child) => readCall(child, body, names)),
+        ),
         actions: children
           .filter((child) => child.name === 'ScriptAction')
           .map((child) => readCall(child, body, names)),
         actionsFalse: children
           .filter((child) => child.name === 'ScriptActionFalse')
           .map((child) => readCall(child, body, names)),
+        record: { version: chunk.version, orVersions: orChunks.map((or) => or.version) },
       },
     ];
   });

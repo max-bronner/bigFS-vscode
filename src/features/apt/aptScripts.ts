@@ -4,16 +4,26 @@ import {
   decompileBlock,
   findBlockPointers,
 } from '../../formats/apt/aptScript';
+import { findScriptSymbol, listSymbolUses, nameSymbol, readSymbolSource } from '../../formats/apt/listSymbolUses';
+import type { SymbolImporter } from '../../webview/apt/protocol';
 import type { AptDocument } from './aptDocument';
 import { createKeyedDebouncer } from '../../core/debounce';
+import { formatCount } from '../../core/messages';
+import { registerCommand } from '../../platform/commands';
 
 const CHECK_DELAY_MS = 250;
 
 export const SCRIPT_SCHEME = 'bigfs-apt-script';
 
+const SHOW_USES_COMMAND = 'bigfs.showAptSymbolUses';
+
+const NAMED_USES = 3;
+
 export interface ScriptHost {
   document(movie: string): AptDocument | undefined;
   save(document: AptDocument, block: number, text: string): Promise<number>;
+  findImporters(document: AptDocument, name: string): Promise<SymbolImporter[]>;
+  show(movie: string, symbol: number): Promise<void>;
 }
 
 const encoder = new TextEncoder();
@@ -51,6 +61,8 @@ export class AptScripts
       vscode.workspace.registerFileSystemProvider(SCRIPT_SCHEME, this, {
         isCaseSensitive: true,
       }),
+      vscode.languages.registerCodeLensProvider({ scheme: SCRIPT_SCHEME }, { provideCodeLenses: (text) => this.describeUses(text.uri) }),
+      registerCommand(SHOW_USES_COMMAND, (movie: string, symbol: number) => this.host.show(movie, symbol)),
       vscode.workspace.onDidOpenTextDocument(check),
       vscode.workspace.onDidChangeTextDocument(({ document }) =>
         checkSoon.schedule(document),
@@ -143,6 +155,45 @@ export class AptScripts
       );
     }
     return { document, block };
+  }
+
+  private async describeUses(uri: vscode.Uri): Promise<vscode.CodeLens[]> {
+    let resolved;
+
+    try {
+      resolved = this.resolve(uri);
+    } catch {
+      return [];
+    }
+
+    const { document, block } = resolved;
+    const movie = readSymbolSource(document.image.bytes, document.constFile.movieOffset);
+    const symbol = findScriptSymbol(movie, block);
+
+    if (symbol === undefined) {
+      return [];
+    }
+
+    const places = listSymbolUses(movie, symbol).map((use) => use.name ?? (use.ownerName || document.name));
+
+    for (const { name } of movie.exports.filter((each) => each.character === symbol)) {
+      for (const importer of await this.host.findImporters(document, name)) {
+        places.push(...importer.uses.map((use) => `${importer.movie}: ${use.name ?? (use.ownerName || importer.movie)}`));
+      }
+    }
+    if (!places.length) {
+      return [];
+    }
+
+    const listed = places.slice(0, NAMED_USES).join(', ') + (places.length > NAMED_USES ? ', …' : '');
+
+    return [
+      new vscode.CodeLens(new vscode.Range(0, 0, 0, 0), {
+        title: vscode.l10n.t('{0} is used in {1}: {2}', nameSymbol(movie, symbol), formatCount(places.length, vscode.l10n.t('place'), vscode.l10n.t('places')), listed),
+        command: SHOW_USES_COMMAND,
+        arguments: [document.uri.toString(), symbol],
+      }),
+    ];
   }
 
   private decompileScript(uri: vscode.Uri) {

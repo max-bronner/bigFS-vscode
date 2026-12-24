@@ -57,4 +57,32 @@ suite('Effect library', () => {
     effects.forgetTextures();
     assert.notStrictEqual(await effects.getTexture('Smoke.tga'), first);
   });
+
+  test('a file defining a system in both forms gives the block form, as the index does', async () => {
+    const effects = new library.EffectLibrary(index, undefined, near);
+    const text = ['ParticleSystem TestBoth', 'End', 'FXParticleSystem TestBoth', '  System', '  End', 'End'].join('\n');
+    const found = await effects.lookUp('TestBoth', ['FXParticleSystem', 'ParticleSystem'], text);
+
+    assert.strictEqual(found?.keyword, 'FXParticleSystem');
+  });
+
+  test('the notes on what the preview leaves out are translated', async () => {
+    const loaded = requireWithVscode({ FileType: { File: 1, Directory: 2 }, EventEmitter: class {} }, () => ({
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      effects: require('../../services/effectLibrary') as typeof import('../../services/effectLibrary'),
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      translation: require('../../core/l10n') as typeof import('../../core/l10n'),
+    }));
+    const ready = { whenReady: async () => undefined } as unknown as SageIniIndex;
+    const drawable = { name: 'TestModel', type: 'DRAWABLE', particleName: 'model.w3d', volume: { type: 'point' } };
+
+    loaded.translation.configureL10n({ '{0} draws the model {1}; shown as markers': '{0} zeichnet das Modell {1}' });
+    try {
+      const set = await new loaded.effects.EffectLibrary(ready, undefined, near).collect([drawable as never], []);
+
+      assert.deepStrictEqual(set.notes, ['TestModel zeichnet das Modell model.w3d']);
+    } finally {
+      loaded.translation.configureL10n(undefined);
+    }
+  });
 });

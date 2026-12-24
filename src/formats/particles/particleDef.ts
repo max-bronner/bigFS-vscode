@@ -1,4 +1,5 @@
-export type Vec3 = [number, number, number];
+import type { Vec3 } from '../../core/vec3';
+export type { Vec3 };
 
 export interface Range {
   low: number;

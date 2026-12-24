@@ -3,8 +3,14 @@ import type { AptMovie } from '../aptMovie';
 import type { AptEdit, EditResult } from './aptEdit';
 import { AptImage } from './aptImage';
 import { changePlacement } from './changePlacement';
+import { createRecordCopier } from './copyRecords';
 import { editRecords } from './editRecords';
-import { addFrameItem, expectItem, getTimelineFields } from './frameItems';
+import {
+  addFrameItem,
+  appendFrameItem,
+  expectItem,
+  getTimelineFields,
+} from './frameItems';
 import { encodePlaceObject } from './placeObjectWords';
 import { l10n } from '../../../core/l10n';
 
@@ -19,6 +25,7 @@ export type FrameItemEdit = Extract<
       | 'initAction'
       | 'removeObjectDepth'
       | 'placeObject'
+      | 'duplicateItem'
       | 'removeObject'
       | 'addFrameLabel'
       | 'removeItem'
@@ -89,6 +96,16 @@ export const applyFrameItemEdit = (
       );
       return {};
     }
+    case 'duplicateItem':
+      appendFrameItem(image, movie, edit.timeline, edit.frame, () => {
+        const copy = createRecordCopier(image).copyItem(edit.offset);
+
+        if (edit.change) {
+          changePlacement(image, copy, edit.change);
+        }
+        return copy;
+      });
+      return {};
     case 'removeObject':
       addFrameItem(image, movie, edit.timeline, edit.frame, [
         4,

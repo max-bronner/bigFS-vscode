@@ -1,6 +1,8 @@
 import * as assert from 'assert';
 import { parseSageIni } from '../../formats/ini/sageIniParser';
-import { findAbilityClipAt, listPhaseClips, pickAbilityPhases, planAbility } from '../../game/objects/abilityPlan';
+import { estimateEffectSeconds, findAbilityClipAt, listPhaseClips, pickAbilityPhases, planAbility } from '../../game/objects/abilityPlan';
+import type { ParticleDef } from '../../formats/particles/particleDef';
+import type { FxListDef } from '../../formats/particles/particleIni';
 import type { AbilityPlanSources } from '../../game/objects/abilityPlan';
 import { wearsNoModel } from '../../game/objects/drawStates';
 import type { ObjectAbility } from '../../game/objects/objectAbilities';
@@ -122,5 +124,32 @@ suite('Draw modules that wear no model', () => {
     assert.strictEqual(wearsNoModel(scene, 'ModuleTag_Draw', []), false);
     assert.strictEqual(wearsNoModel(scene, 'ModuleTag_Draw', ['damaged']), true);
     assert.strictEqual(wearsNoModel(readScene(CONDITIONED.map((line) => line.replace('TS_FRAME', 'None'))), 'ModuleTag_Draw', []), true);
+  });
+
+  test("an FX list's estimate counts a nugget's delay as the game converts it", () => {
+    const sources = {
+      findSystem: (name: string) =>
+        name === 'TestPuff'
+          ? ({ initialDelay: { low: 0, high: 0 }, systemLifetime: 30, lifetime: { low: 30, high: 30 } } as ParticleDef)
+          : undefined,
+      findFxList: () =>
+        ({ nuggets: [{ system: 'TestPuff', initialDelay: { low: 3000, high: 3000 } }], effects: [] }) as unknown as FxListDef,
+    } as unknown as AbilityPlanSources;
+
+    assert.strictEqual(estimateEffectSeconds(sources, { kind: 'fxList', name: 'FX_Test' }), 75 / 30);
+  });
+
+  test("an FX list's estimate takes a nugget's SystemLife and the lists it runs at a bone", () => {
+    const puff = { initialDelay: { low: 0, high: 0 }, systemLifetime: 30, lifetime: { low: 30, high: 30 } } as ParticleDef;
+    const lists: Record<string, unknown> = {
+      FX_Outer: { nuggets: [], effects: [{ fxList: 'FX_Inner' }] },
+      FX_Inner: { nuggets: [{ system: 'TestPuff', initialDelay: { low: 0, high: 0 }, systemLife: 90 }], effects: [] },
+    };
+    const sources = {
+      findSystem: (name: string) => (name === 'TestPuff' ? puff : undefined),
+      findFxList: (name: string) => lists[name] as FxListDef | undefined,
+    } as unknown as AbilityPlanSources;
+
+    assert.strictEqual(estimateEffectSeconds(sources, { kind: 'fxList', name: 'FX_Outer' }), 120 / 30);
   });
 });

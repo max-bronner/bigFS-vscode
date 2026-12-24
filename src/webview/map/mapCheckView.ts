@@ -114,14 +114,16 @@ export const showMapCheckChip = (chip: HTMLElement, checked: MapCheckReport): vo
 
   badge.hidden = !errors && !warnings;
   badge.classList.toggle('error', errors > 0);
-  chip.replaceChildren(element('span', l10n.t('Objects {0}', formatNumber(counts.total))), badge);
+  const total = counts.total === 1 ? l10n.t('1 object') : l10n.t('{0} objects', formatNumber(counts.total));
+
+  chip.replaceChildren(element('span', total), badge);
   chip.classList.toggle('over-soft', limitState === 'soft');
   chip.classList.toggle('over-hard', limitState === 'hard');
   chip.title = [
     ...COUNTED.map(([key, label]) => l10n.t('{0} {1} (soft {2}, hard {3})', label, formatNumber(counts[key]), formatNumber(held[key].soft), formatNumber(held[key].hard))),
     errors || warnings ? l10n.t('{0}, {1}: open Map check', formatCount(errors, l10n.t('error'), l10n.t('errors')), formatCount(warnings, l10n.t('warning'), l10n.t('warnings'))) : l10n.t('Map check: no problems found'),
   ].join('\n');
-  chip.setAttribute('aria-label', l10n.t('Objects {0}, {1} errors and {2} warnings; opens the map check', formatNumber(counts.total), errors, warnings));
+  chip.setAttribute('aria-label', l10n.t('{0}, {1} errors and {2} warnings; opens the map check', total, errors, warnings));
 };
 
 const SEVERITY_LABELS: Record<MapFinding['severity'], string> = { error: l10n.t('Error'), warning: l10n.t('Warning'), note: l10n.t('Note') };

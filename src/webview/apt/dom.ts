@@ -67,6 +67,14 @@ export const createRow = (label: string, ...controls: Node[]): HTMLDivElement =>
   return element;
 };
 
+export const createToolRow = (...buttons: HTMLElement[]): HTMLDivElement => {
+  const element = document.createElement('div');
+
+  element.className = 'field';
+  element.append(...buttons);
+  return element;
+};
+
 export const createButton = (
   label: string,
   onClick: () => void,

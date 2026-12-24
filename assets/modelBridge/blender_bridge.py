@@ -6,12 +6,14 @@
 #           --sidecar <file.json> [--mod <path>] [--game-path <path>]
 #           [--batch] [--edit <script.py>]
 #
-# The script uses only Blender's own glTF importer and exporter, no add-on.
-# It imports the GLB, builds the parts of each material glTF has no place for
-# from the sidecar (detail textures, vertex colours, additive and unlit
-# passes), reads the textures from the work folder's PNGs (a .blend saved
-# anywhere else gets them packed into it), makes each clip an action of
-# its own with the idle clip playing, shows the textures in every 3D view,
+# It loads the bigFS W3D add-on from the folder beside it (an installed copy
+# is set aside for the session), which imports the GLB with Blender's own
+# glTF importer and gives every material and mesh its W3D settings from the
+# sidecar: typed properties under Properties > Material and Object > W3D,
+# each previewed in the material's nodes, texture motion played by drivers.
+# The script reads the textures from the work folder's PNGs (a .blend saved
+# anywhere else gets them packed into it), makes each clip an action of its
+# own with the idle clip playing, shows the textures in every 3D view,
 # adds a bigFS tab to the 3D view's sidebar, and saves the scene as
 # <work>/<model>.blend. On every save of that file, never of another .blend,
 # it writes the textures painted in Blender back to their PNG files and
@@ -39,8 +41,8 @@ from bpy.app.handlers import persistent
 
 CLIP_PROPERTY = 'bigfs_clip'
 IMAGE_PROPERTY = 'bigfs_png'
-HOUSE_COLOUR_PROPERTY = 'bigfs_house_colour'
-MISSING_PROPERTY = 'bigfs_missing_textures'
+ADDON_FOLDER = os.path.dirname(os.path.abspath(__file__))
+ADDON = 'bigfs_w3d'
 HELP = 'Z: Material Preview shows the textures · Space plays · middle mouse orbits · wheel zooms'
 
 
@@ -64,7 +66,25 @@ BLEND = os.path.join(ARGS.work, STEM + '.blend')
 DONE = os.path.join(OUT, 'done')
 # bigFS asks for every action again when it lacks one an export left out
 RESEND = os.path.join(OUT, 'resend')
-STATE = {'sequence': 0, 'quiet': True, 'pending': False, 'exporting': False, 'time_base': 30, 'model': STEM + '.w3d'}
+STATE = {'sequence': 0, 'quiet': True, 'pending': False, 'exporting': False, 'time_base': 30, 'model': STEM + '.w3d',
+         'missing': []}
+
+
+def load_addon():
+    """Registers the add-on beside this script for the session, setting aside a copy installed in Blender, so the
+    session always runs the add-on of the bigFS that started it"""
+    import addon_utils
+    for module in addon_utils.modules(refresh=False):
+        if module.__name__.split('.')[-1] == ADDON and addon_utils.check(module.__name__)[1]:
+            addon_utils.disable(module.__name__, default_set=False)
+    if ADDON_FOLDER not in sys.path:
+        sys.path.insert(0, ADDON_FOLDER)
+    import bigfs_w3d
+    bigfs_w3d.register()
+    return bigfs_w3d
+
+
+W3D = load_addon()
 
 
 def write_marker(files, error=None, unchanged=None):
@@ -89,16 +109,6 @@ def fail(code, message):
     write_marker([], {'code': code, 'message': message})
     if ARGS.batch:
         quit_soon()
-
-
-def call_with_known_options(operator, **options):
-    """Runs an operator with the options this Blender's version has, telling of
-    the ones it lacks: the glTF add-on gains and renames options between versions"""
-    known = set(operator.get_rna_type().properties.keys())
-    missing = sorted(name for name in options if name not in known)
-    if missing:
-        print('bigFS: this Blender has no ' + operator.idname_py() + ' option ' + ', '.join(missing) + '; going on without')
-    return operator(**{name: value for name, value in options.items() if name in known})
 
 
 def read_sidecar():
@@ -215,227 +225,6 @@ def pick_first_clip(clips):
     return 0
 
 
-# Materials
-
-def find_input(node, name, kind=None):
-    return next((socket for socket in node.inputs if socket.name == name and (kind is None or socket.type == kind)), None)
-
-
-def find_output(node, kind):
-    return next((socket for socket in node.outputs if socket.type == kind), None)
-
-
-def add_mix(tree, blend_type, colour_a, colour_b, factor=1.0):
-    """Adds a colour mix of two sockets or values, giving its result socket"""
-    mix = tree.nodes.new('ShaderNodeMix')
-    mix.data_type = 'RGBA'
-    mix.blend_type = blend_type
-    mix.clamp_result = True
-    for socket, value in ((find_input(mix, 'A', 'RGBA'), colour_a), (find_input(mix, 'B', 'RGBA'), colour_b)):
-        if isinstance(value, bpy.types.NodeSocket):
-            tree.links.new(value, socket)
-        else:
-            socket.default_value = value
-    factor_socket = find_input(mix, 'Factor', 'VALUE')
-    if isinstance(factor, bpy.types.NodeSocket):
-        tree.links.new(factor, factor_socket)
-    else:
-        factor_socket.default_value = factor
-    return find_output(mix, 'RGBA')
-
-
-def add_math(tree, operation, value_a, value_b):
-    node = tree.nodes.new('ShaderNodeMath')
-    node.operation = operation
-    for socket, value in zip(node.inputs, (value_a, value_b)):
-        if isinstance(value, bpy.types.NodeSocket):
-            tree.links.new(value, socket)
-        else:
-            socket.default_value = value
-    return node.outputs[0]
-
-
-def load_image(name):
-    """Loads one of the PNG files beside the GLB, the same image each time it is named"""
-    path = os.path.join(ARGS.work, name)
-    if not os.path.isfile(path):
-        return None
-    image = bpy.data.images.load(path, check_existing=True)
-    image[IMAGE_PROPERTY] = path
-    return image
-
-
-def add_image(tree, name, uv_name):
-    """Adds an image texture node reading the given UV map, giving the node"""
-    image = load_image(name)
-    if image is None:
-        return None
-    node = tree.nodes.new('ShaderNodeTexImage')
-    node.image = image
-    if uv_name:
-        uv = tree.nodes.new('ShaderNodeUVMap')
-        uv.uv_map = uv_name
-        tree.links.new(uv.outputs['UV'], node.inputs['Vector'])
-    return node
-
-
-def colour_of(socket_owner, name):
-    """Gives what feeds a colour input: the linked socket, or its value"""
-    socket = find_input(socket_owner, name)
-    return socket.links[0].from_socket if socket.is_linked else tuple(socket.default_value)
-
-
-def feed(tree, node, name, value):
-    socket = find_input(node, name)
-    if isinstance(value, bpy.types.NodeSocket):
-        tree.links.new(value, socket)
-    else:
-        socket.default_value = value
-
-
-# DetailColorFuncType: how the second stage's colour meets the first's, as a mix and its factor
-DETAIL_COLOUR_MIXES = {1: ('MIX', 1.0), 2: ('MULTIPLY', 1.0), 4: ('ADD', 1.0), 5: ('SUBTRACT', 1.0),
-                       9: ('LINEAR_LIGHT', 0.5), 10: ('LINEAR_LIGHT', 0.5), 11: ('MULTIPLY', 1.0), 12: ('ADD', 1.0)}
-ADDITIVE_BLENDS = {'additive', 'addScaledByAlpha', 'addScaledByColor', 'addInverseScaledByColor'}
-
-
-def apply_detail(tree, base, detail, uv_names, base_alpha):
-    node = add_image(tree, detail['image'], uv_names.get(detail['uv']))
-    if node is None:
-        return base
-    function = detail['colour']
-    colour = node.outputs['Color']
-    if function == 3:
-        return add_mix(tree, 'MULTIPLY', base, add_mix(tree, 'SUBTRACT', (1, 1, 1, 1), colour))
-    if function == 6:
-        return add_mix(tree, 'SUBTRACT', colour, base)
-    if function == 7:
-        return add_mix(tree, 'MIX', colour, base, base_alpha if base_alpha is not None else 1.0)
-    if function == 8:
-        return add_mix(tree, 'MIX', base, colour, node.outputs['Alpha'])
-    blend, factor = DETAIL_COLOUR_MIXES.get(function, ('MULTIPLY', 1.0))
-    result = add_mix(tree, blend, base, colour, factor)
-    if function in (10, 11):
-        result = add_mix(tree, 'MULTIPLY', result, (2, 2, 2, 1))
-    return result
-
-
-def build_material(material, recorded, uv_names, colour_name):
-    """Builds what the game draws a material with on top of what the importer made from glTF:
-    the first pass's detail texture, vertex colours, doubling, highlight and unlit or additive
-    surface, then the passes after it"""
-    tree = material.node_tree
-    principled = next((node for node in tree.nodes if node.type == 'BSDF_PRINCIPLED'), None)
-    output = next((node for node in tree.nodes if node.type == 'OUTPUT_MATERIAL' and node.is_active_output), None)
-    passes = recorded.get('passes', [])
-    if principled is None or output is None or not passes:
-        return
-    first = passes[0]
-    base = colour_of(principled, 'Base Color')
-    alpha_socket = find_input(principled, 'Alpha')
-    base_alpha = alpha_socket.links[0].from_socket if alpha_socket.is_linked else None
-
-    if first.get('detail'):
-        base = apply_detail(tree, base, first['detail'], uv_names, base_alpha)
-    if first.get('hasVertexColours') and colour_name:
-        colours = tree.nodes.new('ShaderNodeVertexColor')
-        colours.layer_name = colour_name
-        base = add_mix(tree, 'MULTIPLY', base, colours.outputs['Color'])
-        if first['blend'] == 'alpha' or first['alphaTest']:
-            alpha = base_alpha if base_alpha is not None else alpha_socket.default_value
-            base_alpha = add_math(tree, 'MULTIPLY', alpha, colours.outputs['Alpha'])
-            tree.links.new(base_alpha, alpha_socket)
-    if first.get('modulate2x'):
-        base = add_mix(tree, 'MULTIPLY', base, (2, 2, 2, 1))
-    for later in passes[1:]:
-        if later['blend'] == 'multiply' and later.get('image'):
-            node = add_image(tree, later['image'], uv_names.get(later.get('uv', 0)))
-            if node is not None:
-                base = add_mix(tree, 'MULTIPLY', base, node.outputs['Color'])
-    feed(tree, principled, 'Base Color', base)
-
-    specular = first.get('specular', [0, 0, 0])
-    if any(specular):
-        feed(tree, principled, 'Specular Tint', (*specular, 1))
-        feed(tree, principled, 'Specular IOR Level', 1.0)
-        feed(tree, principled, 'Roughness', min(1.0, max(0.05, math.sqrt(2.0 / (float(first.get('shininess', 1)) + 2.0)))))
-    else:
-        # The game's fixed-function lighting has no highlight
-        feed(tree, principled, 'Specular IOR Level', 0.0)
-
-    surface = output.inputs['Surface'].links[0].from_socket if output.inputs['Surface'].is_linked else None
-    if first.get('unlit') or first['blend'] in ADDITIVE_BLENDS or first['blend'] == 'multiply':
-        emission = tree.nodes.new('ShaderNodeEmission')
-        feed(tree, emission, 'Color', base)
-        transparent = tree.nodes.new('ShaderNodeBsdfTransparent')
-        if first['blend'] in ADDITIVE_BLENDS:
-            if first['blend'] == 'addScaledByAlpha' and base_alpha is not None:
-                feed(tree, emission, 'Strength', base_alpha)
-            add = tree.nodes.new('ShaderNodeAddShader')
-            tree.links.new(transparent.outputs[0], add.inputs[0])
-            tree.links.new(emission.outputs[0], add.inputs[1])
-            surface = add.outputs[0]
-        elif first['blend'] == 'multiply':
-            feed(tree, transparent, 'Color', base)
-            surface = transparent.outputs[0]
-        else:
-            mix = tree.nodes.new('ShaderNodeMixShader')
-            if base_alpha is not None and first['blend'] == 'alpha':
-                tree.links.new(base_alpha, mix.inputs[0])
-            else:
-                mix.inputs[0].default_value = 1.0
-            tree.links.new(transparent.outputs[0], mix.inputs[1])
-            tree.links.new(emission.outputs[0], mix.inputs[2])
-            surface = mix.outputs[0]
-        material.surface_render_method = 'BLENDED'
-    for later in passes[1:]:
-        if later['blend'] == 'multiply' or not later.get('image') or surface is None:
-            continue
-        node = add_image(tree, later['image'], uv_names.get(later.get('uv', 0)))
-        if node is None:
-            continue
-        if later['blend'] in ADDITIVE_BLENDS:
-            glow = tree.nodes.new('ShaderNodeEmission')
-            tree.links.new(node.outputs['Color'], glow.inputs['Color'])
-            add = tree.nodes.new('ShaderNodeAddShader')
-            tree.links.new(surface, add.inputs[0])
-            tree.links.new(glow.outputs[0], add.inputs[1])
-            surface = add.outputs[0]
-        elif later['blend'] == 'alpha':
-            over = tree.nodes.new('ShaderNodeBsdfDiffuse')
-            tree.links.new(node.outputs['Color'], over.inputs['Color'])
-            mix = tree.nodes.new('ShaderNodeMixShader')
-            tree.links.new(node.outputs['Alpha'], mix.inputs[0])
-            tree.links.new(surface, mix.inputs[1])
-            tree.links.new(over.outputs[0], mix.inputs[2])
-            surface = mix.outputs[0]
-    if surface is not None:
-        tree.links.new(surface, output.inputs['Surface'])
-    material[HOUSE_COLOUR_PROPERTY] = any(each.get('isHouseColourable') for each in passes)
-    missing = sorted({name for each in passes for name in each.get('missing', [])})
-    if missing:
-        material[MISSING_PROPERTY] = ', '.join(missing)
-
-
-def find_material_owner(material):
-    return next((obj for obj in bpy.data.objects if obj.type == 'MESH' and material.name in obj.data.materials), None)
-
-
-def build_materials(sidecar):
-    recorded = sidecar.get('materials', {})
-    for material in bpy.data.materials:
-        found = recorded.get(material.name) or recorded.get(re.sub(r'\.\d{3}$', '', material.name))
-        if found is None or material.node_tree is None:
-            continue
-        owner = find_material_owner(material)
-        uv_names = dict(enumerate(layer.name for layer in owner.data.uv_layers)) if owner else {}
-        colours = owner.data.color_attributes if owner else []
-        try:
-            build_material(material, found, uv_names, colours[0].name if len(colours) else '')
-        except Exception:  # A material that cannot be built shows as the importer made it
-            print('bigFS: the material ' + material.name + ' is shown as glTF has it: ' + traceback.format_exc(limit=2))
-
-
 def is_same_path(a, b):
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
@@ -488,13 +277,10 @@ def write_painted_images(filepath, *_rest):
 
 # Import
 
-def make_colors_active():
-    """Makes each mesh's first colour attribute the active one, which the exporter writes as COLOR_0"""
-    for mesh in bpy.data.meshes:
-        colors = getattr(mesh, 'color_attributes', None)
-        if colors is not None and len(colors):
-            colors.active_color_index = 0
-            colors.render_color_index = 0
+def list_missing_textures(sidecar):
+    """Names the textures the model draws that no image beside the GLB shows"""
+    return sorted({name for material in sidecar.get('materials', {}).values()
+                   for each in material.get('passes', []) for name in each.get('missing', [])})
 
 
 def import_glb(sidecar):
@@ -505,23 +291,11 @@ def import_glb(sidecar):
     STATE['time_base'] = int(sidecar.get('timeBase', 30))
     # The work files are named by a safe stem; the panel names the model as the game does
     STATE['model'] = str(sidecar.get('model') or STATE['model'])
+    STATE['missing'] = list_missing_textures(sidecar)
     scene.render.fps = STATE['time_base']
     scene.render.fps_base = 1
-    result = call_with_known_options(
-        bpy.ops.import_scene.gltf,
-        filepath=ARGS.glb,
-        import_pack_images=False,
-        merge_vertices=False,
-        import_shading='NORMALS',
-        bone_heuristic='TEMPERANCE',
-        guess_original_bind_pose=False,
-        import_scene_extras=True,
-        import_merge_material_slots=False)
-    if 'FINISHED' not in result:
-        raise RuntimeError('Blender could not import ' + os.path.basename(ARGS.glb))
+    W3D.exchange.import_exchange(ARGS.glb, sidecar)
     keep_clips_as_actions(sidecar)
-    make_colors_active()
-    build_materials(sidecar)
     mark_work_images()
     register_panel(sidecar)
 
@@ -578,12 +352,52 @@ class BIGFS_PT_model(bpy.types.Panel):
         for line in HELP.split(' · '):
             help_box.label(text=line)
 
-        missing = sorted({material[MISSING_PROPERTY] for material in bpy.data.materials if material.get(MISSING_PROPERTY)})
-        if missing:
-            layout.label(text='Textures not found: ' + ', '.join(missing), icon='ERROR')
+        layout.label(text='W3D settings: Properties > Material and Object > W3D', icon='PROPERTIES')
+        if not is_addon_installed():
+            layout.operator('bigfs.install_addon', icon='PLUGIN')
+        if STATE['missing']:
+            layout.label(text='Textures not found: ' + ', '.join(STATE['missing']), icon='ERROR')
 
 
-CLASSES = (BigfsClip, BIGFS_UL_clips, BIGFS_PT_model)
+def get_extensions_folder():
+    return bpy.utils.user_resource('EXTENSIONS', path='user_default', create=True)
+
+
+def is_addon_installed():
+    return os.path.isfile(os.path.join(get_extensions_folder(), ADDON, 'blender_manifest.toml'))
+
+
+class BIGFS_OT_install_addon(bpy.types.Operator):
+    """Installs the bigFS W3D add-on into this Blender, so a saved .blend shows its W3D settings and File > Import
+    and Export offer bigFS's exchange files without bigFS starting Blender"""
+    bl_idname = 'bigfs.install_addon'
+    bl_label = 'Install the W3D add-on in Blender'
+
+    def execute(self, context):
+        import addon_utils
+        import shutil
+        global W3D
+        target = os.path.join(get_extensions_folder(), ADDON)
+        try:
+            shutil.copytree(os.path.join(ADDON_FOLDER, ADDON), target, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns('__pycache__'))
+        except OSError as error:
+            self.report({'ERROR'}, 'The add-on could not be copied into Blender: ' + str(error))
+            return {'CANCELLED'}
+        # The installed copy takes over from bigFS's own, enabled for later sessions too; the settings stay on the data
+        W3D.unregister()
+        installed = addon_utils.enable('bl_ext.user_default.' + ADDON, default_set=True, persistent=True)
+        if installed is None:
+            W3D.register()
+            self.report({'ERROR'}, 'Blender could not enable the installed add-on; its console says why')
+            return {'CANCELLED'}
+        W3D = installed
+        bpy.ops.wm.save_userpref()
+        self.report({'INFO'}, 'Installed: every .blend shows its W3D settings, and File > Import and Export offer bigFS models')
+        return {'FINISHED'}
+
+
+CLASSES = (BigfsClip, BIGFS_UL_clips, BIGFS_PT_model, BIGFS_OT_install_addon)
 
 
 def register_panel(sidecar):
@@ -727,6 +541,9 @@ def fingerprint_rig():
     import numpy
     digest = hashlib.blake2b(digest_size=16)
     for obj in sorted(bpy.data.objects, key=lambda each: each.name):
+        # The motion helpers show the textures' motion and are never exported
+        if obj.get('bigfs_helper') is not None:
+            continue
         digest.update(repr((obj.name, obj.type, obj.parent.name if obj.parent else None, obj.parent_type, obj.parent_bone)).encode())
         data = obj.animation_data
         if data is not None:
@@ -907,36 +724,7 @@ def write_glb(path, kept=None):
     restore_filter = filter_actions(kept)
     restore_poses = rest_poses()
     try:
-        return call_with_known_options(
-            bpy.ops.export_scene.gltf,
-            filepath=path,
-            check_existing=False,
-            export_format='GLB',
-            export_image_format='NONE',
-            export_yup=True,
-            export_apply=True,
-            export_extras=True,
-            export_texcoords=True,
-            export_normals=True,
-            export_tangents=False,
-            export_vertex_color='ACTIVE',
-            export_all_vertex_colors=True,
-            export_skins=True,
-            export_all_influences=False,
-            export_influence_nb=4,
-            export_def_bones=False,
-            export_leaf_bone=False,
-            export_rest_position_armature=True,
-            export_animations=True,
-            export_animation_mode='ACTIONS',
-            export_force_sampling=True,
-            export_frame_step=1,
-            export_optimize_animation_size=False,
-            export_anim_slide_to_zero=False,
-            export_reset_pose_bones=True,
-            export_morph=False,
-            export_cameras=False,
-            export_lights=False)
+        return W3D.exchange.export_exchange(path, export_image_format='NONE')
     finally:
         restore_poses()
         restore_filter()

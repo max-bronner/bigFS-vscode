@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { getWirePath } from '../../webview/objectGraph/wirePath';
+import { getWirePath } from '../../webview/shared/plane/wirePath';
 
 const readHeights = (path: string) =>
   path

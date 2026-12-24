@@ -8,7 +8,9 @@ import { findBiomeProfile } from './biomes/biomeProfiles';
 import { HEIGHT_STEP } from './terrain/shapedTerrain';
 import { listGroundSetTypes, resolveGroundSets } from './world/groundSets';
 import type { ResolvedObjectSets } from './world/objectSets';
+import { writeSprayIni } from './world/sprayIni';
 import { PREVIEW_ROLES, selectObjectSets } from './world/previewWorld';
+import { FIELD_TEXTURES } from './world/sceneKits';
 import { planGroundTypes } from './world/planGroundTypes';
 import { populateWorld, type GeneratedWorld } from './world/populateWorld';
 import { formatGeneratorReport } from './generatorReport';
@@ -21,12 +23,16 @@ import { getEdgeKey } from './plan/planRegions';
 import { getStageSeed } from './plan/stageSeeds';
 import { formatCount } from '../../core/messages';
 import { l10n } from '../../core/l10n';
+import { encodeLayoutSketch, listSketchBiomes, listSketchStarts, type LayoutSketch } from './sketch/layoutSketch';
+import { getSketchSize, rasterizeSketch } from './sketch/sketchRaster';
+import { readLayoutSketch } from './sketch/sketchTrace';
 
 export interface PanelSettings extends Omit<GenerationSettings, 'archetype' | 'symmetry'> {
   archetype: ArchetypeId | 'random';
   symmetry: OptionChoice<SymmetryMode>;
   biomes: string[];
   weather: number;
+  sketch?: LayoutSketch;
 }
 
 export const DEFAULT_PANEL_SETTINGS: PanelSettings = {
@@ -38,6 +44,12 @@ export const DEFAULT_PANEL_SETTINGS: PanelSettings = {
 };
 
 const SYMMETRIES: readonly SymmetryMode[] = ['none', 'rotational', 'mirror'];
+
+const readPanelSketch = (value: unknown): LayoutSketch | undefined => {
+  const sketch = readLayoutSketch(value, (id) => BIOME_CHOICE_IDS.includes(id));
+
+  return sketch?.shapes.length ? sketch : undefined;
+};
 
 export const readPanelSettings = (value: unknown): PanelSettings | { refusal: string } => {
   const given = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof PanelSettings, unknown>>;
@@ -51,8 +63,11 @@ export const readPanelSettings = (value: unknown): PanelSettings | { refusal: st
   const biomes = (Array.isArray(given.biomes) ? given.biomes : []).filter((id): id is string => typeof id === 'string' && BIOME_CHOICE_IDS.includes(id));
   const kept = Array.isArray(given.biomes) ? [...new Set(biomes)].slice(0, MAX_BIOMES) : DEFAULT_PANEL_SETTINGS.biomes;
 
+  const sketch = readPanelSketch(given.sketch);
+
   return {
     ...read,
+    ...(sketch ? { sketch: encodeLayoutSketch(sketch), players: listSketchStarts(sketch).length || read.players } : {}),
     archetype: given.archetype === 'random' ? 'random' : read.archetype,
     symmetry:
       symmetry?.mode === 'random'
@@ -77,32 +92,61 @@ export const pickArchetype = (settings: Pick<PanelSettings, 'archetype' | 'playe
 
 export const resolvePanelSettings = (settings: PanelSettings): ResolvedSettings => {
   const archetype = pickArchetype(settings);
+  const drawn = readPanelSketch(settings.sketch);
+  const size = getSketchSize(settings.width - 2 * settings.border, settings.height - 2 * settings.border);
+  const sketch = drawn && rasterizeSketch(drawn, size.columns, size.rows);
+  const isStepped = !!drawn?.shapes.some((shape) => (shape.kind === 'area' && (shape.area === 'high' || shape.area === 'low')) || (shape.kind === 'line' && shape.line === 'cliff'));
+  const options = isStepped && (settings.options.layers?.mode ?? 'auto') === 'auto' ? { ...settings.options, layers: { mode: 'set' as const, value: Math.max(2, getArchetype(archetype).layers.defaultCount) } } : settings.options;
   const { layouts } = getArchetype(archetype);
   const symmetry =
     settings.symmetry.mode === 'set'
       ? settings.symmetry.value
       : settings.symmetry.mode === 'random'
         ? SYMMETRIES[1 + (getStageSeed(settings.seed, 'layout') % 2)]
-        : undefined;
+        :
+          'none';
 
-  return resolveSettings({
+  const resolved = resolveSettings({
     ...settings,
+    options,
     archetype,
-    layout: settings.layout && layouts.includes(settings.layout) ? settings.layout : undefined,
-    symmetry: settings.players ? symmetry : 'none',
+    moisture: findBiomeProfile(resolvePanelBiomes(settings)[0])?.climate.moisture,
+    layout: settings.layout && (settings.layout === 'free' || layouts.includes(settings.layout)) ? settings.layout : undefined,
+    symmetry: settings.players && !sketch?.starts.length ? symmetry : 'none',
   });
+
+  if (!sketch) {
+    return resolved;
+  }
+  const isLeft = (choice: { mode: string } | undefined) => (choice?.mode ?? 'auto') === 'auto';
+
+  return {
+    ...resolved,
+    sketch,
+    river: isLeft(options.river) ? 'none' : resolved.river,
+    lake: !isLeft(options.lake) && resolved.lake,
+    sea: isLeft(options.sea) ? 'narrow' : resolved.sea,
+    ...(isLeft(options.coast) ? { coast: 'beaches', seaDrop: resolved.layerStep } : {}),
+  };
 };
 
-export const resolvePanelBiomes = (settings: Pick<PanelSettings, 'archetype' | 'players' | 'seed' | 'biomes'>): string[] =>
-  resolveBiomeMix(settings.biomes, getArchetype(pickArchetype(settings)).biomes, settings.seed);
+export const resolvePanelBiomes = (settings: Pick<PanelSettings, 'archetype' | 'players' | 'seed' | 'biomes' | 'sketch'>): string[] => {
+  const mix = resolveBiomeMix(settings.biomes, getArchetype(pickArchetype(settings)).biomes, settings.seed);
+  const sketch = readPanelSketch(settings.sketch);
+  const painted = sketch ? listSketchBiomes(sketch).filter((id) => !mix.includes(id)) : [];
+
+  return [...mix, ...painted];
+};
 
 export const generatePanelTerrain = (settings: PanelSettings, rules: GeneratorRules, options: TerrainOptions = {}): GeneratedTerrain => {
   const terrain = generateTerrain(resolvePanelSettings(settings), rules, options);
   const biomes = resolvePanelBiomes(settings);
+  const sketch = readPanelSketch(settings.sketch);
 
   terrain.shaped.settings = {
     ...terrain.shaped.settings,
     biomes,
+    chosenBiomes: [...settings.biomes, ...(sketch ? listSketchBiomes(sketch) : [])],
     weather: settings.biomes.length ? settings.weather : getBiomeWeather(biomes),
     timeOfDay: getBiomeTimeOfDay(biomes),
   };
@@ -150,7 +194,7 @@ export const formatPanelReport = (settings: PanelSettings, terrain: GeneratedTer
   const options = [
     `${resolved.archetype.label}${settings.archetype === 'random' ? l10n.t(' (random)') : ''}`,
     l10n.t('seed {0}', settings.seed),
-    `${resolved.symmetry === 'rotational' ? 'rotate' : resolved.symmetry}`,
+    terrain.plan.sketch?.starts.length ? (terrain.plan.anchors.imageKind === 'none' ? 'none' : l10n.t('sketch {0}', terrain.plan.sketch.symmetry)) : `${resolved.symmetry === 'rotational' ? 'rotate' : resolved.symmetry}`,
     l10n.t('{0} {1} apart', formatCount(resolved.layers, l10n.t('layer'), l10n.t('layers')), resolved.layerStep),
     `${formatCount(resolved.entrances, l10n.t('entrance'), l10n.t('entrances'))}`,
     l10n.t('{0} chokes', resolved.chokes),
@@ -169,7 +213,11 @@ export const formatPanelReport = (settings: PanelSettings, terrain: GeneratedTer
   const room = terrain.farmRoom.capacity.length ? l10n.t('farm room {0}', terrain.farmRoom.capacity.map((count, at) => `P${at + 1} ${count}`).join(', ')) : '';
   const failures = terrain.plan.roles.failures;
 
-  return [options.join(' · '), measured, room, failures.length ? l10n.t('plan: {0}', failures.join('; ')) : ''].filter(Boolean).join('\n');
+  const notes = terrain.plan.sketch?.notes ?? [];
+
+  return [options.join(' · '), measured, room, failures.length ? l10n.t('plan: {0}', failures.join('; ')) : '', notes.length ? l10n.t('sketch: {0}', notes.join('; ')) : '']
+    .filter(Boolean)
+    .join('\n');
 };
 
 const isValid = (terrain: GeneratedTerrain) => !terrain.validation.failures.length && !terrain.plan.roles.failures.length;
@@ -180,7 +228,7 @@ export const PANEL_GENERATOR: MapGeneratorBackend<PanelSettings, ResolvedObjectS
   defaults: DEFAULT_PANEL_SETTINGS,
   biomes: BIOME_CHOICES,
   readSettings: readPanelSettings,
-  listTerrainTypes: (settings, catalogue) => [...new Set(resolveGroundSets(resolvePanelBiomes(settings), undefined, catalogue).flatMap(listGroundSetTypes))],
+  listTerrainTypes: (settings, catalogue) => [...new Set([...resolveGroundSets(resolvePanelBiomes(settings), undefined, catalogue).flatMap(listGroundSetTypes), ...FIELD_TEXTURES])],
   preview: ({ id, settings, rules, world: objects, catalogue }): GeneratorPreview => {
     const now = () => (typeof performance === 'undefined' ? Date.now() : performance.now());
     const started = now();
@@ -199,7 +247,7 @@ export const PANEL_GENERATOR: MapGeneratorBackend<PanelSettings, ResolvedObjectS
       samples: terrain.samples,
       heightStep: HEIGHT_STEP,
       planes: terrain.planes,
-      water: shaped.water.standing.filter((body) => body.kind === 'lake' || body.kind === 'sea').map((body) => body.points),
+      water: shaped.water.standing.map((body) => body.points),
       starts: shaped.graph.anchors.starts,
       farms: terrain.plan.farms.map((farm) => ({ centre: farm.centre, radius: farm.radius })),
       zoneRadius: shaped.graph.zoneRadius,
@@ -241,7 +289,9 @@ export const PANEL_GENERATOR: MapGeneratorBackend<PanelSettings, ResolvedObjectS
       catalogue: context.catalogue,
     });
 
-    return { bytes: built.bytes, map: built.map, report: formatPanelReport(settings, terrain, built.world) };
+    const spray = built.world?.spray ?? [];
+
+    return { bytes: built.bytes, map: built.map, report: formatPanelReport(settings, terrain, built.world), ...(spray.length && { mapIni: writeSprayIni(spray) }) };
   },
 };
 

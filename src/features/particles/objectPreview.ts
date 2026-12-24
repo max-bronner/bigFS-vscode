@@ -416,6 +416,7 @@ const createObjectPreview = (
       ...effects,
       fields: [],
       values: {},
+      keys: [],
       comparing: false,
       budgets: [],
     });

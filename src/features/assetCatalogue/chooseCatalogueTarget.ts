@@ -47,16 +47,21 @@ export const chooseCatalogueTarget = async (
     return catalogue;
   }
 
+  const overwrite = l10n.t('Overwrite');
   const answer = await window.showWarningMessage(
-    l10n.t('{0} belongs to the game install {1}, which bigFS never changes.', catalogue.fsPath, source.label),
+    l10n.t('{0} belongs to the game install {1}.', catalogue.fsPath, source.label),
     {
       modal: true,
       detail:
-        l10n.t('Copy to Mod writes the synced catalogue as asset.dat in a mod folder you choose; the install keeps its own.'),
+        l10n.t('Overwrite replaces it and keeps the first original as asset.dat.org. Copy to Mod writes the synced catalogue as asset.dat in a mod folder you choose instead.'),
     },
     l10n.t('Copy to Mod…'),
+    overwrite,
   );
 
+  if (answer === overwrite) {
+    return catalogue;
+  }
   if (!answer) {
     return undefined;
   }

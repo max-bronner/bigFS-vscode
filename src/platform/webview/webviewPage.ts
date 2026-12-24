@@ -10,6 +10,18 @@ export interface WebviewPage {
   styleSources?: string;
 }
 
+export const BASE_STYLE = `
+body.vscode-dark, body.vscode-high-contrast { color-scheme: dark; }
+body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
+:where(button) { font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); border-radius: 2px; padding: 2px 8px; cursor: pointer; }
+:where(button:hover:not(:disabled)) { background: var(--vscode-button-secondaryHoverBackground); }
+:where(button:disabled) { opacity: 0.5; cursor: default; }
+:where(input:not([type]), input[type=text], input[type=number], input[type=search], textarea) { font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: 2px; padding: 2px 4px; }
+:where(select) { font: inherit; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); border-radius: 2px; }
+:where(input:focus, select:focus, textarea:focus, button:focus-visible) { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+:where(input[type=checkbox], input[type=radio], input[type=range]) { accent-color: var(--vscode-focusBorder); }
+`;
+
 const renderL10nBlock = (): string => {
   const bundle = getL10nBundle();
 
@@ -42,7 +54,7 @@ export const renderWebviewPage = ({
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${policy};">
-<style nonce="${nonce}">${style}</style>
+<style nonce="${nonce}">${BASE_STYLE}${style}</style>
 ${renderL10nBlock()}
 </head><body>
 ${body}

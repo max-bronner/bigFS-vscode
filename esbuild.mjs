@@ -32,6 +32,7 @@ const esbuildProblemMatcherPlugin = {
 
 const PAGES = [
   { name: 'particles', entry: 'src/webview/particles/main.ts' },
+  { name: 'fxEditor', entry: 'src/webview/fxEditor/main.ts' },
   { name: 'apt', entry: 'src/webview/apt/main.ts' },
   { name: 'armor', entry: 'src/webview/armor/main.ts' },
   { name: 'commandset', entry: 'src/webview/commandset/main.ts' },
@@ -75,6 +76,13 @@ async function main() {
       platform: 'node',
       outfile: 'dist/extension.mjs',
       external: ['vscode'],
+    }),
+    esbuild.context({
+      ...shared,
+      entryPoints: ['src/node/mapBuildWorker.ts'],
+      format: 'esm',
+      platform: 'node',
+      outfile: 'dist/mapBuildWorker.mjs',
     }),
     ...PAGES.map(({ name, entry }) =>
       esbuild.context({

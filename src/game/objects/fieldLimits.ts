@@ -23,7 +23,14 @@ const RADIANS = /^(?:wind.*angle.*|downwindangle)$/;
 
 const UNIT_INTERVAL = /(?:chance|saturation|damping|stiffness)$/;
 
+const LIGHT_INTENSITY = /^intensity$/;
+const LIGHT_AMPLITUDE = /^(?:flicker|pulse)amplitude$/;
+const LIGHT_FREQUENCY = /^(?:flicker|pulse)frequency$/;
+
 const RULES: readonly LimitRule[] = [
+  { pattern: LIGHT_INTENSITY, limits: { min: 0, max: 5, step: 0.1, unit: '×', hasSlider: true } },
+  { pattern: LIGHT_AMPLITUDE, limits: { min: 0, max: 1, step: 0.05, hasSlider: true } },
+  { pattern: LIGHT_FREQUENCY, limits: { min: 0, max: 20, step: 0.5, unit: '/s', hasSlider: true } },
   { pattern: DEGREES, limits: { min: -360, max: 360, step: 1, unit: '°', hasSlider: true } },
   { pattern: RADIANS, limits: { min: -6.283, max: 6.283, step: 0.01, unit: 'rad', hasSlider: true } },
   { pattern: UNIT_INTERVAL, limits: { min: 0, max: 1, step: 0.05, hasSlider: true } },

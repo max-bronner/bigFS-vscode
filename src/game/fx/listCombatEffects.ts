@@ -1,0 +1,332 @@
+import { l10n } from '../../core/l10n';
+import { light, scorch, shake, system } from './effectLayers';
+import type { EffectTemplate } from './effectTemplate';
+import type { ParticleSpec } from './particleSpec';
+
+const burst = { lasts: 1, isOneShot: true } as const;
+
+const flash = (size: number, life = 7, z = 6): ParticleSpec => ({
+  ...burst,
+  texture: 'EXLnzFlar2.tga',
+  life,
+  size,
+  colours: [
+    [255, 245, 220, 0],
+    [255, 140, 50, Math.ceil(life / 2)],
+    [0, 0, 0, life],
+  ],
+  grow: size / 10,
+  growDamping: 0.8,
+  angle: 0,
+  volume: { disc: 0.5, z },
+});
+
+const blast = (size: number, count: number, speed: number): ParticleSpec => ({
+  ...burst,
+  texture: 'EXfireballC.tga',
+  shader: 'ALPHA',
+  life: [18, 28],
+  size: [size * 0.7, size],
+  count,
+  colours: [
+    [255, 255, 255, 0],
+    [255, 215, 160, 12],
+    [110, 70, 55, 26],
+  ],
+  alpha: [
+    [0, 0],
+    [1, 2],
+    [0.75, 16],
+    [0, 30],
+  ],
+  grow: [size / 10, size / 6],
+  growDamping: 0.82,
+  spin: [-0.03, 0.03],
+  velocity: { dome: [speed * 0.4, speed] },
+  volume: { sphere: size * 0.3 },
+  drag: 0.85,
+  drift: [0, 0, 0.3],
+});
+
+const blastSmoke = (size: number, count: number): ParticleSpec => ({
+  ...burst,
+  texture: 'EXsmokeplume.tga',
+  shader: 'ALPHA',
+  wait: 5,
+  life: [55, 80],
+  size: [size * 0.8, size],
+  count,
+  colours: [
+    [170, 125, 95, 0],
+    [110, 103, 98, 15],
+    [165, 160, 155, 75],
+  ],
+  alpha: [
+    [0, 0],
+    [0.75, 8],
+    [0.5, 35],
+    [0, 75],
+  ],
+  grow: [size / 30, size / 18],
+  growDamping: 0.97,
+  spin: [-0.01, 0.01],
+  velocity: { dome: [0.3, 1.2] },
+  volume: { sphere: size * 0.6 },
+  drag: 0.93,
+  drift: [0, 0, 0.25],
+});
+
+const sparks = (count: number, speed: number, spec: Partial<ParticleSpec> = {}): ParticleSpec => ({
+  ...burst,
+  texture: 'EXLnzFlar4.tga',
+  life: [14, 28],
+  size: [2.2, 4.4],
+  angle: 0,
+  count,
+  colours: [
+    [255, 240, 190, 0],
+    [255, 140, 40, 10],
+    [0, 0, 0, 28],
+  ],
+  velocity: { dome: [speed * 0.5, speed] },
+  volume: { disc: 1, z: 6 },
+  drag: 0.94,
+  gravity: -0.11,
+  ...spec,
+});
+
+const chips = (count: number, size: number, speed: number, spec: Partial<ParticleSpec> = {}): ParticleSpec => ({
+  ...burst,
+  texture: 'EXDebris01.tga',
+  shader: 'ALPHA_TEST',
+  life: [22, 34],
+  size: [size * 0.5, size],
+  count,
+  colours: [[95, 80, 65, 0]],
+  alpha: [[1, 0]],
+  spin: [-0.25, 0.25],
+  velocity: { axes: [[-speed * 0.5, speed * 0.5], [-speed * 0.5, speed * 0.5], [speed * 0.5, speed]] },
+  volume: { disc: 2, z: 1 },
+  drag: 0.97,
+  gravity: -0.16,
+  ...spec,
+});
+
+const dust = (size: number, count: number, speed: number, spec: Partial<ParticleSpec> = {}): ParticleSpec => ({
+  ...burst,
+  texture: 'EXsnowcloud02.tga',
+  shader: 'ALPHA',
+  life: [35, 55],
+  size: [size * 0.7, size],
+  count,
+  colours: [
+    [150, 128, 98, 0],
+    [125, 110, 90, 55],
+  ],
+  alpha: [
+    [0, 0],
+    [0.55, 4],
+    [0, 55],
+  ],
+  grow: [size / 16, size / 10],
+  growDamping: 0.93,
+  spin: [-0.01, 0.01],
+  velocity: { out: [speed * 0.5, speed], up: [0.05, 0.3] },
+  volume: { disc: size * 0.5, z: size * 0.25 },
+  drag: 0.9,
+  ...spec,
+});
+
+const shockwave = (reach: number, colour: readonly [number, number, number]): ParticleSpec => ({
+  ...burst,
+  texture: 'EXsmokering.tga',
+  shader: 'ALPHA',
+  life: 18,
+  size: reach / 10,
+  isFlat: true,
+  colours: [[...colour, 0]],
+  alpha: [
+    [0.7, 0],
+    [0.35, 9],
+    [0, 18],
+  ],
+  grow: reach / 12,
+  growDamping: 0.89,
+  volume: { disc: 0.5, z: 1 },
+});
+
+export const listCombatEffects = (): EffectTemplate[] => [
+  {
+    id: 'smallExplosion',
+    category: 'combat',
+    label: l10n.t('Small explosion'),
+    detail: l10n.t('A quick pop of fire with sparks and a wisp of smoke'),
+    name: 'FX_SmallExplosion',
+    layers: [
+      system('Flash', flash(20, 6)),
+      system('Fire', blast(10, 9, 1.8)),
+      system('Smoke', blastSmoke(7, 4)),
+      system('Sparks', sparks(16, 2.8)),
+      light([255, 170, 80], 50, 400),
+    ],
+  },
+  {
+    id: 'explosion',
+    category: 'combat',
+    label: l10n.t('Explosion'),
+    detail: l10n.t('Flash, fireball, smoke and sparks with light, shake and scorch'),
+    name: 'FX_Explosion',
+    layers: [
+      system('Flash', flash(40, 8, 10)),
+      system('Fire', blast(19, 16, 2.8)),
+      system('Smoke', blastSmoke(14, 8)),
+      system('Sparks', sparks(36, 4.2)),
+      light([255, 170, 80], 100, 700),
+      shake('NORMAL'),
+      scorch(22),
+    ],
+  },
+  {
+    id: 'largeExplosion',
+    category: 'combat',
+    label: l10n.t('Large explosion'),
+    detail: l10n.t('A huge blast with a ground wave, flying rock and a tall cloud'),
+    name: 'FX_LargeExplosion',
+    layers: [
+      system('Fire', blast(34, 24, 4.6)),
+      system('Smoke', blastSmoke(26, 12)),
+      system('Wave', dust(20, 48, 6, { volume: { disc: 14, isHollow: true, z: 4 }, drag: 0.91, life: [40, 60] })),
+      system('Rocks', chips(36, 7, 5.5, { life: [35, 55] })),
+      system('Flash', flash(80, 9, 16)),
+      light([255, 160, 70], 180, 1000),
+      shake('STRONG'),
+      scorch(45),
+    ],
+  },
+  {
+    id: 'arrowTrail',
+    category: 'combat',
+    label: l10n.t('Projectile trail'),
+    detail: l10n.t('A thin pale streak left behind an arrow; attach it to the projectile'),
+    name: 'FX_ArrowTrail',
+    isTrail: true,
+    layers: [
+      system('Trail', { texture: 'EXsnowcloud02.tga', shader: 'ALPHA', life: [12, 14], size: 2.4, every: 0, count: 5, colours: [[235, 238, 245, 0]], alpha: [[0.7, 0], [0, 14]], grow: -0.08 }),
+      system('Glint', { texture: 'EXLnzFlar2.tga', life: 3, size: 6, every: 1, angle: 0, colours: [[150, 170, 210, 0]] }),
+    ],
+  },
+  {
+    id: 'fireArrowTrail',
+    category: 'combat',
+    label: l10n.t('Fire arrow trail'),
+    detail: l10n.t('A burning tip trailing embers and smoke; attach it to the projectile'),
+    name: 'FX_FireArrowTrail',
+    isTrail: true,
+    layers: [
+      system('Flame', { texture: 'EXFire01.tga', life: [8, 12], size: [5, 7], every: 0, count: 4, colours: [[255, 190, 100, 0], [200, 80, 20, 5], [0, 0, 0, 12]], grow: -0.2, spin: [-0.05, 0.05], drift: [0, 0, 0.2] }),
+      system('Glow', { texture: 'EXLnzFlar2.tga', life: 3, size: [14, 17], every: 1, colours: [[190, 100, 40, 0]], angle: 0 }),
+      system('Embers', { texture: 'EXLnzFlar4.tga', life: [12, 24], size: [2, 3.6], angle: 0, every: 1, count: 2, colours: [[255, 200, 100, 0], [200, 70, 10, 10], [0, 0, 0, 22]], velocity: { sphere: [0.1, 0.5] }, drag: 0.95, gravity: -0.02 }),
+      system('Smoke', { texture: 'EXsmokeplume.tga', shader: 'ALPHA', life: [20, 30], size: 2.5, every: 0, count: 3, wait: 2, colours: [[90, 85, 80, 0]], alpha: [[0.6, 0], [0, 30]], grow: 0.2, drift: [0, 0, 0.15] }),
+    ],
+  },
+  {
+    id: 'rockTrail',
+    category: 'combat',
+    label: l10n.t('Burning rock trail'),
+    detail: l10n.t('Fire and thick smoke behind a siege stone; attach it to the projectile'),
+    name: 'FX_RockTrail',
+    isTrail: true,
+    layers: [
+      system('Fire', { texture: 'EXfireballC.tga', shader: 'ALPHA', life: [8, 12], size: [9, 12], every: 0, count: 2, colours: [[255, 230, 200, 0], [150, 80, 50, 12]], alpha: [[0.9, 0], [0, 12]], grow: -0.3, spin: [-0.05, 0.05], volume: { sphere: 2 } }),
+      system('Smoke', { texture: 'EXsmokeplume.tga', shader: 'ALPHA', life: [40, 55], size: [7, 9], every: 1, wait: 3, colours: [[60, 52, 45, 0], [110, 105, 100, 50]], alpha: [[0, 0], [0.45, 4], [0, 50]], grow: 0.25, growDamping: 0.98, spin: [-0.02, 0.02], drift: [0, 0, 0.12] }),
+      system('Sparks', { texture: 'EXLnzFlar4.tga', life: [16, 28], size: [2, 3.6], angle: 0, every: 1, colours: [[255, 210, 110, 0], [200, 70, 10, 14], [0, 0, 0, 26]], velocity: { sphere: [0.3, 1] }, drag: 0.95, gravity: -0.04 }),
+    ],
+  },
+  {
+    id: 'bloodHit',
+    category: 'combat',
+    label: l10n.t('Blood hit'),
+    detail: l10n.t('A dark red spray with falling drops'),
+    name: 'FX_BloodHit',
+    layers: [
+      system('Spray', dust(4.5, 6, 0.9, { life: [12, 18], texture: 'EXsmokepuf07.tga', colours: [[215, 25, 20, 0], [140, 10, 8, 18]], alpha: [[0.95, 0], [0, 18]], grow: [0.3, 0.6], growDamping: 0.85, velocity: { sphere: [0.2, 0.9] }, volume: { disc: 1, z: 10 } })),
+      system('Drops', chips(26, 2.6, 2, { texture: 'EXsmokepuf07.tga', shader: 'ALPHA', colours: [[180, 14, 10, 0]], alpha: [[1, 0], [1, 14], [0, 26]], life: [20, 26], size: [1.4, 2.6], velocity: { sphere: [0.6, 1.8] }, volume: { disc: 1, z: 10 } })),
+    ],
+  },
+  {
+    id: 'swordClash',
+    category: 'combat',
+    label: l10n.t('Sword clash'),
+    detail: l10n.t('A white glint and a fan of fast sparks off steel'),
+    name: 'FX_SwordClash',
+    layers: [
+      system('Glint', { ...burst, texture: 'EXGandalfStaffFlare.tga', life: 7, size: 20, colours: [[255, 250, 235, 0], [120, 140, 180, 3], [0, 0, 0, 6]], grow: -0.8, volume: { disc: 0.5, z: 11 } }),
+      system('Streaks', { ...burst, texture: 'EXSpark01.tga', life: 7, size: 10, count: 2, colours: [[255, 220, 150, 0], [0, 0, 0, 7]], grow: 2.4, growDamping: 0.85, volume: { disc: 0.5, z: 11 } }),
+      system('Sparks', sparks(26, 2.6, { size: [2.4, 4.4], life: [9, 18], velocity: { sphere: [1, 2.4] }, volume: { disc: 0.5, z: 11 } })),
+      light([255, 220, 160], 30, 200),
+    ],
+  },
+  {
+    id: 'weaponHit',
+    category: 'combat',
+    label: l10n.t('Weapon hit'),
+    detail: l10n.t('A short flash, a spray of sparks and a puff of dust'),
+    name: 'FX_WeaponHit',
+    layers: [
+      system('Flash', flash(18, 6, 8)),
+      system('Sparks', sparks(20, 2.4, { size: [2.6, 4.8], life: [10, 20], volume: { disc: 0.5, z: 8 } })),
+      system('Dust', dust(8, 8, 1, { volume: { disc: 2, z: 7 } })),
+    ],
+  },
+  {
+    id: 'groundSlam',
+    category: 'combat',
+    label: l10n.t('Ground slam'),
+    detail: l10n.t('A shockwave ring, a wall of dust and flung earth, with a camera shake'),
+    name: 'FX_GroundSlam',
+    layers: [
+      system('Wave', shockwave(90, [215, 195, 160])),
+      system('Dust', dust(13, 40, 3.6, { volume: { disc: 8, isHollow: true, z: 3 }, drag: 0.91 })),
+      system('Earth', chips(36, 2.6, 3.4, { volume: { disc: 9, z: 1 } })),
+      system('Mark', { ...burst, texture: 'EXsmokering.tga', shader: 'ALPHA', life: 120, size: 13, isFlat: true, colours: [[55, 42, 30, 0]], alpha: [[0.6, 0], [0.5, 80], [0, 120]], volume: { disc: 0.5, z: 0.5 } }),
+      shake('STRONG'),
+    ],
+  },
+  {
+    id: 'chargeDust',
+    category: 'combat',
+    label: l10n.t('Charge dust'),
+    detail: l10n.t('Low dust kicked up without end by feet or hooves; attach it to the unit'),
+    name: 'FX_ChargeDust',
+    isTrail: true,
+    layers: [
+      system('Dust', dust(7, 2, 0.5, { lasts: undefined, isOneShot: false, every: [1, 2], life: [30, 45], alpha: [[0, 0], [0.4, 4], [0, 45]], volume: { disc: 7, z: 1.5 }, drift: [-0.25, 0, 0.05] })),
+      system('Clods', chips(2, 1.2, 1.4, { lasts: undefined, isOneShot: false, every: [3, 6], life: [14, 20], volume: { disc: 5, z: 0.5 } })),
+    ],
+  },
+  {
+    id: 'splinters',
+    category: 'combat',
+    label: l10n.t('Wood splinters'),
+    detail: l10n.t('Chips and splinters bursting off a gate or a palisade'),
+    name: 'FX_WoodSplinters',
+    layers: [
+      system('Splinters', chips(30, 7, 3.2, { texture: 'EXWoodChip01.tga', colours: [[255, 215, 155, 0]], volume: { disc: 2, z: 9 } })),
+      system('Chips', chips(18, 1.8, 2.6, { colours: [[215, 170, 115, 0]], volume: { disc: 2, z: 9 } })),
+      system('Dust', dust(8, 7, 0.9, { colours: [[170, 140, 100, 0], [130, 112, 90, 55]], volume: { disc: 3, z: 8 } })),
+    ],
+  },
+  {
+    id: 'stoneHit',
+    category: 'combat',
+    label: l10n.t('Stone hit'),
+    detail: l10n.t('Grey chips and pale dust off a wall that is struck'),
+    name: 'FX_StoneHit',
+    layers: [
+      system('Flash', flash(9, 4, 10)),
+      system('Chips', chips(22, 2.8, 2.8, { colours: [[150, 148, 142, 0]], volume: { disc: 2, z: 10 } })),
+      system('Dust', dust(9, 9, 1.1, { colours: [[175, 170, 160, 0], [135, 132, 126, 55]], velocity: { sphere: [0.2, 1.1] }, volume: { disc: 3, z: 10 }, drift: [0, 0, -0.08] })),
+      shake('SUBTLE'),
+    ],
+  },
+];

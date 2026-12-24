@@ -20,6 +20,8 @@ export interface EffectSet {
   notes: string[];
 }
 
+export type LocalDefinitions = string | ((keyword: string, name: string) => IniDefinition | undefined);
+
 export class EffectLibrary {
   private readonly textures = new Map<string, Promise<string | null>>();
   private texturesRevision: number | undefined;
@@ -28,17 +30,19 @@ export class EffectLibrary {
     private readonly index: SageIniIndex,
     private readonly locator: EntryLocator | undefined,
     private readonly near: vscode.Uri,
+    private readonly read: (uri: vscode.Uri) => Promise<string> = readWorkspaceText,
+    private readonly findInFile?: (uri: vscode.Uri, keyword: string, name: string) => Promise<IniDefinition | undefined>,
   ) {}
 
   public async lookUp(
     name: string,
     keywords: string[],
-    localText = '',
+    localText: LocalDefinitions = '',
     parsed = new Map<string, IniDefinition[]>(),
   ): Promise<IniDefinition | undefined> {
-    const matches = (definition: IniDefinition) =>
+    const matches = (keyword: string) => (definition: IniDefinition) =>
       definition.name.toLowerCase() === name.toLowerCase() &&
-      keywords.includes(definition.keyword);
+      definition.keyword === keyword;
     const parseOnce = (key: string, read: () => string | Promise<string>) =>
       parsed.has(key)
         ? parsed.get(key)!
@@ -48,18 +52,20 @@ export class EffectLibrary {
             parsed.set(key, definitions);
             return definitions;
           });
-    const local = (await parseOnce('', () => localText)).find(matches);
+    const localDefinitions = typeof localText === 'string' ? await parseOnce('', () => localText) : undefined;
 
-    if (local) {
-      return local;
+    for (const keyword of keywords) {
+      const local = localDefinitions ? localDefinitions.find(matches(keyword)) : (localText as Exclude<LocalDefinitions, string>)(keyword, name);
+
+      if (local) {
+        return local;
+      }
     }
     for (const keyword of keywords) {
       for (const place of this.index.findDefinitions(keyword, name, this.near)) {
-        const found = (
-          await parseOnce(place.uri.toString(), () =>
-            readWorkspaceText(place.uri),
-          )
-        ).find(matches);
+        const found = this.findInFile
+          ? await this.findInFile(place.uri, keyword, name)
+          : (await parseOnce(place.uri.toString(), () => this.read(place.uri))).find(matches(keyword));
 
         if (found) {
           return found;
@@ -72,7 +78,7 @@ export class EffectLibrary {
   public async collect(
     roots: (ParticleDef | FxListDef)[],
     names: { name: string; list: boolean }[],
-    localText = '',
+    localText: LocalDefinitions = '',
     limit = MAX_REFERENCES,
   ): Promise<EffectSet> {
     await this.index.whenReady();
@@ -130,14 +136,18 @@ export class EffectLibrary {
       const listed = [
         ...new Set(
           list.effects
-            .filter((effect) => !effect.approximation)
+            .filter((effect) => !effect.approximation && !effect.fxList)
             .map((effect) => effect.slot),
         ),
       ];
 
       if (listed.length) {
         notes.add(
-          `${list.name}: ${listed.join(', ')} only listed on the timeline; ParticleSystem and Sound nuggets play, LightPulse, ViewShake and TerrainScorch are approximated`,
+          l10n.t(
+            "{0}: {1} only listed on the timeline; ParticleSystem and Sound nuggets play, FXListAtBonePos plays its list's particle systems, LightPulse, ViewShake and TerrainScorch are approximated",
+            list.name,
+            listed.join(', '),
+          ),
         );
       }
     }
@@ -147,16 +157,16 @@ export class EffectLibrary {
     for (const def of Object.values(systems)) {
       if (def.type === 'DRAWABLE') {
         notes.add(
-          `${def.name} draws the model ${def.particleName ?? '?'}; shown as markers`,
+          l10n.t('{0} draws the model {1}; shown as markers', def.name, def.particleName ?? '?'),
         );
         continue;
       }
       if (def.type === 'STREAK') {
-        notes.add(`${def.name} is a streak; shown as sprites`);
+        notes.add(l10n.t('{0} is a streak; shown as sprites', def.name));
       }
       if (def.volume.type === 'unread') {
         notes.add(
-          `${def.name}: ${def.volume.module} emits from its centre here`,
+          l10n.t('{0}: {1} emits from its centre here', def.name, def.volume.module),
         );
       }
       if (def.particleName) {
@@ -165,7 +175,7 @@ export class EffectLibrary {
         textures[def.particleName.toLowerCase()] = texture;
         if (!texture) {
           notes.add(
-            `Texture ${def.particleName} was not found; a soft dot stands in`,
+            l10n.t('Texture {0} was not found; a soft dot stands in', def.particleName),
           );
         }
       }

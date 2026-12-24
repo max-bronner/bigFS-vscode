@@ -1,10 +1,12 @@
 import * as assert from 'assert';
 import {
+  listBlockTree,
+  planBlockContentEdit,
   planFieldEdit,
   planObjectBlockEdit,
   readObjectBlockAction,
 } from '../../game/objects/objectBlockEdits';
-import type { ObjectBlockAction } from '../../game/objects/objectBlockEdits';
+import type { BlockContentAction, ObjectBlockAction } from '../../game/objects/objectBlockEdits';
 import { parseSageIni } from '../../formats/ini/sageIniParser';
 import { findSageIniProblems } from '../../formats/ini/sageIniProblems';
 import { loadSageIniSchema } from './loadSageIniSchema';
@@ -148,8 +150,134 @@ suite('Object block edits', () => {
         { kind: 'moveBlock', line: 3, direction: 'sideways' },
         { kind: 'toString' },
         { kind: 'removeField', line: -1 },
+        { kind: 'placeNestedBlock', line: 3, sibling: 8, side: 'after' },
+        { kind: 'placeNestedBlock', line: 3, sibling: 8, side: 'over' },
       ].map((message) => readObjectBlockAction(message) !== undefined),
-      [true, false, false, false],
+      [true, false, false, false, true, false],
     );
+  });
+});
+
+const FX_LIST = [
+  'FXList TestBurst',
+  '  ; the flash first',
+  '  LightPulse',
+  '    Color = R:255 G:128 B:0',
+  '  End',
+  '',
+  '  ParticleSystem',
+  '    Name = TestSparks',
+  '  End',
+  '',
+  '  Sound',
+  '    Name = TestBang',
+  '  End',
+  'End',
+];
+
+const SYSTEM = [
+  'FXParticleSystem TestSparks',
+  '  System',
+  '    Lifetime = 10 10',
+  '  End',
+  '  Color = DefaultColor',
+  '    Color1 = R:255 G:255 B:255 0',
+  '  End',
+  'End',
+];
+
+const runContent = (lines: string[], action: BlockContentAction) => {
+  const parsed = parseSageIni(lines, schema);
+  const planned = planBlockContentEdit(lines, parsed, listBlockTree(parsed.blocks[0]), action);
+
+  assert.strictEqual(planned.kind, 'edit', JSON.stringify(planned));
+
+  const out = [...lines];
+
+  if (planned.kind === 'edit') {
+    out.splice(planned.edit.line, planned.edit.remove, ...planned.edit.insert);
+  }
+  return out;
+};
+
+suite('Nested block edits', () => {
+  test('a nugget moves down past the next one with its comment, the blank lines between them staying put', () => {
+    assert.deepStrictEqual(runContent(FX_LIST, { kind: 'moveNestedBlock', line: 2, direction: 'down' }), [
+      'FXList TestBurst',
+      '  ParticleSystem',
+      '    Name = TestSparks',
+      '  End',
+      '',
+      '  ; the flash first',
+      '  LightPulse',
+      '    Color = R:255 G:128 B:0',
+      '  End',
+      '',
+      '  Sound',
+      '    Name = TestBang',
+      '  End',
+      'End',
+    ]);
+  });
+
+  test('a nugget placed before the first one runs first, and one placed after the last runs last', () => {
+    const first = runContent(FX_LIST, { kind: 'placeNestedBlock', line: 10, sibling: 2, side: 'before' });
+    const last = runContent(FX_LIST, { kind: 'placeNestedBlock', line: 2, sibling: 10, side: 'after' });
+    const keywords = (lines: string[]) => listBlockTree(parseSageIni(lines, schema).blocks[0])[0].children.map((child) => child.keyword);
+
+    assert.deepStrictEqual(
+      [keywords(first), keywords(last), first.length, last.length],
+      [['Sound', 'LightPulse', 'ParticleSystem'], ['ParticleSystem', 'Sound', 'LightPulse'], FX_LIST.length, FX_LIST.length],
+    );
+    assert.deepStrictEqual(first.slice(1, 4), ['  Sound', '    Name = TestBang', '  End']);
+    assert.deepStrictEqual(last.slice(-5), ['  ; the flash first', '  LightPulse', '    Color = R:255 G:128 B:0', '  End', 'End']);
+  });
+
+  test('gaps of unequal size: a move by one keeps the gap between the two blocks, a longer move shifts each gap one place', () => {
+    const uneven = ['FXList TestBurst', '  LightPulse', '  End', '', '', '  ParticleSystem', '  End', '  Sound', '  End', 'End'];
+
+    assert.deepStrictEqual(runContent(uneven, { kind: 'moveNestedBlock', line: 7, direction: 'up' }), [
+      'FXList TestBurst', '  LightPulse', '  End', '', '', '  Sound', '  End', '  ParticleSystem', '  End', 'End',
+    ]);
+    assert.deepStrictEqual(runContent(uneven, { kind: 'placeNestedBlock', line: 7, sibling: 1, side: 'before' }), [
+      'FXList TestBurst', '  Sound', '  End', '  LightPulse', '  End', '', '', '  ParticleSystem', '  End', 'End',
+    ]);
+    assert.deepStrictEqual(runContent(uneven, { kind: 'placeNestedBlock', line: 1, sibling: 7, side: 'after' }), [
+      'FXList TestBurst', '  ParticleSystem', '  End', '  Sound', '  End', '', '', '  LightPulse', '  End', 'End',
+    ]);
+  });
+
+  test('a move past either end, or onto the place the block is in, is refused', () => {
+    const parsed = parseSageIni(FX_LIST, schema);
+    const cards = listBlockTree(parsed.blocks[0]);
+
+    assert.deepStrictEqual(
+      (
+        [
+          { kind: 'moveNestedBlock', line: 2, direction: 'up' },
+          { kind: 'moveNestedBlock', line: 10, direction: 'down' },
+          { kind: 'placeNestedBlock', line: 2, sibling: 6, side: 'before' },
+          { kind: 'placeNestedBlock', line: 3, sibling: 6, side: 'before' },
+        ] as const
+      ).map((action) => planBlockContentEdit(FX_LIST, parsed, cards, action).kind),
+      ['refused', 'refused', 'refused', 'refused'],
+    );
+  });
+
+  test('a ParticleSystem nugget is added after the last of its kind and removed with nothing else', () => {
+    const added = runContent(FX_LIST, { kind: 'addNestedBlock', block: 0, keyword: 'ParticleSystem' });
+
+    assert.deepStrictEqual(added.slice(6, 11), ['  ParticleSystem', '    Name = TestSparks', '  End', '  ParticleSystem', '  End']);
+    assert.deepStrictEqual(runContent(added, { kind: 'removeNestedBlock', line: 9 }), FX_LIST);
+  });
+
+  test('a particle system module is added with its kind written as its value and removed again', () => {
+    const added = runContent(SYSTEM, { kind: 'addNestedBlock', block: 0, keyword: 'Draw', value: 'DefaultDraw' });
+    const blocks = parseSageIni(added, schema).blocks[0].children;
+
+    assert.deepStrictEqual(added.slice(7, 9), ['  Draw = DefaultDraw', '  End']);
+    assert.deepStrictEqual(blocks.map((block) => block.keyword), ['System', 'Color', 'Draw']);
+    assert.deepStrictEqual(runContent(added, { kind: 'removeNestedBlock', line: 7 }), SYSTEM);
+    assert.deepStrictEqual(runContent(SYSTEM, { kind: 'removeNestedBlock', line: 4 }), [...SYSTEM.slice(0, 4), 'End']);
   });
 });

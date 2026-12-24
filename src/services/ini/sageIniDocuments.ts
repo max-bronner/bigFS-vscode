@@ -1,5 +1,7 @@
-import { EventEmitter, Uri, workspace } from 'vscode';
+import { EventEmitter, Uri, l10n, window, workspace } from 'vscode';
 import type { Disposable, TextDocument } from 'vscode';
+import { extendSageSchemaFile, readCustomFields } from '../../formats/ini/extendSageSchema';
+import type { FieldSource } from '../../formats/ini/extendSageSchema';
 import { createSageIniSchema } from '../../formats/ini/sageIniSchema';
 import type { SageGame, SageIniSchema } from '../../formats/ini/sageIniSchema';
 import { isFragmentPath, parseSageIni } from '../../formats/ini/sageIniParser';
@@ -7,6 +9,8 @@ import type { SageDocument } from '../../formats/ini/sageIniParser';
 import { onDidChangeSetting, settings } from '../../platform/settings';
 
 const SCHEMA_PATH = ['assets', 'sageIniSchema.json'];
+
+const EXTENSIONS_PATH = ['assets', 'sageIniExtensions.json'];
 
 const PARSE_CACHE_LIMIT = 8;
 
@@ -24,7 +28,7 @@ export class SageIniDocuments implements Disposable {
       workspace.onDidCloseTextDocument((document) =>
         this.parses.delete(document.uri.toString()),
       ),
-      onDidChangeSetting([settings.iniGame], () => {
+      onDidChangeSetting([settings.iniGame, settings.iniCustomFields, settings.iniExtensions], () => {
         this.schema = undefined;
         this.parses.clear();
         this.onDidChangeSchemaEmitter.fire();
@@ -69,12 +73,40 @@ export class SageIniDocuments implements Disposable {
   private async loadSchema(): Promise<SageIniSchema> {
     const uri = Uri.joinPath(this.extensionUri, ...SCHEMA_PATH);
     const content = await workspace.fs.readFile(uri);
-
     const game: SageGame = settings.iniGame.get();
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(content));
+    const sources = await this.readFieldSources();
+    const { file, missingBlocks } = extendSageSchemaFile(parsed as object, sources);
 
-    return createSageIniSchema(
-      JSON.parse(new TextDecoder().decode(content)),
-      game,
-    );
+    if (missingBlocks.size) {
+      const blocks = [...missingBlocks.keys()].join(', ');
+
+      void window.showWarningMessage(l10n.t('Custom INI fields name blocks the grammar does not know: {0}', blocks));
+    }
+
+    return createSageIniSchema(file, game);
+  }
+
+  private async readFieldSources(): Promise<FieldSource[]> {
+    const sources: FieldSource[] = [];
+    const ids = settings.iniExtensions.get();
+
+    if (ids.length) {
+      const uri = Uri.joinPath(this.extensionUri, ...EXTENSIONS_PATH);
+      const bundled = JSON.parse(new TextDecoder().decode(await workspace.fs.readFile(uri))) as {
+        extensions: Record<string, { name: string; fields: unknown }>;
+      };
+
+      for (const id of ids) {
+        const extension = bundled.extensions[id];
+
+        if (extension) {
+          sources.push({ label: extension.name, fields: readCustomFields(extension.fields), isQuiet: true });
+        }
+      }
+    }
+    sources.push({ label: 'custom', fields: readCustomFields(settings.iniCustomFields.get()) });
+
+    return sources;
   }
 }

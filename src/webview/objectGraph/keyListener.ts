@@ -2,7 +2,7 @@ import type { GraphNode, GraphPort } from '../../game/objects/objectGraph';
 import type { Point } from '../../game/objects/objectGraphLayout';
 import { l10n } from '../../core/l10n';
 import { routeKey } from './planeKeys';
-import type { Plane } from './plane';
+import type { Plane } from '../shared/plane/plane';
 import type { PageContext } from './pageState';
 
 export interface KeyListenerContext extends PageContext {

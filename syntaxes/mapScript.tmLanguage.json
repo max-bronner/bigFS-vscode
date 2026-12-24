@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Map Script",
+  "scopeName": "source.map-script",
+  "patterns": [
+    { "match": "//.*$", "name": "comment.line.double-slash.map-script" },
+    {
+      "match": "^\\s*(script|group)\\b\\s*(\"(?:\\\\.|[^\"\\\\])*\")?",
+      "captures": {
+        "1": { "name": "keyword.declaration.map-script" },
+        "2": { "name": "entity.name.function.map-script" }
+      }
+    },
+    {
+      "match": "^\\s*(when|and|or|then|else)\\b(?:\\s+(off|not))*",
+      "captures": {
+        "1": { "name": "keyword.control.map-script" },
+        "2": { "name": "keyword.operator.logical.map-script" }
+      }
+    },
+    { "match": "\\b(once|off|subroutine|difficulty|every|sequential|loop|loopcount|target|phases)\\b(?!\\s*\\()", "name": "storage.modifier.map-script" },
+    { "match": "\\b(all|none|easy|normal|hard|team|unit|nothing)\\b(?!\\s*\\()", "name": "constant.language.map-script" },
+    { "match": "\\b(true|false|enemy|neutral|friend|peaceful|sleeping|passive|alert|aggressive|ground|air|any)\\b(?!\\s*\\()", "name": "constant.language.map-script" },
+    { "match": "#?\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()", "name": "support.function.map-script" },
+    { "match": "\\b[A-Z][A-Z0-9_]+\\b", "name": "constant.other.map-script" },
+    { "match": "\\b(type|int|real|text|position)(?=:)", "name": "variable.parameter.map-script" },
+    {
+      "begin": "\"",
+      "end": "\"|$",
+      "name": "string.quoted.double.map-script",
+      "patterns": [{ "match": "\\\\.", "name": "constant.character.escape.map-script" }]
+    },
+    { "match": "-?\\b\\d+(\\.\\d+)?\\b", "name": "constant.numeric.map-script" },
+    { "match": "<=|>=|==|!=|<|>|\\+|\\*|/|-", "name": "keyword.operator.map-script" }
+  ]
+}

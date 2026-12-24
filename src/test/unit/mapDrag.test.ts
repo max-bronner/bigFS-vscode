@@ -21,6 +21,7 @@ const buildView = (): MapView => ({
   lights: undefined,
   teams: [],
   scripts: [],
+  cameras: [],
   triggerAreas: [
     {
       name: 'Camp',

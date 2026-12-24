@@ -14,6 +14,16 @@ export type ChokeWidth = 'narrow' | 'normal' | 'open';
 
 export type CrossingKind = 'fords' | 'mixed' | 'bridges';
 
+export type RiverKind = 'none' | 'narrow' | 'wide' | 'delta';
+
+export type RiverForm = 'brook' | 'winding' | 'gorge' | 'broad' | 'braided';
+
+export type LakeForm = 'large' | 'isle' | 'chain' | 'tarn' | 'marsh' | 'oxbow';
+
+export type CoastKind = 'beaches' | 'cliffs';
+
+export type SeaKind = 'narrow' | 'wide';
+
 export type MountainLevel = 'low' | 'medium' | 'high';
 
 export interface RoleRule {
@@ -26,7 +36,7 @@ export interface RoleRule {
   perPlayer?: number;
   clumping: number;
   clusterRegions?: number;
-  shape?: 'cluster' | 'course';
+  shape?: 'cluster' | 'course' | 'coast';
   players?: [number, number];
 }
 
@@ -60,6 +70,18 @@ export interface WaterRule {
   pondLayer: number;
   streams: number;
   sea?: number;
+  chances?: WaterChances;
+}
+
+export interface WaterChances {
+  river: Partial<Record<RiverKind, number>>;
+  forms: Partial<Record<RiverForm, number>>;
+  confluence: number;
+  lake: number;
+  lakeForms?: Partial<Record<LakeForm, number>>;
+  secondLake?: number;
+  cliffs?: number;
+  cliffRiver?: Partial<Record<RiverKind, number>>;
 }
 
 export interface ForestRule {

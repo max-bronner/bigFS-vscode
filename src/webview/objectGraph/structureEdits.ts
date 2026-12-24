@@ -1,3 +1,4 @@
+import { fillRemovePrompt } from './fillRemovePrompt';
 import type { GraphNode, GraphSection } from '../../game/objects/objectGraph';
 import { HEADER_HEIGHT } from '../../game/objects/objectGraphLayout';
 import type { Point } from '../../game/objects/objectGraphLayout';
@@ -6,9 +7,9 @@ import { MODULE_TAG_PATTERN } from '../../game/objects/planBlockPaste';
 import { l10n } from '../../core/l10n';
 import { element } from '../shared/element';
 import { createButton } from '../shared/createButton';
-import { placePopover } from './popover';
-import type { PopoverPlace, PopoverSize } from './popover';
-import type { Plane } from './plane';
+import { placePopover } from '../shared/plane/popover';
+import type { PopoverPlace, PopoverSize } from '../shared/plane/popover';
+import type { Plane } from '../shared/plane/plane';
 import type { PageContext } from './pageState';
 import type { FromObjectGraphPage, ObjectGraphMessage } from './protocol';
 
@@ -207,7 +208,6 @@ export const createStructureEdits = ({
       postChange({ kind: 'delete', revision: asked, node: node.id }, l10n.t('Deleting {0}…', node.title));
     });
     const cancel = createButton(l10n.t('Cancel'), l10n.t('Keep {0}', node.title), dismissMenu);
-    const row = element('div', undefined, 'menu-row');
 
     for (const place of data.places.slice(0, LISTED_PLACES)) {
       const item = element('li');
@@ -218,17 +218,7 @@ export const createStructureEdits = ({
     if (data.places.length > LISTED_PLACES) {
       list.append(element('li', l10n.t('and {0} more', data.places.length - LISTED_PLACES), 'muted'));
     }
-    box.setAttribute('role', 'alertdialog');
-    box.setAttribute('aria-label', question);
-    box.onkeydown = (event) => {
-      if (event.key === 'Tab') {
-        event.preventDefault();
-        (document.activeElement === remove ? cancel : remove).focus();
-      }
-    };
-    remove.classList.add('danger');
-    row.append(remove, cancel);
-    box.append(element('div', question, 'picker-title'), ...(data.places.length ? [list] : []), row);
+    fillRemovePrompt(box, question, remove, cancel, ...(data.places.length ? [list] : []));
     showMenu(box, node, { opener: `node:${node.id}`, place: (size, room) => placePopover(size, under, room), focus: cancel });
     notify('');
   };

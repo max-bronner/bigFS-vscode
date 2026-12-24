@@ -31,6 +31,7 @@ import {
   reviewVp6Values,
 } from './vp6Options';
 import type { MovieSourceSize } from './vp6Options';
+import { convertEachFile } from '../../platform/webview/convertEachFile';
 
 const IMAGE = /\.(png|tga|dds)$/i;
 const BROWSER_VIDEO = /\.(webm|ogv|ogg|mp4|m4v|mov)$/i;
@@ -491,40 +492,22 @@ const convertToVp6 = async (
           canWriteBeside,
         );
 
-        if (!outputs) {
-          return vscode.l10n.t('Nothing written');
-        }
-
-        let written = 0;
         let last: vscode.Uri | undefined;
+        const summary = await convertEachFile(sources, outputs, run, { name: ({ name }) => name, showsProgress: false }, async (source, target, at) => {
+          const result = await encodeSource(source, given, (text) => run.progress(text, at / sources.length), run.isCancelled);
 
-        for (const [at, source] of sources.entries()) {
-          if (run.isCancelled()) {
-            break;
+          if (!result) {
+            return 'stop';
           }
-          try {
-            const result = await encodeSource(
-              source,
-              given,
-              (text) => run.progress(text, at / sources.length),
-              run.isCancelled,
-            );
+          await vscode.workspace.fs.writeFile(target, result.bytes);
+          last = target;
+          run.log(`${source.name} → ${getFileName(target)}: ${result.summary}`);
+        });
 
-            if (!result) {
-              break;
-            }
-            await vscode.workspace.fs.writeFile(outputs[at], result.bytes);
-            written++;
-            last = outputs[at];
-            run.log(`${source.name} → ${getFileName(outputs[at])}: ${result.summary}`);
-          } catch (error) {
-            run.log(`${source.name}: ${describeError(error)}`, true);
-          }
-        }
         if (last) {
           await reopenWith(last, 'bigfs.preview', vscode.ViewColumn.Beside);
         }
-        return vscode.l10n.t('{0} of {1} converted', written, sources.length);
+        return summary;
       },
       dispose: release,
     },

@@ -106,8 +106,8 @@ const readType = (name: string, facts: TemplateFacts): TypeReading | undefined =
     if (isNeutral && behaviors.includes('spawnbehavior') && /lair|camp|nest|den|cave|hole|tomb|barrow/i.test(name)) {
       return { type: 'lair', confidence: 0.55, note: `STRUCTURE with SpawnBehavior, Side = ${facts.side ?? 'none'}` };
     }
-    if (isNeutral && (kinds.has('LINKED_TO_FLAG') || kinds.has('CAPTURABLE') || kinds.has('ECONOMY_STRUCTURE'))) {
-      return { type: 'capture', confidence: 0.55, note: `STRUCTURE ${kinds.has('LINKED_TO_FLAG') ? 'LINKED_TO_FLAG' : 'CAPTURABLE'}, Side = ${facts.side ?? 'none'}` };
+    if (isNeutral && kinds.has('LINKED_TO_FLAG') && facts.model) {
+      return { type: 'capture', confidence: 0.55, note: `STRUCTURE LINKED_TO_FLAG, Side = ${facts.side ?? 'none'}` };
     }
     return { type: 'structure', confidence: 0.5, note: `KindOf STRUCTURE${side ? `, Side = ${facts.side}` : ''}` };
   }

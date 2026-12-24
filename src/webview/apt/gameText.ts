@@ -22,6 +22,12 @@ export const localise = (text: string): string => {
     : stripTextStyle(text);
 };
 
+export const isTextMissing = (key: string): boolean | undefined => {
+  const found = texts?.[key.toLowerCase()];
+
+  return found === undefined ? undefined : found === resolveAptText(key, () => undefined);
+};
+
 export const mergeGameText = (more: Record<string, string> | undefined) => {
   if (more) {
     texts = { ...texts, ...more };

@@ -6,17 +6,16 @@ import { l10n } from '../../core/l10n';
 import { isLockedNode } from './nodeView';
 import { getNamespaceFamily } from './namespaceStyle';
 import { paintFamily } from './familyView';
-import { getWirePath } from './wirePath';
-import { openNamePicker } from './namePicker';
+import { SVG_NAMESPACE, getWirePath } from '../shared/plane/wirePath';
+import { openNamePicker } from '../shared/plane/namePicker';
 import { rankPickedNames } from './rankPickedNames';
 import { describePick } from './describePick';
-import { followPointer } from './followPointer';
-import type { Plane } from './plane';
-import { SVG_NAMESPACE } from './pageState';
+import { followPointer } from '../shared/followPointer';
+import type { Plane } from '../shared/plane/plane';
 import type { PageContext } from './pageState';
 import { element } from '../shared/element';
 import { describeWireRefusal } from './wireDrop';
-import { openChoiceMenu } from './choiceMenu';
+import { openChoiceMenu } from '../shared/plane/choiceMenu';
 import type { FromObjectGraphPage } from './protocol';
 
 export interface WiringContext extends PageContext {

@@ -1,18 +1,13 @@
+import { readFxProperty, readW3dShader } from "./readW3dMeshTables";
+import type { W3dShaderEntry } from "./readW3dMeshTables";
 import { createView, readChunks, readFloats, readIds, readName } from "./w3dChunks";
 
 export type Rgb = [number, number, number];
 
-export interface W3dShader {
-  depthCompare: number;
-  depthMask: number;
-  destBlend: number;
-  primaryGradient: number;
-  srcBlend: number;
-  texturing: number;
-  detailColor: number;
-  detailAlpha: number;
-  alphaTest: number;
-}
+export type W3dShader = Pick<
+  W3dShaderEntry,
+  'depthCompare' | 'depthMask' | 'destBlend' | 'primaryGradient' | 'srcBlend' | 'texturing' | 'detailColor' | 'detailAlpha' | 'alphaTest'
+>;
 
 export interface W3dVertexMaterial {
   attributes: number;
@@ -98,23 +93,6 @@ const VERTEX_MATERIAL_INFO_SIZE = 32;
 const SHADER_MATERIAL_HEADER_SIZE = 37;
 const TEXTURE_CLAMP_U = 0x0008;
 const TEXTURE_CLAMP_V = 0x0010;
-const FX_TEXTURE = 1;
-const FX_FLOAT = 2;
-const FX_LAST_VECTOR = 5;
-const FX_INT = 6;
-const FX_BOOL = 7;
-
-const readShader = (entry: Uint8Array): W3dShader => ({
-  depthCompare: entry[0],
-  depthMask: entry[1],
-  destBlend: entry[3],
-  primaryGradient: entry[5],
-  srcBlend: entry[7],
-  texturing: entry[8],
-  detailColor: entry[9],
-  detailAlpha: entry[10],
-  alphaTest: entry[12],
-});
 
 const readRgb = (bytes: Uint8Array, at: number): Rgb => [
   bytes[at] / 255,
@@ -166,41 +144,10 @@ const readTexture = (payload: Uint8Array): W3dTexture | undefined => {
   );
 };
 
-const readFxProperty = (
-  payload: Uint8Array,
-): [name: string, value: W3dFxValue] | undefined => {
-  if (payload.length < 8) {
-    return undefined;
-  }
+const readFxParameter = (payload: Uint8Array): [name: string, value: W3dFxValue] | undefined => {
+  const property = readFxProperty(payload);
 
-  const view = createView(payload);
-  const type = view.getUint32(0, true);
-  const nameLength = view.getUint32(4, true);
-  const at = 8 + nameLength;
-  const name = readName(payload, 8, nameLength).toLowerCase();
-  const left = payload.length - at;
-
-  if (type === FX_TEXTURE && left >= 4) {
-    return [name, readName(payload, at + 4, view.getUint32(at, true))];
-  }
-  if (type === FX_FLOAT && left >= 4) {
-    return [name, view.getFloat32(at, true)];
-  }
-  if (type > FX_FLOAT && type <= FX_LAST_VECTOR && left >= (type - 1) * 4) {
-    return [
-      name,
-      Array.from({ length: type - 1 }, (_, index) =>
-        view.getFloat32(at + index * 4, true),
-      ),
-    ];
-  }
-  if (type === FX_INT && left >= 4) {
-    return [name, view.getUint32(at, true)];
-  }
-  if (type === FX_BOOL && left >= 1) {
-    return [name, payload[at] !== 0];
-  }
-  return undefined;
+  return property && [property.name.toLowerCase(), property.value];
 };
 
 const readFxMaterial = (payload: Uint8Array): W3dFxMaterial => {
@@ -213,7 +160,7 @@ const readFxMaterial = (payload: Uint8Array): W3dFxMaterial => {
       shaderName = readName(part, 1, 32);
       technique = new DataView(part.buffer, part.byteOffset, part.byteLength).getUint32(33, true);
     } else if (type === CHUNK.SHADER_MATERIAL_PROPERTY) {
-      const property = readFxProperty(part);
+      const property = readFxParameter(part);
 
       if (property) {
         properties.set(...property);
@@ -290,7 +237,7 @@ export const readMeshMaterials = (
   for (const { type, payload } of chunks) {
     if (type === CHUNK.SHADERS) {
       for (let at = 0; at + SHADER_SIZE <= payload.length; at += SHADER_SIZE) {
-        materials.shaders.push(readShader(payload.subarray(at, at + SHADER_SIZE)));
+        materials.shaders.push(readW3dShader(payload.subarray(at, at + SHADER_SIZE)));
       }
     } else if (type === CHUNK.VERTEX_MATERIALS) {
       materials.vertexMaterials = readChunks(payload)

@@ -45,7 +45,7 @@ export const RESOURCE_LEVELS: readonly { value: ResourceLevel; label: string; fa
   { value: 'high', label: l10n.t('High (6 farms)'), farms: 6 },
 ];
 
-export const getLayoutSymmetry = (layout: StartLayout): SymmetryMode => (layout === 'ring' || layout === 'corners' ? 'rotational' : 'mirror');
+export const getLayoutSymmetry = (layout: StartLayout): SymmetryMode => (layout === 'free' ? 'none' : layout === 'lines' ? 'mirror' : 'rotational');
 
 export const DEFAULT_GENERATOR_SETTINGS: GeneratorSettings = {
   width: 450,

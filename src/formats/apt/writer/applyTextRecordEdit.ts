@@ -6,7 +6,13 @@ import { editRecords } from './editRecords';
 
 export type TextRecordEdit = Extract<
   AptEdit,
-  { kind: 'textRecord' | 'addTextRecord' | 'removeTextRecord' }
+  {
+    kind:
+      | 'textRecord'
+      | 'addTextRecord'
+      | 'removeTextRecord'
+      | 'duplicateTextRecord';
+  }
 >;
 
 const f32Bits = (value: number): number =>
@@ -20,7 +26,8 @@ export const applyTextRecordEdit = (
   switch (edit.kind) {
     case 'textRecord':
     case 'addTextRecord':
-    case 'removeTextRecord': {
+    case 'removeTextRecord':
+    case 'duplicateTextRecord': {
       const text = movie.characters[edit.id];
 
       if (text?.type !== 'text') {
@@ -33,6 +40,20 @@ export const applyTextRecordEdit = (
           throw new Error(`#${edit.id} has no text record ${edit.index}`);
         }
         changeTextRecord(image, record.offset, edit.change);
+        return {};
+      }
+
+      if (edit.kind === 'duplicateTextRecord') {
+        const record = text.records[edit.index];
+
+        if (!record) {
+          throw new Error(`#${edit.id} has no text record ${edit.index}`);
+        }
+        editRecords(image, text.offset + 48, text.offset + 52, 14, {
+          add: Array.from({ length: 14 }, (_, word) =>
+            image.u32(record.offset + word * 4),
+          ),
+        });
         return {};
       }
 

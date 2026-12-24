@@ -45,6 +45,7 @@ import { holdParts, setShownDraw } from './composedParts';
 import { showMainModel } from './mainModel';
 import { findClip, receiveClip } from './modelStore';
 import { setMainShadow } from './shadowsView';
+import { setSceneLights } from './sceneLights';
 import { setMovement } from './turningWheels';
 import { getDetail, offerDetail, onDetailPicked } from './detailLevel';
 import type { EventClip } from './clipEvents';
@@ -399,6 +400,7 @@ export const showObject = (
 
   openedFocus = JSON.stringify(focus);
   objectView.scene = scene;
+  setSceneLights(scene.lights);
   $('objectLoading').hidden = true;
   $('object').hidden = false;
   $('editing').hidden = true;

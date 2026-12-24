@@ -3,6 +3,11 @@ import { MAX_KEYS } from '../../formats/particles/particleKeys';
 import type { KeyKind, KeyValue } from '../../formats/particles/particleKeys';
 import { $, library, post, state } from './page';
 import { l10n } from '../../core/l10n';
+import { formatHexColour } from '../../core/rgbaColour';
+import type { RgbaColour } from '../../core/rgbaColour';
+import { createColourPicker } from '../shared/createColourPicker';
+import { computeSizeAt, drawCurveGrid, sampleKeys } from '../shared/lifetimeCurves';
+import { readCanvasTheme, withAlpha } from '../shared/readCanvasTheme';
 
 type Part = 'R' | 'G' | 'B' | 'min' | 'max' | 'frame';
 
@@ -110,33 +115,11 @@ const span = (): number => {
   return Math.max(1, life, lastKey);
 };
 
-const sample = (keys: Key[], part: Part, frame: number): number => {
-  const active = keys.filter((key) => key.active);
-
-  if (!active.length) {
-    return 0;
-  }
-  for (let index = 0; index < active.length - 1; index++) {
-    const a = active[index];
-    const b = active[index + 1];
-    const fa = a.values.frame ?? 0;
-    const fb = b.values.frame ?? 0;
-
-    if (frame < fb) {
-      return frame <= fa
-        ? (a.values[part] ?? 0)
-        : (a.values[part] ?? 0) +
-            ((b.values[part] ?? 0) - (a.values[part] ?? 0)) *
-              ((frame - fa) / (fb - fa));
-    }
-  }
-  return active[active.length - 1].values[part] ?? 0;
-};
-
-const computeSizeAt = (start: number, rate: number, damping: number, age: number) =>
-  damping === 1
-    ? start + rate * age
-    : start + (rate * (1 - damping ** age)) / (1 - damping);
+const sample = (keys: Key[], part: Part, frame: number): number =>
+  sampleKeys(
+    keys.filter((key) => key.active).map((key) => ({ frame: key.values.frame ?? 0, value: key.values[part] ?? 0 })),
+    frame,
+  );
 
 const PAD = 8;
 
@@ -202,14 +185,14 @@ const clampFrame = (keys: Key[], index: number, frame: number) => {
 };
 
 const toHex = (key: Key) =>
-  '#' +
-  (['R', 'G', 'B'] as const)
-    .map((part) =>
-      Math.max(0, Math.min(255, Math.round(key.values[part] ?? 0)))
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('');
+  formatHexColour({ red: (key.values.R ?? 0) / 255, green: (key.values.G ?? 0) / 255, blue: (key.values.B ?? 0) / 255, alpha: 1 }, false);
+
+const readKeyColour = (key: Key): RgbaColour => ({
+  red: (key.values.R ?? 0) / 255,
+  green: (key.values.G ?? 0) / 255,
+  blue: (key.values.B ?? 0) / 255,
+  alpha: 1,
+});
 
 const button = (text: string, title: string, onClick: () => void) => {
   const element = document.createElement('button');
@@ -219,6 +202,17 @@ const button = (text: string, title: string, onClick: () => void) => {
   element.onclick = onClick;
   return element;
 };
+
+const keysReset = (kind: KeyKind): HTMLElement[] =>
+  state.scene?.keys.includes(kind)
+    ? [
+        button(
+          kind === 'Color' ? l10n.t('↺ Colour keys') : l10n.t('↺ Alpha keys'),
+          l10n.t('Back to the keys written: forgets keys added or removed here'),
+          () => post({ kind: 'resetKeys', keyKind: kind }),
+        ),
+      ]
+    : [];
 
 const addKey = (kind: KeyKind) => {
   const keys = readKeys(kind);
@@ -286,6 +280,8 @@ const colourSection = (): HTMLElement[] => {
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(x, 0, 1, strip);
   }
+  const theme = readCanvasTheme();
+
   keys.forEach((key, index) => {
     const x = frameToX(key.values.frame ?? 0, width);
 
@@ -294,10 +290,10 @@ const colourSection = (): HTMLElement[] => {
     ctx.lineTo(x - 6, height - 1);
     ctx.lineTo(x + 6, height - 1);
     ctx.closePath();
-    ctx.fillStyle = key.active ? toHex(key) : '#808080';
+    ctx.fillStyle = key.active ? toHex(key) : theme.muted;
     ctx.fill();
     ctx.lineWidth = index === selected.Color ? 2 : 1;
-    ctx.strokeStyle = index === selected.Color ? '#ffcc33' : '#000';
+    ctx.strokeStyle = index === selected.Color ? theme.accent : theme.background;
     ctx.stroke();
   });
   attachDrag(canvas);
@@ -324,23 +320,21 @@ const colourSection = (): HTMLElement[] => {
   });
 
   const key = keys[selected.Color];
-  const picker = document.createElement('input');
   const frameInput = document.createElement('input');
+  const picker = createColourPicker({
+    value: key ? readKeyColour(key) : { red: 1, green: 1, blue: 1, alpha: 1 },
+    label: l10n.t('Colour of the selected key'),
+    onInput: (colour) => {
+      const now = readKeys('Color')[selected.Color];
 
-  picker.type = 'color';
-  picker.value = key ? toHex(key) : '#ffffff';
-  picker.disabled = !key;
-  picker.oninput = () => {
-    const now = readKeys('Color')[selected.Color];
+      (['R', 'G', 'B'] as const).forEach((part, channel) =>
+        setValue(now?.ids[part], Math.round([colour.red, colour.green, colour.blue][channel] * 255)),
+      );
+      renderCurves(true);
+    },
+  });
 
-    (['R', 'G', 'B'] as const).forEach((part, channel) =>
-      setValue(
-        now?.ids[part],
-        parseInt(picker.value.slice(1 + channel * 2, 3 + channel * 2), 16),
-      ),
-    );
-    renderCurves(true);
-  };
+  picker.element.disabled = !key;
   frameInput.type = 'number';
   frameInput.value = String(key?.values.frame ?? 0);
   frameInput.disabled = !key || selected.Color === 0;
@@ -358,15 +352,16 @@ const colourSection = (): HTMLElement[] => {
     heading(l10n.t('Colour')),
     canvas,
     row(
-      picker,
+      picker.element,
       label('frame'),
       frameInput,
-      button(l10n.t('+ Key'), l10n.t('Add a key after the selected one; written at once'), () =>
+      button(l10n.t('+ Key'), l10n.t('Add a key after the selected one; previewed until applied'), () =>
         addKey('Color'),
       ),
-      button(l10n.t('− Key'), l10n.t('Remove the selected key; written at once'), () =>
+      button(l10n.t('− Key'), l10n.t('Remove the selected key; previewed until applied'), () =>
         removeKey('Color'),
       ),
+      ...keysReset('Color'),
     ),
   ];
 };
@@ -387,9 +382,11 @@ const alphaSection = (): HTMLElement[] => {
     ctx.lineTo(x, toY(sample(keys, 'min', xToFrame(x, width))));
   }
   ctx.closePath();
-  ctx.fillStyle = 'rgba(160, 200, 255, 0.35)';
+  const theme = readCanvasTheme();
+
+  ctx.fillStyle = withAlpha(theme.blue, 0.3);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(160, 200, 255, 0.9)';
+  ctx.strokeStyle = theme.blue;
   ctx.stroke();
 
   const points = keys.flatMap((key, index) =>
@@ -405,13 +402,9 @@ const alphaSection = (): HTMLElement[] => {
   for (const point of points) {
     ctx.beginPath();
     ctx.arc(point.x, point.y, point.index === selected.Alpha ? 5 : 4, 0, 7);
-    ctx.fillStyle = point.active
-      ? point.part === 'max'
-        ? '#fff'
-        : '#9cf'
-      : '#808080';
+    ctx.fillStyle = point.active ? (point.part === 'max' ? theme.foreground : theme.blue) : theme.muted;
     ctx.fill();
-    ctx.strokeStyle = point.index === selected.Alpha ? '#ffcc33' : '#000';
+    ctx.strokeStyle = point.index === selected.Alpha ? theme.accent : theme.background;
     ctx.stroke();
   }
   attachDrag(canvas);
@@ -459,15 +452,16 @@ const alphaSection = (): HTMLElement[] => {
   });
 
   return [
-    heading(l10n.t('Alpha'), l10n.t('shift-drag moves min and max together')),
+    heading(l10n.t('Alpha'), l10n.t('Shift-drag moves min and max together')),
     canvas,
     row(
-      button(l10n.t('+ Key'), l10n.t('Add a key after the selected one; written at once'), () =>
+      button(l10n.t('+ Key'), l10n.t('Add a key after the selected one; previewed until applied'), () =>
         addKey('Alpha'),
       ),
-      button(l10n.t('− Key'), l10n.t('Remove the selected key; written at once'), () =>
+      button(l10n.t('− Key'), l10n.t('Remove the selected key; previewed until applied'), () =>
         removeKey('Alpha'),
       ),
+      ...keysReset('Alpha'),
     ),
   ];
 };
@@ -499,11 +493,13 @@ const sizeSection = (): HTMLElement[] => {
     PAD + (1 - Math.max(0, value) / top) * (height - 2 * PAD);
   const fromY = (y: number) => (1 - (y - PAD) / (height - 2 * PAD)) * top;
 
+  const theme = readCanvasTheme();
+
   drawGrid(ctx, width, height);
   curves.forEach((curve, at) => {
     ctx.beginPath();
     curve.forEach((value, age) => ctx.lineTo(frameToX(age, width), toY(value)));
-    ctx.strokeStyle = at ? '#fff' : '#9cf';
+    ctx.strokeStyle = at ? theme.foreground : theme.blue;
     ctx.stroke();
   });
 
@@ -515,10 +511,10 @@ const sizeSection = (): HTMLElement[] => {
   }));
 
   for (const handle of handles.filter((each) => each.id)) {
-    ctx.fillStyle = handle.at ? '#fff' : '#9cf';
+    ctx.fillStyle = handle.at ? theme.foreground : theme.blue;
     ctx.fillRect(handle.x - 4, handle.y - 4, 8, 8);
   }
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.fillStyle = theme.muted;
   ctx.font = '10px sans-serif';
   ctx.fillText(top.toFixed(1), 2, 10);
   attachDrag(canvas);
@@ -548,25 +544,13 @@ const sizeSection = (): HTMLElement[] => {
   return [
     heading(
       l10n.t('Size'),
-      l10n.t('drag the end of a curve to set its SizeRate; blue min, white max'),
+      l10n.t('Drag the end of a curve to set its SizeRate; blue is min, the other max'),
     ),
     canvas,
   ];
 };
 
-const drawGrid = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
-  ctx.fillStyle = 'rgba(24, 24, 24, 0.9)';
-  ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  for (let tenth = 0; tenth <= 10; tenth++) {
-    const x = PAD + (tenth / 10) * (width - 2 * PAD);
-
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
-    ctx.stroke();
-  }
-};
+const drawGrid = (ctx: CanvasRenderingContext2D, width: number, height: number) => drawCurveGrid(ctx, width, height, PAD);
 
 const heading = (text: string, hint?: string): HTMLElement => {
   const element = document.createElement('div');
@@ -574,11 +558,13 @@ const heading = (text: string, hint?: string): HTMLElement => {
   element.className = 'curve-heading';
   element.textContent = text;
   if (hint) {
-    const muted = document.createElement('span');
+    const about = document.createElement('span');
 
-    muted.className = 'muted';
-    muted.textContent = ` ${hint}`;
-    element.append(muted);
+    about.className = 'about';
+    about.textContent = ' ⓘ';
+    about.title = hint;
+    element.title = hint;
+    element.append(about);
   }
   return element;
 };
@@ -607,16 +593,17 @@ export const renderCurves = (dragging = false): void => {
     return;
   }
 
+  const isPicking = container.querySelector('.colour-swatch[aria-expanded="true"]') !== null;
   const sections = [...colourSection(), ...alphaSection(), ...sizeSection()];
 
-  if (dragging && drag) {
+  if ((dragging && drag) || isPicking) {
     const old = [...container.querySelectorAll('canvas')];
     const fresh = sections.filter(
       (each): each is HTMLCanvasElement => each instanceof HTMLCanvasElement,
     );
 
     old.forEach((canvas, index) => {
-      if (canvas === drag!.canvas && fresh[index]) {
+      if (canvas === drag?.canvas && fresh[index]) {
         canvas.getContext('2d')!.setTransform(1, 0, 0, 1, 0, 0);
         canvas.getContext('2d')!.clearRect(0, 0, canvas.width, canvas.height);
         canvas.getContext('2d')!.drawImage(fresh[index], 0, 0);
@@ -627,7 +614,7 @@ export const renderCurves = (dragging = false): void => {
     return;
   }
   container.replaceChildren(
-    heading(l10n.t('Over lifetime'), l10n.t('frames along, as the game steps them')),
+    heading(l10n.t('Over lifetime'), l10n.t('Frames along, as the game steps them')),
     ...sections,
   );
 };

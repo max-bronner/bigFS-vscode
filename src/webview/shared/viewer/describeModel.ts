@@ -12,14 +12,18 @@ export const describeModel = ({
   hierarchy,
   skeleton,
   missing,
+  emitters,
+  missingAggregates,
 }: ViewerModel): string =>
   [
     ...(shownOn ? [l10n.t('shown on {0}, the model drawn on its skeleton', shownOn)] : []),
-    l10n.t('{0} meshes', meshes.length),
-    l10n.t('{0} triangles', meshes.reduce((total, mesh) => total + mesh.indices.length / 3, 0)),
+    formatCount(meshes.length, l10n.t('mesh'), l10n.t('meshes')),
+    formatCount(meshes.reduce((total, mesh) => total + mesh.indices.length / 3, 0), l10n.t('triangle'), l10n.t('triangles')),
     ...(hierarchy && skeleton
-      ? [l10n.t('skeleton {0} ({1} bones)', hierarchy, skeleton.parents.length)]
+      ? [l10n.t('skeleton {0} ({1})', hierarchy, formatCount(skeleton.parents.length, l10n.t('bone'), l10n.t('bones')))]
       : []),
+    ...(emitters?.length ? [formatCount(emitters.length, l10n.t('particle emitter'), l10n.t('particle emitters'))] : []),
+    ...(missingAggregates?.length ? [l10n.t('aggregates not found: {0}', missingAggregates.join(', '))] : []),
     ...(missing.length ? [l10n.t('textures not found: {0}', missing.join(', '))] : []),
   ].join(' · ');
 

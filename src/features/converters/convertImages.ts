@@ -2,7 +2,6 @@ import * as vscode from 'vscode';
 import { OUTPUT_FIELD, createReview } from '../../core/converterDialog';
 import { CONVERTER_FILE_TYPES } from '../../core/converterFileTypes';
 import type { ConverterValues } from '../../core/converterDialog';
-import { describeError } from '../../core/errors';
 import { decodeDds, decodeTga } from '../../formats/texture/textureTools';
 import type { RgbaImage } from '../../formats/texture/textureTools';
 import {
@@ -22,6 +21,7 @@ import { openConverterDialog } from '../../platform/webview/openConverterDialog'
 import type { ConversionRun } from '../../platform/webview/openConverterDialog';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import { toUris } from '../../services/archives/commandTarget';
+import { convertEachFile } from '../../platform/webview/convertEachFile';
 
 export const MAX_SIDE = 8192;
 
@@ -111,33 +111,17 @@ export const convertImages = async (
           canWriteBeside,
         );
 
-        if (!outputs) {
-          return vscode.l10n.t('Nothing written');
-        }
+        return convertEachFile(files.accepted, outputs, run, { name: getFileName }, async (source, target) => {
+          const image = await readImage(source, run);
 
-        let written = 0;
-
-        for (const [at, source] of files.accepted.entries()) {
-          if (run.isCancelled()) {
-            break;
-          }
-          run.progress(vscode.l10n.t('Converting {0}', getFileName(source)), at / files.accepted.length);
-          try {
-            const image = await readImage(source, run);
-
-            await vscode.workspace.fs.writeFile(outputs[at], encodeTexture(image, textureTarget, mipmaps === true));
-            written++;
-            run.log(
-              `${getFileName(source)} → ${getFileName(outputs[at])} (${image.width}×${image.height})` +
-                (isDdsTarget(textureTarget) && !hasPowerOfTwoSides(image)
-                  ? vscode.l10n.t(': not a power of two on each side, which the game may not load')
-                  : ''),
-            );
-          } catch (error) {
-            run.log(`${getFileName(source)}: ${describeError(error)}`, true);
-          }
-        }
-        return vscode.l10n.t('{0} of {1} converted', written, files.accepted.length);
+          await vscode.workspace.fs.writeFile(target, encodeTexture(image, textureTarget, mipmaps === true));
+          run.log(
+            `${getFileName(source)} → ${getFileName(target)} (${image.width}×${image.height})` +
+              (isDdsTarget(textureTarget) && !hasPowerOfTwoSides(image)
+                ? vscode.l10n.t(': not a power of two on each side, which the game may not load')
+                : ''),
+          );
+        });
       },
     },
     values,

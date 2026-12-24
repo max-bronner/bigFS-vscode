@@ -1,5 +1,6 @@
 import type { Problem } from '../../formats/apt/aptIntegrity';
-import { byId } from './dom';
+import { openCreateText } from './createTextDialog';
+import { byId, createButton } from './dom';
 import { formatCount } from '../../core/messages';
 import { l10n } from '../../core/l10n';
 
@@ -32,6 +33,14 @@ export const showIntegrity = (
       element.dataset.character = String(character);
       element.title = l10n.t('Select #{0}', character);
       element.onclick = () => select(character);
+    }
+    if (problem.textKey !== undefined) {
+      const key = problem.textKey;
+
+      const create = createButton(l10n.t('Create text…'), () => openCreateText(key));
+
+      create.addEventListener('click', (event) => event.stopPropagation());
+      element.append(create);
     }
     return element;
   });

@@ -14,7 +14,7 @@ import { isAttachmentBone } from '../../formats/w3d/isAttachmentBone';
 import { listW3dTextureNames } from '../../formats/w3d/listW3dTextureNames';
 import { readW3dHeader } from '../../formats/w3d/readW3dHeader';
 import { parseW3dAnimations } from '../../formats/w3d/w3dAnimation';
-import { rotate } from '../../formats/w3d/w3dPose';
+import { rotateVector } from '../../core/rigidTransform';
 import type { Quat, Vec3 } from '../../formats/w3d/w3dPose';
 import { listTextureFiles } from '../../formats/w3d/w3dSceneDraws';
 import { parseW3d } from '../../formats/w3d/w3dTools';
@@ -115,7 +115,7 @@ const composeBindPose = (hierarchy: W3dHierarchy | undefined): { position: Vec3;
 
     const [ax, ay, az, aw] = parent.rotation;
     const [bx, by, bz, bw] = pivot.rotation;
-    const moved = rotate(parent.rotation, pivot.translation);
+    const moved = rotateVector(parent.rotation, pivot.translation);
 
     world.push({
       position: [parent.position[0] + moved[0], parent.position[1] + moved[1], parent.position[2] + moved[2]],
@@ -137,7 +137,7 @@ const measureBounds = (file: W3dFile, hierarchy: W3dHierarchy | undefined): { mi
     for (let vertex = 0; vertex * 3 + 2 < mesh.positions.length; vertex++) {
       const bone = pose[mesh.isSkin && mesh.bones ? mesh.bones[vertex * 2] : meshBone];
       const local: Vec3 = [mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]];
-      const turned = bone ? rotate(bone.rotation, local) : local;
+      const turned = bone ? rotateVector(bone.rotation, local) : local;
       const point = bone ? turned.map((value, axis) => value + bone.position[axis]) : turned;
 
       point.forEach((value, axis) => {
@@ -320,7 +320,7 @@ const describeEffect = async (
       const fx = readFxList(definition);
       const nuggets = [
         ...fx.nuggets.map((nugget) => `ParticleSystem ${nugget.system} ×${nugget.count}${nugget.initialDelay.high ? `, after ${formatRange(nugget.initialDelay)} ms` : ''}`),
-        ...fx.sounds.map((sound) => `Sound ${sound.name}${sound.initialDelay.high ? `, after ${formatRange(sound.initialDelay)} ms` : ''}`),
+        ...fx.sounds.map((sound) => `Sound ${sound.name}`),
         ...fx.effects.map((effect) => `${effect.slot}${effect.detail ? ` ${effect.detail}` : ''}`),
       ];
 

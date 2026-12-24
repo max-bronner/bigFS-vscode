@@ -1,4 +1,6 @@
+import { toChannelImage } from './toChannelImage';
 import { l10n } from '../../core/l10n';
+import { createZoomControl } from '../shared/createZoomControl';
 import { element } from '../shared/element';
 import type { SettingsSection } from '../shared/createPreviewSettings';
 import { createCompareLink } from './createCompareLink';
@@ -43,10 +45,6 @@ export const createTextureCompare = (
   const createSide = (name: ComparedSide) => {
     const root = roots[name];
     const tools = element('div', undefined, 'compare-tools');
-    const fit = element('button', l10n.t('Fit'));
-    const actual = element('button', '1:1');
-    const zoomOut = element('button', '−');
-    const zoomIn = element('button', '+');
     const channels = createSelect(l10n.t('Channels'), [['rgba', 'RGBA'], ['rgb', 'RGB'], ['alpha', l10n.t('Alpha')]]);
     const background = createSelect(l10n.t('Background'), [
       ['checker', l10n.t('Checker')],
@@ -62,14 +60,9 @@ export const createTextureCompare = (
     let zoom = settings.values.zoom;
     let settingScroll: [number, number] | undefined;
 
-    fit.title = l10n.t('Fit to window');
-    actual.title = l10n.t('Actual size');
-    zoomOut.title = l10n.t('Zoom out');
-    zoomIn.title = l10n.t('Zoom in');
     background.value = settings.values.background;
     stage.append(canvas);
     area.append(stage);
-    tools.append(fit, actual, zoomOut, zoomIn, channels, background, levelSelect, status);
     root.replaceChildren(tools, area);
 
     const getLevel = () => message?.levels[Number(levelSelect.value)] ?? message?.levels[0];
@@ -91,12 +84,10 @@ export const createTextureCompare = (
       canvas.style.width = `${level.width * scale}px`;
       canvas.style.height = `${level.height * scale}px`;
       canvas.classList.toggle('pixelated', scale > 1);
-      fit.setAttribute('aria-pressed', String(!zoom));
-      actual.setAttribute('aria-pressed', String(zoom === 1));
+      zoomControl.refresh();
       status.textContent =
         `${message!.format} · ${message!.levels[0].width}×${message!.levels[0].height}` +
-        (message!.levels.length > 1 ? l10n.t(' · {0} mips', message!.levels.length) : '') +
-        ` · ${Math.round(scale * 100)}%`;
+        (message!.levels.length > 1 ? l10n.t(' · {0} mips', message!.levels.length) : '');
     };
 
     const draw = () => {
@@ -106,23 +97,9 @@ export const createTextureCompare = (
         return;
       }
 
-      const { width, height, pixels } = level;
-      const image = new ImageData(width, height);
-      const mode = channels.value;
-
-      for (let at = 0; at < pixels.length; at += 4) {
-        if (mode === 'alpha') {
-          image.data.fill(pixels[at + 3], at, at + 3);
-          image.data[at + 3] = 255;
-        } else {
-          image.data[at] = pixels[at];
-          image.data[at + 1] = pixels[at + 1];
-          image.data[at + 2] = pixels[at + 2];
-          image.data[at + 3] = mode === 'rgb' ? 255 : pixels[at + 3];
-        }
-      }
-      canvas.width = width;
-      canvas.height = height;
+      const image = toChannelImage(level, channels.value);
+      canvas.width = level.width;
+      canvas.height = level.height;
       canvas.getContext('2d')?.putImageData(image, 0, 0);
       layout();
     };
@@ -178,6 +155,12 @@ export const createTextureCompare = (
       run();
       link.follow(name, parts);
     };
+    const byHandWith =
+      <A extends unknown[]>(parts: (keyof TextureViewState)[], run: (...args: A) => void) =>
+      (...args: A) => {
+        run(...args);
+        link.follow(name, parts);
+      };
 
     const setZoom = (next: number) => {
       zoom = next;
@@ -186,10 +169,31 @@ export const createTextureCompare = (
     };
     const getScale = () => parseFloat(canvas.style.width) / (getLevel()?.width ?? 1);
 
-    fit.onclick = byHand(['shownWidth', 'scroll'], () => setZoom(0));
-    actual.onclick = byHand(['shownWidth', 'scroll'], () => setZoom(1));
-    zoomIn.onclick = byHand(['shownWidth', 'scroll'], () => setZoom(Math.min(MAX_ZOOM, getScale() * 2)));
-    zoomOut.onclick = byHand(['shownWidth', 'scroll'], () => setZoom(Math.max(1 / MAX_ZOOM, getScale() / 2)));
+    const zoomControl = createZoomControl(
+      {
+        getScale: () => (getLevel() ? getScale() : 1),
+        setScale: byHandWith(['shownWidth', 'scroll'], (scale: number, around?: { x: number; y: number }) => {
+          const before = getScale();
+          const box = area.getBoundingClientRect();
+          const x = around ? around.x - box.left : area.clientWidth / 2;
+          const y = around ? around.y - box.top : area.clientHeight / 2;
+          const contentX = area.scrollLeft + x;
+          const contentY = area.scrollTop + y;
+
+          setZoom(scale);
+          area.scrollLeft = (contentX * scale) / before - x;
+          area.scrollTop = (contentY * scale) / before - y;
+        }),
+        fit: byHand(['shownWidth', 'scroll'], () => setZoom(0)),
+        isFitted: () => !zoom,
+        min: 1 / MAX_ZOOM,
+        max: MAX_ZOOM,
+      },
+      { hasKeys: name === 'original' },
+    );
+
+    zoomControl.bindWheel(area);
+    tools.append(zoomControl.element, channels, background, levelSelect, status);
     channels.onchange = byHand(['channels'], () => {
       settings.set('channels', channels.value as TextureViewState['channels']);
       draw();
@@ -250,7 +254,13 @@ export const createTextureCompare = (
   };
 
   const sides = { original: createSide('original'), changed: createSide('changed') };
-  const link = createCompareLink<TextureViewState>(sides, onLockChange);
+  const showFollowing = (isLocked: boolean) => roots.changed.querySelector('.compare-tools')?.classList.toggle('is-following', isLocked);
+  const link = createCompareLink<TextureViewState>(sides, (isLocked) => {
+    showFollowing(isLocked);
+    onLockChange(isLocked);
+  });
+
+  showFollowing(link.isLocked());
 
   return {
     link,

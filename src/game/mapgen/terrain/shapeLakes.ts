@@ -1,7 +1,7 @@
 import { CELL_SIZE } from '../../../formats/map/mapGround';
 import type { WorldPoint } from '../layoutAnchors';
-import { createRandom, getValueNoise, hashPoint } from '../noise';
-import type { PlanGrid } from '../plan/planGrid';
+import { createRandom, getFractalNoise, getValueNoise, hashPoint, smoothstep } from '../noise';
+import { blurField, type PlanGrid } from '../plan/planGrid';
 
 export interface LakeWater {
   column: number;
@@ -39,8 +39,16 @@ const WARP_SCALE = 0.8;
 
 const LEAST_WARP_SCALE = 110;
 
-const COVES = 0.12;
+const COVES = 0.32;
 const COVE_SCALE = 0.35;
+
+const LARGE_RADIUS = 200;
+const WEAR = 0.3;
+const WEAR_SCALE = 260;
+const SHOAL_FROM = 0.72;
+
+const ROUNDING = 0.010;
+const ROUNDING_SAMPLES: [number, number] = [2, 5];
 
 const GROUND_WEIGHT = 2;
 const GROUND_RANGE = 20;
@@ -142,6 +150,31 @@ export const keepBodies = (wet: Uint8Array, width: number, height: number, least
   );
 };
 
+const OXBOW_LINE = 0.78;
+const OXBOW_WIDTH = 0.21;
+const OXBOW_BEND = 2.25;
+
+export const shapeOxbow = ({ centre, radius, margin, seed }: Pick<LakeShapeInput, 'centre' | 'radius' | 'margin' | 'seed'>, opensTo: number, grid: Pick<PlanGrid, 'width' | 'height' | 'toSample' | 'toWorld'>): LakeWater => {
+  const reach = radius + margin;
+  const [column, row] = grid.toSample(centre[0] - reach, centre[1] - reach).map((value) => Math.max(0, Math.floor(value)));
+  const [right, top] = grid.toSample(centre[0] + reach, centre[1] + reach);
+  const width = Math.max(1, Math.min(grid.width - 1, Math.ceil(right)) - column + 1);
+  const height = Math.max(1, Math.min(grid.height - 1, Math.ceil(top)) - row + 1);
+  const wet = new Uint8Array(width * height);
+
+  for (let at = 0; at < wet.length; at++) {
+    const [x, y] = grid.toWorld(column + (at % width), row + Math.floor(at / width));
+    const [dx, dy] = [x - centre[0], y - centre[1]];
+    const turn = Math.atan2(dy, dx) - opensTo - Math.PI;
+    const bend = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) / OXBOW_BEND;
+    const worn = (getFractalNoise(x, y, radius * 0.6, seed ^ 0x0b0, 2) - 0.5) * 0.16;
+    const taper = bend < 1 ? Math.sqrt(1 - bend * bend) : 0;
+
+    wet[at] = taper > 0 && Math.abs(Math.hypot(dx, dy) / radius - OXBOW_LINE + worn) < OXBOW_WIDTH * taper ? 1 : 0;
+  }
+  return { column, row, width, height, wet: keepBodies(wet, width, height, 1, 0.9) };
+};
+
 export const shapeLake = (input: LakeShapeInput, grid: Pick<PlanGrid, 'width' | 'height' | 'toSample' | 'toWorld'>, heights: Float32Array): LakeWater => {
   const { centre, radius, top, reach, margin } = input;
   const random = createRandom(hashPoint(Math.round(centre[0]), Math.round(centre[1]), input.seed), 0x1a4e);
@@ -182,7 +215,7 @@ export const shapeLake = (input: LakeShapeInput, grid: Pick<PlanGrid, 'width' | 
   const row = Math.max(0, Math.floor(r0));
   const width = Math.max(1, Math.min(grid.width - 1, Math.ceil(c1)) - column + 1);
   const height = Math.max(1, Math.min(grid.height - 1, Math.ceil(r1)) - row + 1);
-  const depth = new Float32Array(width * height);
+  const depth = new Float32Array(width * height).fill(-radius * 0.5);
   const allowed = new Uint8Array(width * height);
   let deepest = -1;
 
@@ -209,14 +242,20 @@ export const shapeLake = (input: LakeShapeInput, grid: Pick<PlanGrid, 'width' | 
       const cove = (getValueNoise(point[0], point[1], radius * COVE_SCALE, seeds[2]) - 0.5) * 2 * COVES * radius;
       const lower = Math.min(GROUND_RANGE, Math.max(-GROUND_RANGE, top - heights[(row + y) * grid.width + column + x]));
 
-      depth[at] = (1 - inside) * radius + cove + lower * GROUND_WEIGHT;
+      const worn =
+        radius < LARGE_RADIUS
+          ? 0
+          : (getFractalNoise(point[0], point[1], WEAR_SCALE, seeds[2] ^ 0x3e4, 3) - 0.5) * 2 * WEAR * radius - radius * smoothstep(SHOAL_FROM, 1, Math.hypot(dx, dy) / reach);
+
+      depth[at] = (1 - inside) * radius + cove + worn + lower * GROUND_WEIGHT;
       allowed[at] = 1;
       if (deepest < 0 || depth[at] > depth[deepest]) {
         deepest = at;
       }
     }
   }
-  const flooded = floodBasin(depth, allowed, (Math.PI * radius ** 2 * AREA_SHARE) / CELL_SIZE ** 2);
+  const rounding = Math.min(ROUNDING_SAMPLES[1], Math.max(ROUNDING_SAMPLES[0], Math.round(radius * ROUNDING)));
+  const flooded = floodBasin(blurField(depth, width, height, rounding), allowed, (Math.PI * radius ** 2 * AREA_SHARE) / CELL_SIZE ** 2);
   const { labels } = labelBodies(flooded, width, height);
   const [middleColumn, middleRow] = grid.toSample(...centre);
   const middle = Math.round(middleRow - row) * width + Math.round(middleColumn - column);

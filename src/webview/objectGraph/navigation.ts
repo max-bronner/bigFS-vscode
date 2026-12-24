@@ -72,6 +72,7 @@ export const createNavigation = ({
 
   const updateBack = () => {
     backButton.disabled = !backStack.length && state.viewState.level !== 'detail';
+    backButton.hidden = backButton.disabled;
   };
 
   const rememberStep = () => {

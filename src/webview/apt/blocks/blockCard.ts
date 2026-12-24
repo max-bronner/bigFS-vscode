@@ -12,7 +12,7 @@ export interface BlockOptions {
   body: () => Node[];
   actions?: HTMLElement[];
   onRemove?: () => void;
-  onDuplicate?: () => void;
+  onDuplicate?: (button?: HTMLElement) => void;
   onMove?: (by: -1 | 1) => void;
   onOpen?: () => void;
   problem?: string;
@@ -109,7 +109,9 @@ export const blockCard = (options: BlockOptions): HTMLElement => {
     );
   }
   if (options.onDuplicate) {
-    tools.append(iconButton('⧉', l10n.t('Duplicate (Ctrl+D)'), options.onDuplicate));
+    const duplicate = iconButton('⧉', l10n.t('Duplicate (Ctrl+D)'), () => options.onDuplicate?.(duplicate));
+
+    tools.append(duplicate);
   }
   if (options.onRemove) {
     tools.append(iconButton('🗑', l10n.t('Remove (Delete)'), options.onRemove));

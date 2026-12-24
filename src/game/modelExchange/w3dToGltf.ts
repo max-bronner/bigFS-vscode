@@ -4,7 +4,13 @@ import { createGltfBuilder, GLTF_INDEX_TARGET } from '../../formats/gltf/createG
 import type { GltfAnimation, GltfMaterial, GltfNode, GltfPrimitive } from '../../formats/gltf/gltfDocument';
 import type { Rgb } from '../../formats/w3d/w3dMaterialChunks';
 import type { W3dBlend } from '../../formats/w3d/w3dMaterialTypes';
+import { W3D_CHUNK } from '../../formats/w3d/w3dChunkIds';
 import { toGltfTransform, toGltfVectors } from './exchangeAxes';
+import { describeMeshSettings, describePassSettings, listPassTables } from './exchangeW3dSettings';
+import type { MeshSettings, PassSettings, PassTables } from './exchangeW3dSettings';
+import { findW3dObject } from '../../formats/w3d/w3dChunkNames';
+import { readW3dMeshTables } from '../../formats/w3d/readW3dMeshTables';
+import type { W3dMeshTables } from '../../formats/w3d/readW3dMeshTables';
 import { computeWorldPose, readW3dExchange } from './readW3dExchange';
 import type { ExchangeCodec, ExchangeMaterial, ExchangeMesh, ExchangeModel, ExchangePass, W3dSourceFile } from './readW3dExchange';
 
@@ -14,6 +20,7 @@ export interface SidecarMesh {
   isSkin: boolean;
   texcoords: string[][];
   materials: Record<string, string>;
+  settings?: MeshSettings;
 }
 
 export interface SidecarPass {
@@ -33,6 +40,8 @@ export interface SidecarPass {
   detail?: { image: string; uv: number; colour: number; alpha: number };
   normalMap?: { image: string; uv: number; scale: number };
   missing: string[];
+  tables: PassTables;
+  settings: PassSettings;
 }
 
 export interface SidecarMaterial {
@@ -140,7 +149,13 @@ const nameAnimations = (clips: readonly { name: string; file: string }[]): strin
 
 const isBlack = (colour: Rgb) => colour.every((channel) => channel === 0);
 
-const describePass = (pass: ExchangePass, nameImage: ImageNamer, showImage: (texture: string) => void): SidecarPass => {
+const describePass = (
+  pass: ExchangePass,
+  nameImage: ImageNamer,
+  showImage: (texture: string) => void,
+  tables: PassTables,
+  stored: W3dMeshTables | undefined,
+): SidecarPass => {
   const { surface } = pass;
   const missing: string[] = [];
   const findImage = (texture: string | undefined) => {
@@ -176,6 +191,8 @@ const describePass = (pass: ExchangePass, nameImage: ImageNamer, showImage: (tex
       : {}),
     ...(normalMap ? { normalMap: { image: normalMap, uv: pass.uvSet ?? 0, scale: surface.bumpScale } } : {}),
     missing,
+    tables,
+    settings: stored ? describePassSettings(stored, tables) : { stages: [] },
   };
 };
 
@@ -264,6 +281,8 @@ export const w3dToGltf = (
   const nodeNames = nameMeshNodes(meshes);
   const materialNames = new Set<string>();
   const sidecarMeshes: SidecarMesh[] = meshes.map((mesh, meshIndex) => {
+    const chunk = findW3dObject(model.chunks, mesh.name);
+    const stored = chunk?.id === W3D_CHUNK.MESH ? readW3dMeshTables(chunk) : undefined;
     const attributes: Record<string, number> = {
       POSITION: builder.addFloats(toGltfVectors(mesh.positions), 'VEC3', true),
     };
@@ -316,7 +335,9 @@ export const w3dToGltf = (
 
       materials[name] = {
         mesh: mesh.name,
-        passes: material.passes.map((pass) => describePass(pass, nameImage, (shown) => textureFor(shown))),
+        passes: material.passes.map((pass) =>
+          describePass(pass, nameImage, (shown) => textureFor(shown), listPassTables(material.key, pass), stored),
+        ),
       };
       document.materials.push(gltfMaterial);
       return [
@@ -342,7 +363,14 @@ export const w3dToGltf = (
     } else {
       sceneNodes.push(nodeIndex);
     }
-    return { node: nodeNames[meshIndex], w3d: mesh.name, isSkin: mesh.isSkin, texcoords: mesh.texcoordSources, materials: keyed };
+    return {
+      node: nodeNames[meshIndex],
+      w3d: mesh.name,
+      isSkin: mesh.isSkin,
+      texcoords: mesh.texcoordSources,
+      materials: keyed,
+      ...(stored ? { settings: describeMeshSettings(stored) } : {}),
+    };
   });
 
   const animationNames = nameAnimations(exchange.clips);

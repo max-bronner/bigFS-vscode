@@ -9,8 +9,8 @@ const DENSITY_RADIUS = 3;
 
 const FLOOR_DENSITY = 0.032;
 
-const FRAY_SCALE = 140;
-const FRAY_SHARE = 0.4;
+const FRAY_SCALE = 90;
+const FRAY_SHARE = 0.75;
 
 const AREA_SCALE = 1100;
 
@@ -19,7 +19,7 @@ export const paintForestFloor = (plan: GroundPlan, terrain: ShapedTerrain, trees
   const count = width * height;
   const grid = createPlanGrid(width, height, terrain.settings.border);
   const field = (scale: number, salt: number) => {
-    const spec = { scale, seed: (terrain.settings.seed | 0) ^ salt, octaves: 2 };
+    const spec = { scale, seed: (terrain.settings.seed | 0) ^ salt, octaves: 3 };
 
     return terrain.hasNaturalDetails ? sampleNaturalField(grid, terrain.graph.anchors, spec, NATURAL_SHARES.ground) : sampleField(grid, terrain.graph.anchors, spec);
   };

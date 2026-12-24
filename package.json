@@ -2,7 +2,7 @@
   "name": "bigfs",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "publisher": "max-bronner",
   "icon": "assets/icon.png",
   "galleryBanner": {
@@ -42,7 +42,8 @@
   "activationEvents": [
     "onStartupFinished",
     "onFileSystem:bigfs",
-    "onFileSystem:bigfs-apt-text"
+    "onFileSystem:bigfs-apt-text",
+    "onFileSystem:bigfs-map-script"
   ],
   "main": "./dist/extension.mjs",
   "l10n": "./l10n",
@@ -266,6 +267,11 @@
         "category": "bigFS"
       },
       {
+        "command": "bigfs.convertModel",
+        "title": "%command.convertModel%",
+        "category": "bigFS"
+      },
+      {
         "command": "bigfs.openStringTable",
         "title": "%command.openStringTable%",
         "category": "bigFS",
@@ -343,6 +349,26 @@
         "category": "%category.map%"
       },
       {
+        "command": "bigfs.map.openScripts",
+        "title": "%command.map.openScripts%",
+        "category": "%category.map%"
+      },
+      {
+        "command": "bigfs.map.findScript",
+        "title": "%command.map.findScript%",
+        "category": "%category.map%"
+      },
+      {
+        "command": "bigfs.map.testScripts",
+        "title": "%command.map.testScripts%",
+        "category": "%category.map%"
+      },
+      {
+        "command": "bigfs.map.openScriptText",
+        "title": "%command.map.openScriptText%",
+        "category": "%category.map%"
+      },
+      {
         "command": "bigfs.map.copyToWorkspace",
         "title": "%command.map.copyToWorkspace%",
         "category": "%category.map%"
@@ -410,6 +436,16 @@
       {
         "command": "bigfs.editObjectGraph",
         "title": "%command.editObjectGraph%",
+        "category": "bigFS"
+      },
+      {
+        "command": "bigfs.editFx",
+        "title": "%command.editFx%",
+        "category": "bigFS"
+      },
+      {
+        "command": "bigfs.newFx",
+        "title": "%command.newFx%",
         "category": "bigFS"
       },
       {
@@ -523,6 +559,12 @@
         "command": "bigfs.renameAptMovie",
         "title": "%command.renameAptMovie%",
         "category": "bigFS"
+      },
+      {
+        "command": "bigfs.aptFind",
+        "title": "%command.aptFind%",
+        "category": "bigFS",
+        "icon": "$(search)"
       },
       {
         "command": "bigfs.openAptText",
@@ -819,7 +861,7 @@
         {
           "submenu": "bigfs.modelActions",
           "group": "4_format@6",
-          "when": "view == bigArchiveExplorer && viewItem =~ /^big(File|LooseFile):w3d$/"
+          "when": "view == bigArchiveExplorer && viewItem =~ /^big(File|LooseFile):(w3d|blend|glb|gltf|fbx|obj|dae)$/"
         },
         {
           "command": "bigfs.restoreAssetCatalogue",
@@ -901,7 +943,7 @@
         {
           "submenu": "bigfs.modelActions",
           "group": "4_format@6",
-          "when": "resourceExtname =~ /^\\.w3d$/i"
+          "when": "resourceExtname =~ /^\\.(w3d|blend|glb|gltf|fbx|obj|dae)$/i"
         },
         {
           "command": "bigfs.restoreAssetCatalogue",
@@ -929,6 +971,11 @@
           "command": "bigfs.syncAssetCatalogue",
           "group": "navigation",
           "when": "activeCustomEditorId == bigfs.assetCatalogue"
+        },
+        {
+          "command": "bigfs.aptFind",
+          "group": "navigation",
+          "when": "activeCustomEditorId == bigfs.aptEditor"
         },
         {
           "command": "bigfs.openAptText",
@@ -1057,6 +1104,11 @@
       ],
       "bigfs.modelActions": [
         {
+          "command": "bigfs.convertModel",
+          "group": "2_convert@1",
+          "when": "view == bigArchiveExplorer && viewItem =~ /^big(File|LooseFile):(blend|glb|gltf|fbx|obj|dae)$/ || view != bigArchiveExplorer && resourceExtname =~ /^\\.(blend|glb|gltf|fbx|obj|dae)$/i"
+        },
+        {
           "command": "bigfs.editW3dAnimation",
           "group": "1_edit@1",
           "when": "view == bigArchiveExplorer && viewItem =~ /^big(File|LooseFile):w3d$/ || view != bigArchiveExplorer && resourceExtname =~ /^\\.w3d$/i"
@@ -1077,6 +1129,10 @@
           "group": "1_show@2"
         },
         {
+          "command": "bigfs.editFx",
+          "group": "1_show@2.5"
+        },
+        {
           "command": "bigfs.showEffectiveObject",
           "group": "1_show@3"
         },
@@ -1093,6 +1149,10 @@
           "group": "2_create@2"
         },
         {
+          "command": "bigfs.newFx",
+          "group": "2_create@2.5"
+        },
+        {
           "command": "bigfs.duplicateDefinition",
           "group": "2_create@3"
         },
@@ -1106,6 +1166,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "bigfs.aptFind",
+          "when": "activeCustomEditorId == bigfs.aptEditor"
+        },
         {
           "command": "bigfs.setModdingGame",
           "when": "false"
@@ -1140,6 +1204,22 @@
         },
         {
           "command": "bigfs.map.toggleImmersive",
+          "when": "activeCustomEditorId == bigfs.mapEditor || activeCustomEditorId == bigfs.mapEditorAny"
+        },
+        {
+          "command": "bigfs.map.openScripts",
+          "when": "activeCustomEditorId == bigfs.mapEditor || activeCustomEditorId == bigfs.mapEditorAny"
+        },
+        {
+          "command": "bigfs.map.findScript",
+          "when": "activeCustomEditorId == bigfs.mapEditor || activeCustomEditorId == bigfs.mapEditorAny"
+        },
+        {
+          "command": "bigfs.map.testScripts",
+          "when": "activeCustomEditorId == bigfs.mapEditor || activeCustomEditorId == bigfs.mapEditorAny"
+        },
+        {
+          "command": "bigfs.map.openScriptText",
           "when": "activeCustomEditorId == bigfs.mapEditor || activeCustomEditorId == bigfs.mapEditorAny"
         },
         {
@@ -1272,6 +1352,12 @@
       ]
     },
     "keybindings": [
+      {
+        "command": "bigfs.aptFind",
+        "key": "ctrl+p",
+        "mac": "cmd+p",
+        "when": "activeCustomEditorId == bigfs.aptEditor"
+      },
       {
         "command": "bigfs.map.saveMapTo",
         "key": "ctrl+s",
@@ -1690,6 +1776,102 @@
             "default": "auto",
             "description": "%config.ini.checkStrings.description%",
             "order": 4
+          },
+          "bigfs.ini.customFields": {
+            "type": "array",
+            "default": [],
+            "markdownDescription": "%config.ini.customFields.markdownDescription%",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "blocks"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                  "description": "%config.ini.customFields.name%"
+                },
+                "blocks": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "%config.ini.customFields.blocks%"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "Bool",
+                    "Int",
+                    "Real",
+                    "Percent",
+                    "String",
+                    "Enum",
+                    "Ref",
+                    "RefList",
+                    "Color",
+                    "Coord3D",
+                    "NumPair",
+                    "AssetPath",
+                    "BitFlags",
+                    "Composite",
+                    "unknown"
+                  ],
+                  "description": "%config.ini.customFields.type%"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "%config.ini.customFields.values%"
+                },
+                "references": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "%config.ini.customFields.references%"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "%config.ini.customFields.fieldDescription%"
+                },
+                "games": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "bfme1",
+                      "bfme2",
+                      "rotwk"
+                    ]
+                  },
+                  "description": "%config.ini.customFields.games%"
+                }
+              }
+            },
+            "order": 5
+          },
+          "bigfs.ini.extensions": {
+            "type": "array",
+            "default": [],
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "pysage"
+              ],
+              "enumDescriptions": [
+                "%config.ini.extensions.enumDescriptions.0%"
+              ]
+            },
+            "markdownDescription": "%config.ini.extensions.markdownDescription%",
+            "order": 6
           }
         }
       },
@@ -1950,6 +2132,16 @@
           ".apttext"
         ],
         "configuration": "./apt-text-language-configuration.json"
+      },
+      {
+        "id": "map-script",
+        "aliases": [
+          "Map Script"
+        ],
+        "extensions": [
+          ".mapscript"
+        ],
+        "configuration": "./map-script-language-configuration.json"
       }
     ],
     "grammars": [
@@ -1975,6 +2167,11 @@
         "language": "apt-script",
         "scopeName": "source.apt-script",
         "path": "./syntaxes/aptScript.tmLanguage.json"
+      },
+      {
+        "language": "map-script",
+        "scopeName": "source.map-script",
+        "path": "./syntaxes/mapScript.tmLanguage.json"
       },
       {
         "language": "apt-text",
@@ -3522,6 +3719,26 @@
                 "mountains": {
                   "type": "string",
                   "description": "auto, random or one of low, medium, high",
+                  "maxLength": 40
+                },
+                "sea": {
+                  "type": "string",
+                  "description": "auto, random or one of narrow, wide",
+                  "maxLength": 40
+                },
+                "coast": {
+                  "type": "string",
+                  "description": "auto, random or one of beaches, cliffs",
+                  "maxLength": 40
+                },
+                "river": {
+                  "type": "string",
+                  "description": "auto, random or one of none, narrow, wide, delta",
+                  "maxLength": 40
+                },
+                "lake": {
+                  "type": "string",
+                  "description": "auto, random or one of true, false",
                   "maxLength": 40
                 },
                 "crossings": {

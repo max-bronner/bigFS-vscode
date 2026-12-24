@@ -1,0 +1,994 @@
+{
+ "version": 1,
+ "extensions": {
+  "pysage": {
+   "name": "pySAGE",
+   "source": "https://github.com/ClementJ18/pySAGE",
+   "commit": "b322fece90c1e49c5823d5468885a072611ed77c",
+   "note": "Fields the pySAGE binary patches add to the ROTWK engine. An unpatched game.dat reports them as INI errors.",
+   "fields": [
+    {
+     "name": "AffectedSpecialPowers",
+     "blocks": [
+      "SpellRechargeModifierUpgrade"
+     ],
+     "type": "RefList",
+     "references": [
+      "SpecialPower"
+     ],
+     "description": "pySAGE patch spell-recharge-targets: Let SpellRechargeModifierUpgrade name the special powers it discounts: AffectedSpecialPowers = <SpecialPower> ... (up to 16). A module that names powers leaves the player-wide spellbook discount alone and scales only those powers' recharge, flagged RESPECT_RECHARGE_TIME_DISCOUNT or not; its Percentage levels count copies of the same module. A module without the keyword is stock. Logic-side: every peer needs the same binary",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "AIAutoBuild",
+     "blocks": [
+      "FoundationAIUpdate"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch ai-plot-autobuild: Add AIAutoBuild, AIInitialBuildDelay and AIRebuildDelay to FoundationAIUpdate. An AI-owned plot that declares AIAutoBuild builds the first building its command set offers that the AI can afford, through the engine's own plot construction, and builds it again AIRebuildDelay after it is gone. Human plots and plots without the keyword are stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "AIInitialBuildDelay",
+     "blocks": [
+      "FoundationAIUpdate"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch ai-plot-autobuild: Add AIAutoBuild, AIInitialBuildDelay and AIRebuildDelay to FoundationAIUpdate. An AI-owned plot that declares AIAutoBuild builds the first building its command set offers that the AI can afford, through the engine's own plot construction, and builds it again AIRebuildDelay after it is gone. Human plots and plots without the keyword are stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "AIRebuildDelay",
+     "blocks": [
+      "FoundationAIUpdate"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch ai-plot-autobuild: Add AIAutoBuild, AIInitialBuildDelay and AIRebuildDelay to FoundationAIUpdate. An AI-owned plot that declares AIAutoBuild builds the first building its command set offers that the AI can afford, through the engine's own plot construction, and builds it again AIRebuildDelay after it is gone. Human plots and plots without the keyword are stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "AngleOffset",
+     "blocks": [
+      "W3DScriptedModelDraw",
+      "W3DQuadrupedDraw",
+      "W3DSupplyDraw",
+      "W3DTruckDraw",
+      "W3DTankDraw",
+      "W3DSailModelDraw"
+     ],
+     "type": "Real",
+     "description": "pySAGE patch draw-module-scale: Add Scale, Offset and AngleOffset to W3DScriptedModelDraw and every model draw built on it (Horde, Quadruped, Supply, Truck, Tank, Sail). Scale = <factor> builds that Draw block's model at the object's Scale times the factor, bones included; Offset = X:<x> Y:<y> Z:<z> moves what the module draws, in the object's own frame; AngleOffset = <degrees> turns it about the object's up axis, which lines up a model whose animation faces the wrong way. Any of them absent is stock, and the object's footprint, selection and other draw modules never change; a mod that writes them will not load on an unpatched binary, since an unknown field is an INI parse error",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "BannerCarrierInflictsModifierOnDeath",
+     "blocks": [
+      "HordeContain"
+     ],
+     "type": "Ref",
+     "references": [
+      "ModifierList"
+     ],
+     "description": "pySAGE patch banner-modifier: Add a ModifierList to HordeContain that a horde takes when its banner carrier dies: BannerCarrierInflictsModifierOnDeath = <ModifierList> beside BannerCarrierDestroyHordeOnDeath, applied to every surviving member and lifted again when the horde is re-bannered. The block's own Duration governs how long it lasts, and an undeclared keyword leaves the module stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "BuildCost2",
+     "blocks": [
+      "Object"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch second-resource (experimental): A second per-player resource pool, granted by AutoDepositUpdate DepositAmount2, seeded by PlayerTemplate StartMoney2, priced by Object BuildCost2 and shown in brackets on the palantir - no .apt or .csf edit. TerrainResourceBehavior cannot grant it, a BuildCost2 is refused when the player is short but not always charged, and a savegame load resets the pool",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ButtonImage",
+     "blocks": [
+      "ObjectImageUpgrade"
+     ],
+     "type": "Ref",
+     "references": [
+      "MappedImage"
+     ],
+     "description": "pySAGE patch object-image-upgrade: Adds a new Behavior ObjectImageUpgrade, which allows for per-object select-portrait and button-image overrides driven by an upgrade. The Behavior should be triggered less than 2048 times in total per active game-session, as the patch uses a fixed-size sidecar to store the overrides",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "CaptureShare",
+     "blocks": [
+      "ProximityCaptureUpdate"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch capture-the-flag (experimental): adds a ProximityCaptureUpdate behaviour that captures its own object for whichever player holds CaptureShare percent of the ObjectFilter-matching units within Radius, ticking TickAmount of 100 every TickRate frames and flipping ownership at 100 - the block name is --block-name (default ProximityCaptureUpdate) and it REPLACES the unused AutoFindHealingUpdate, which stops existing; capturing also hands over LINKED_TO_FLAG structures in the same radius, the way the stock ability does; no new art, string or map data is needed because the stock CaptureFlag already animates START_CAPTURE, CANCEL_CAPTURE and CAPTURED",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "CastlePrefab",
+     "blocks": [
+      "CommandButton"
+     ],
+     "type": "String",
+     "description": "pySAGE patch castle-prefab-commandbutton (experimental): Add CastlePrefab = <BSE name> to CASTLE_UNPACK CommandButtons; requires castle-prefab",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ChargeNumber",
+     "blocks": [
+      "SpecialPower"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch special-power-charges (experimental): Give a special power charges: SpecialPower ChargeNumber = N banks N casts behind ReloadTimeBetweenCharge (a short cooldown), and ReloadTime becomes the time to regain one charge, running from the moment the first charge goes missing. ReplenishAllChargesOnReloadTime = Yes returns the whole bank at once instead. A power that does not set ChargeNumber is unaffected. The button description gains a charge readout once the mod adds its .str/.csf key - TOOLTIP:SpecialPowerCharges taking two %d, and TOOLTIP:SpecialPowerChargesRecharging taking two %d and a %.1f of seconds",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "CommandButtons",
+     "blocks": [
+      "CommandSetUpgrade"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch commandset-button-upgrade: CommandSetUpgrade gains CommandButtons, a list of CommandButton names that are overlaid onto the object's existing command set instead of replacing it - write CommandButtons = Command_Foo:5 Command_Bar to pin one button to slot 5 and put the other in the first free slot. Several modules on one object accumulate, and the combined set is built and cached at run time, so buying N abilities needs N modules rather than a CommandSet per combination. The stock CommandSet keyword is unchanged",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "CommandPointCost",
+     "blocks": [
+      "CommandButton"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch command-point-cost: Add a CommandPointCost integer to CommandButton, so a summoning special power or upgrade greys out unless the player has that many command points free - the engine's own GUI:ErrorNoMoreCommandPoints answers a click on it. Write CommandPointCost = <n> on that button; 0, the default, is stock. It gates the button only: nothing is charged or reserved, and the units it summons still cost their own CommandPoints as they always did",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ConflictsWith",
+     "blocks": [
+      "LargeGroupBonusUpdate",
+      "PillageModule"
+     ],
+     "type": "RefList",
+     "references": [
+      "Upgrade"
+     ],
+     "description": "pySAGE patch large-group-bonus: Extend LargeGroupBonusUpdate: TriggeredBy / ConflictsWith / RequiresAllTriggers / RequiresAllConflictingTriggers gate the whole module on upgrades, and a CountLooseObjects boolean makes HordeMemberFilter also match objects that are not in a horde. All five default to the stock behaviour",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "CooldownTicksWhileDead",
+     "blocks": [
+      "SpecialPower"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch cooldown-through-death (experimental): Carry a special-power cooldown across a hero's death (SpecialPower PersistCooldownOnDeath = Yes), optionally letting it keep elapsing while the hero is dead (CooldownTicksWhileDead) so a long enough death clears it. Both default to off, and only Command = REVIVE heroes are affected - a RespawnUpdate hero already keeps its cooldowns",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "CountHordeMembers",
+     "blocks": [
+      "ProximityCaptureUpdate"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch capture-the-flag (experimental): adds a ProximityCaptureUpdate behaviour that captures its own object for whichever player holds CaptureShare percent of the ObjectFilter-matching units within Radius, ticking TickAmount of 100 every TickRate frames and flipping ownership at 100 - the block name is --block-name (default ProximityCaptureUpdate) and it REPLACES the unused AutoFindHealingUpdate, which stops existing; capturing also hands over LINKED_TO_FLAG structures in the same radius, the way the stock ability does; no new art, string or map data is needed because the stock CaptureFlag already animates START_CAPTURE, CANCEL_CAPTURE and CAPTURED",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "CountLooseObjects",
+     "blocks": [
+      "LargeGroupBonusUpdate"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch large-group-bonus: Extend LargeGroupBonusUpdate: TriggeredBy / ConflictsWith / RequiresAllTriggers / RequiresAllConflictingTriggers gate the whole module on upgrades, and a CountLooseObjects boolean makes HordeMemberFilter also match objects that are not in a horde. All five default to the stock behaviour",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "DepositAmount2",
+     "blocks": [
+      "AutoDepositUpdate"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch second-resource (experimental): A second per-player resource pool, granted by AutoDepositUpdate DepositAmount2, seeded by PlayerTemplate StartMoney2, priced by Object BuildCost2 and shown in brackets on the palantir - no .apt or .csf edit. TerrainResourceBehavior cannot grant it, a BuildCost2 is refused when the player is short but not always charged, and a savegame load resets the pool",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "DespawnArmy",
+     "blocks": [
+      "Act"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch campaign-army-verbs: Restore BFME1's campaign Act verbs. MergePlayerArmy { SourceArmy, DestArmy, SplitArmyTemplate, SplitArmy, DespawnSource } moves roster entries from one living-world army to another - all of them, or just the ones a SplitArmyTemplate LivingWorldPlayerArmy names - and DespawnArmy = <name> removes an army from the world map. ForceBattle { Region or Position, UseArmy } builds a battle in that region from the armies there plus UseArmy, which ROTWK parses but never starts. SpawnArmy gains ExactPosition = Yes, keeping an army at its Position instead of the region's army slot. Army names are SpawnArmy ScriptingNames, not PlayerArmy names as they were in BFME1, because in ROTWK the live army's roster is the state and the template is only its seed. Up to 64 merge/despawn entries across the campaign, names up to 63 characters",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "DespawnSource",
+     "blocks": [
+      "MergePlayerArmy"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch campaign-army-verbs: Restore BFME1's campaign Act verbs. MergePlayerArmy { SourceArmy, DestArmy, SplitArmyTemplate, SplitArmy, DespawnSource } moves roster entries from one living-world army to another - all of them, or just the ones a SplitArmyTemplate LivingWorldPlayerArmy names - and DespawnArmy = <name> removes an army from the world map. ForceBattle { Region or Position, UseArmy } builds a battle in that region from the armies there plus UseArmy, which ROTWK parses but never starts. SpawnArmy gains ExactPosition = Yes, keeping an army at its Position instead of the region's army slot. Army names are SpawnArmy ScriptingNames, not PlayerArmy names as they were in BFME1, because in ROTWK the live army's roster is the state and the template is only its seed. Up to 64 merge/despawn entries across the campaign, names up to 63 characters",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "DestArmy",
+     "blocks": [
+      "MergePlayerArmy"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch campaign-army-verbs: Restore BFME1's campaign Act verbs. MergePlayerArmy { SourceArmy, DestArmy, SplitArmyTemplate, SplitArmy, DespawnSource } moves roster entries from one living-world army to another - all of them, or just the ones a SplitArmyTemplate LivingWorldPlayerArmy names - and DespawnArmy = <name> removes an army from the world map. ForceBattle { Region or Position, UseArmy } builds a battle in that region from the armies there plus UseArmy, which ROTWK parses but never starts. SpawnArmy gains ExactPosition = Yes, keeping an army at its Position instead of the region's army slot. Army names are SpawnArmy ScriptingNames, not PlayerArmy names as they were in BFME1, because in ROTWK the live army's roster is the state and the template is only its seed. Up to 64 merge/despawn entries across the campaign, names up to 63 characters",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "DiscountGroup",
+     "blocks": [
+      "CostModifierUpgrade"
+     ],
+     "type": "String",
+     "description": "pySAGE patch cost-modifier-upgrade-groups: Add DiscountGroup = <name> to CostModifierUpgrade. In UpgradeDiscount mode, equal groups with equal Percentage and ApplyToTheseUpgrades share one ladder across carrier Objects and BuildVariations; the Palantir shows that group's rung. Empty is stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "EnabledForPvP",
+     "blocks": [
+      "PlayerTemplate"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch faction-variants: Add VariantOf = <PlayerTemplate> to PlayerTemplate, so a faction variant is picked in a second combo box beside its faction in the game-setup screen instead of crowding the faction list. The faction box lists base factions only; the Variant box lists the faction (as GUI:FactionVariantStandard) and its playable variants, or the faction alone when it has none; Random picks among base factions. For a Random slot it offers Random (a random faction, then a random variant of it, Standard included), Standard (a random faction as it stands), Variants (any faction's variant, never a base) and, when the mod has base factions on both sides, Good and Evil (a random faction with Evil = No or Evil = Yes, as it stands; GUI:FactionVariantGood / GUI:FactionVariantEvil); a faction's own Variant box leads with Random (that faction, a random variant of it). A slot's template may also be a Random pool, -0x80000000 plus one bit per template index, drawn only among the templates it names (variants included, each equally likely); the movie sets one with GameCode(\"SetRandomPool\", \"<slot>:<mask>\"), a new MpGameSetup command that refuses seats the player may not change. The lobby string, Skirmish.ini and replays carry a pool, and the LAN lobby does with lobby-faction-byte. Choosing any Random no longer clears the seat's start position. A variant may say EnabledForPvP = No: it is then offered, drawn and played only while rule 1 (the online-only ClanGame rule, clear by default) is set; a seat left on it plays its base faction. --all-variants-box shows that checkbox on every setup screen as RULE:EnableAllVariants so the host can set it; without it no skirmish or LAN match fields such a variant. In the War of the Ring lobby the Variant box honours the scenario's DisabledFactions, Faction<X>:N entries included: a row the scenario refuses that seat is listed greyed and cannot be picked. The movie must place a ~<slot>.Variant combo box in each MpGameSetup.apt row, or variants cannot be picked at all",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ExactPosition",
+     "blocks": [
+      "SpawnArmy"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch campaign-army-verbs: Restore BFME1's campaign Act verbs. MergePlayerArmy { SourceArmy, DestArmy, SplitArmyTemplate, SplitArmy, DespawnSource } moves roster entries from one living-world army to another - all of them, or just the ones a SplitArmyTemplate LivingWorldPlayerArmy names - and DespawnArmy = <name> removes an army from the world map. ForceBattle { Region or Position, UseArmy } builds a battle in that region from the armies there plus UseArmy, which ROTWK parses but never starts. SpawnArmy gains ExactPosition = Yes, keeping an army at its Position instead of the region's army slot. Army names are SpawnArmy ScriptingNames, not PlayerArmy names as they were in BFME1, because in ROTWK the live army's roster is the state and the template is only its seed. Up to 64 merge/despawn entries across the campaign, names up to 63 characters",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ExpirationTemplate",
+     "blocks": [
+      "LifetimeUpdate"
+     ],
+     "type": "Ref",
+     "references": [
+      "Object"
+     ],
+     "description": "pySAGE patch lifetime-fields: Add three fields to LifetimeUpdate. ExtendedByUpgrades and UpgradeLifetimeBonus push an object's death back by that many milliseconds when one of those upgrades arrives; ExpirationTemplate names an object to become when the time runs out, using the engine's own mount swap, instead of dying. Each is armed by its own keyword and a block declaring none of them leaves the module stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ExtendedByUpgrades",
+     "blocks": [
+      "LifetimeUpdate"
+     ],
+     "type": "RefList",
+     "references": [
+      "Upgrade"
+     ],
+     "description": "pySAGE patch lifetime-fields: Add three fields to LifetimeUpdate. ExtendedByUpgrades and UpgradeLifetimeBonus push an object's death back by that many milliseconds when one of those upgrades arrives; ExpirationTemplate names an object to become when the time runs out, using the engine's own mount swap, instead of dying. Each is armed by its own keyword and a block declaring none of them leaves the module stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "FarmKillerTeam",
+     "blocks": [
+      "ArmyMemberDefinition"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch ai-farm-kill-gate: Put the skirmish AI's farm raids in the INI, and make them opt-in: a Side raids only if its ArmyDefinition says FarmKillSquad = Yes, or leaves that unwritten and flags a member. An ArmyDefinition that writes neither stops raiding. Also on ArmyDefinition: FarmKillSquadSize = <min> <max> (units in a squad, in place of 1-3) and FarmKillSquadInterval = <min> <max> (seconds between squads, in place of 10-60). On ArmyMemberDefinition: FarmKillerTeam = <Bool>, or FarmKillerTeamPhase1/2/3 for one phase each; once an army flags any member, only members flagged for the current phase join a squad",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "FarmKillerTeamPhase1",
+     "blocks": [
+      "ArmyMemberDefinition"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch ai-farm-kill-gate: Put the skirmish AI's farm raids in the INI, and make them opt-in: a Side raids only if its ArmyDefinition says FarmKillSquad = Yes, or leaves that unwritten and flags a member. An ArmyDefinition that writes neither stops raiding. Also on ArmyDefinition: FarmKillSquadSize = <min> <max> (units in a squad, in place of 1-3) and FarmKillSquadInterval = <min> <max> (seconds between squads, in place of 10-60). On ArmyMemberDefinition: FarmKillerTeam = <Bool>, or FarmKillerTeamPhase1/2/3 for one phase each; once an army flags any member, only members flagged for the current phase join a squad",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "FarmKillerTeamPhase2",
+     "blocks": [
+      "ArmyMemberDefinition"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch ai-farm-kill-gate: Put the skirmish AI's farm raids in the INI, and make them opt-in: a Side raids only if its ArmyDefinition says FarmKillSquad = Yes, or leaves that unwritten and flags a member. An ArmyDefinition that writes neither stops raiding. Also on ArmyDefinition: FarmKillSquadSize = <min> <max> (units in a squad, in place of 1-3) and FarmKillSquadInterval = <min> <max> (seconds between squads, in place of 10-60). On ArmyMemberDefinition: FarmKillerTeam = <Bool>, or FarmKillerTeamPhase1/2/3 for one phase each; once an army flags any member, only members flagged for the current phase join a squad",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "FarmKillerTeamPhase3",
+     "blocks": [
+      "ArmyMemberDefinition"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch ai-farm-kill-gate: Put the skirmish AI's farm raids in the INI, and make them opt-in: a Side raids only if its ArmyDefinition says FarmKillSquad = Yes, or leaves that unwritten and flags a member. An ArmyDefinition that writes neither stops raiding. Also on ArmyDefinition: FarmKillSquadSize = <min> <max> (units in a squad, in place of 1-3) and FarmKillSquadInterval = <min> <max> (seconds between squads, in place of 10-60). On ArmyMemberDefinition: FarmKillerTeam = <Bool>, or FarmKillerTeamPhase1/2/3 for one phase each; once an army flags any member, only members flagged for the current phase join a squad",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "FarmKillSquad",
+     "blocks": [
+      "ArmyDefinition"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch ai-farm-kill-gate: Put the skirmish AI's farm raids in the INI, and make them opt-in: a Side raids only if its ArmyDefinition says FarmKillSquad = Yes, or leaves that unwritten and flags a member. An ArmyDefinition that writes neither stops raiding. Also on ArmyDefinition: FarmKillSquadSize = <min> <max> (units in a squad, in place of 1-3) and FarmKillSquadInterval = <min> <max> (seconds between squads, in place of 10-60). On ArmyMemberDefinition: FarmKillerTeam = <Bool>, or FarmKillerTeamPhase1/2/3 for one phase each; once an army flags any member, only members flagged for the current phase join a squad",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "FarmKillSquadInterval",
+     "blocks": [
+      "ArmyDefinition"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch ai-farm-kill-gate: Put the skirmish AI's farm raids in the INI, and make them opt-in: a Side raids only if its ArmyDefinition says FarmKillSquad = Yes, or leaves that unwritten and flags a member. An ArmyDefinition that writes neither stops raiding. Also on ArmyDefinition: FarmKillSquadSize = <min> <max> (units in a squad, in place of 1-3) and FarmKillSquadInterval = <min> <max> (seconds between squads, in place of 10-60). On ArmyMemberDefinition: FarmKillerTeam = <Bool>, or FarmKillerTeamPhase1/2/3 for one phase each; once an army flags any member, only members flagged for the current phase join a squad",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "FarmKillSquadSize",
+     "blocks": [
+      "ArmyDefinition"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch ai-farm-kill-gate: Put the skirmish AI's farm raids in the INI, and make them opt-in: a Side raids only if its ArmyDefinition says FarmKillSquad = Yes, or leaves that unwritten and flags a member. An ArmyDefinition that writes neither stops raiding. Also on ArmyDefinition: FarmKillSquadSize = <min> <max> (units in a squad, in place of 1-3) and FarmKillSquadInterval = <min> <max> (seconds between squads, in place of 10-60). On ArmyMemberDefinition: FarmKillerTeam = <Bool>, or FarmKillerTeamPhase1/2/3 for one phase each; once an army flags any member, only members flagged for the current phase join a squad",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "FireAtAttacker",
+     "blocks": [
+      "FireWeaponWhenDamagedBehavior"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch fire-at-attacker: Add a FireAtAttacker boolean to FireWeaponWhenDamagedBehavior, so its ReactionWeapon* fires at whatever dealt the damage rather than at the damaged object's own position - which is what lets a level-gated reflect hit one attacker instead of splashing a Radius over everything nearby. Write FireAtAttacker = Yes on the behavior; No, the default, is stock, and damage with no resolvable source still fires at self",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ForbiddenUpgrades",
+     "blocks": [
+      "SpecialPower"
+     ],
+     "type": "RefList",
+     "references": [
+      "Upgrade"
+     ],
+     "description": "pySAGE patch special-power-upgrade-filters: SpecialPower ForbiddenUpgrades = <Upgrade> ... refuses a targeted cast when any object within ForbiddenObjectRange of the cast point carries one of the listed upgrades as an object upgrade, the caster included; an object-targeted cast is also refused when the target itself carries one. RequiredUpgrades = <Upgrade> ... is the reverse: the cast is refused unless the target, or some object within ForbiddenObjectRange, carries one of its upgrades. Players, the AI and ability modules are all refused the same way. A power that sets neither key is unaffected",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "GiveNoXP",
+     "blocks": [
+      "TerrainResourceBehavior"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch terrain-resource-exp: Add a GiveNoXP boolean to TerrainResourceBehavior, so a resource spot can pay its owner without levelling its own building. Write GiveNoXP = Yes on the module (No, the default, is stock); a mod that writes the keyword will not load on an unpatched binary, since an unknown field is an INI parse error",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "GrantScience",
+     "blocks": [
+      "GrantScienceUpgrade"
+     ],
+     "type": "Ref",
+     "references": [
+      "Science"
+     ],
+     "description": "pySAGE patch grant-science-upgrade: Adds a new Behavior GrantScienceUpgrade (Zero Hour's): when its TriggeredBy upgrade fires, the controlling player is granted the GrantScience science, as script action PLAYER_GRANT_SCIENCE does; never revoked",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "GrantUpgrade",
+     "blocks": [
+      "ObjectCreationUpgrade"
+     ],
+     "type": "RefList",
+     "references": [
+      "Upgrade"
+     ],
+     "description": "pySAGE patch upgrade-grant-lists: ObjectCreationUpgrade's GrantUpgrade and RemoveUpgrade take lists of upgrades, not one. Write the upgrade names space-separated on the one line - grants still run before removals, 255 characters per name - and a mod writing two needs this patch, since a stock build silently keeps only the first",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "HealFilter",
+     "blocks": [
+      "PlayerHealSpecialPower"
+     ],
+     "type": "Composite",
+     "description": "pySAGE patch player-heal-filter: Add an ObjectFilter to PlayerHealSpecialPower's heal scan: HealFilter = <ObjectFilter>, narrowing what the module's HealAffects mask and hardcoded ally test would otherwise reach. An undeclared filter leaves the module stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "HealOnDetach",
+     "blocks": [
+      "DetachableRiderBody"
+     ],
+     "type": "Real",
+     "description": "pySAGE patch detachable-rider-heal: Add a HealOnDetach real to DetachableRiderBody, healing the object by that many hit points at the moment its rider is detached - on top of whatever HealthPercentageWhenRiderDies leaves it at, and capped by its maximum health. Write HealOnDetach = <hit points> on the module (0, the default, is stock); a mod that writes the keyword will not load on an unpatched binary, since an unknown field is an INI parse error",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "HeroBuildOrder",
+     "blocks": [
+      "ArmyDefinition"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch ai-hero-build-delay: Let a HeroBuildOrder entry carry a delay, as Name:Seconds, before which the skirmish AI will not consider recruiting that hero - so it stops banking its whole purse for an expensive hero in the opening minutes. The delay applies to that ArmyDefinition's Side only. A bare Name behaves exactly as it does today",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "HideModifierFX",
+     "blocks": [
+      "Object"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch hide-modifier-fx: Add a HideModifierFX boolean to Object: with Yes, attribute modifiers (leadership auras, weapon nuggets, powers, upgrades) still apply to the object, but their ModifierList FX/FX2/FX3 are not played on it - for invisible helper objects that must not glow. No, the default, is stock; with horde_default a KindOf HORDE template that does not write the field counts as Yes. Presentation only",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "HideSelectionDetails",
+     "blocks": [
+      "Scenario"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch hide-selection-details (experimental): Add a HideSelectionDetails boolean to a LivingWorldCampaign's Scenario block: Yes keeps the War of the Ring selection-details tray shut for that scenario and disables its toggle button. No, the default, is stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "LivingWorldCampaignOverrride",
+     "blocks": [
+      "GameData"
+     ],
+     "type": "String",
+     "description": "pySAGE patch living-world-override (experimental): Parse GameData's LivingWorldCampaignOverrride as the AsciiString it is, not as a Bool, so it can name a LivingWorldCampaign - including an IsScriptedCampaign one, which the War of the Ring picker hides. On a stock binary the same line corrupts a string pointer and crashes",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ManaCost",
+     "blocks": [
+      "SpecialPower"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch hero-mana (experimental): Give special powers a regenerating per-object mana cost: SpecialPower ManaCost, and Object ManaPool / ManaRegen for the caster's shared pool (ManaCost = 0, the default, is stock). The two tooltip lines read as nothing until the mod adds TOOLTIP:ManaCost (the price plus what the caster holds) and TOOLTIP:ManaPool to its .str/.csf",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ManaPool",
+     "blocks": [
+      "Object"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch hero-mana (experimental): Give special powers a regenerating per-object mana cost: SpecialPower ManaCost, and Object ManaPool / ManaRegen for the caster's shared pool (ManaCost = 0, the default, is stock). The two tooltip lines read as nothing until the mod adds TOOLTIP:ManaCost (the price plus what the caster holds) and TOOLTIP:ManaPool to its .str/.csf",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ManaRegen",
+     "blocks": [
+      "Object"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch hero-mana (experimental): Give special powers a regenerating per-object mana cost: SpecialPower ManaCost, and Object ManaPool / ManaRegen for the caster's shared pool (ManaCost = 0, the default, is stock). The two tooltip lines read as nothing until the mod adds TOOLTIP:ManaCost (the price plus what the caster holds) and TOOLTIP:ManaPool to its .str/.csf",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "MultiSelectGroup",
+     "blocks": [
+      "CommandButton"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch multi-select-group: Add a MultiSelectGroup number to CommandButton. Two buttons carrying the same non-zero value merge as if they were one when several units are selected, instead of blanking the slot they share - which is what a CommandSet swapped by CommandSetUpgrade does today to any selection holding units at two different upgrade stages. Where both buttons buy an Upgrade the earlier stage is the one shown, whatever order the units were selected in. 0, the default, is stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "MusicOnTrigger",
+     "blocks": [
+      "SpecialPower"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch special-power-music (experimental): SpecialPower MusicOnTrigger = <MusicEvent> <DurationMilliseconds>: local music on each peer, replacing the active track and wall-clock timer",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "NoBattleHeroPool",
+     "blocks": [
+      "Scenario"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch wotr-battle-hero-pool: Add a NoBattleHeroPool boolean to a LivingWorldCampaign's Scenario block: Yes keeps the world-map hero pool (off-map and unrevived heroes) out of that scenario's battles, so a battle's REVIVE buttons offer only heroes who died in it. The pool stays on the world map. No, the default, is stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ObjectFilter",
+     "blocks": [
+      "ProximityCaptureUpdate"
+     ],
+     "type": "Composite",
+     "description": "pySAGE patch capture-the-flag (experimental): adds a ProximityCaptureUpdate behaviour that captures its own object for whichever player holds CaptureShare percent of the ObjectFilter-matching units within Radius, ticking TickAmount of 100 every TickRate frames and flipping ownership at 100 - the block name is --block-name (default ProximityCaptureUpdate) and it REPLACES the unused AutoFindHealingUpdate, which stops existing; capturing also hands over LINKED_TO_FLAG structures in the same radius, the way the stock ability does; no new art, string or map data is needed because the stock CaptureFlag already animates START_CAPTURE, CANCEL_CAPTURE and CAPTURED",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "Offset",
+     "blocks": [
+      "W3DScriptedModelDraw",
+      "W3DQuadrupedDraw",
+      "W3DSupplyDraw",
+      "W3DTruckDraw",
+      "W3DTankDraw",
+      "W3DSailModelDraw"
+     ],
+     "type": "Coord3D",
+     "description": "pySAGE patch draw-module-scale: Add Scale, Offset and AngleOffset to W3DScriptedModelDraw and every model draw built on it (Horde, Quadruped, Supply, Truck, Tank, Sail). Scale = <factor> builds that Draw block's model at the object's Scale times the factor, bones included; Offset = X:<x> Y:<y> Z:<z> moves what the module draws, in the object's own frame; AngleOffset = <degrees> turns it about the object's up axis, which lines up a model whose animation faces the wrong way. Any of them absent is stock, and the object's footprint, selection and other draw modules never change; a mod that writes them will not load on an unpatched binary, since an unknown field is an INI parse error",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "OnTriggerRechargeSpecialPower",
+     "blocks": [
+      "SpecialPowerModuleBehavior"
+     ],
+     "type": "RefList",
+     "references": [
+      "SpecialPower"
+     ],
+     "description": "pySAGE patch trigger-recharge-list: OnTriggerRechargeSpecialPower takes a list of special powers, not just one. Write the SpecialPower names space-separated on the one line, whole tokens and case-sensitive; a mod writing two needs this patch, since a stock build silently keeps only the first",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "PersistCooldownOnDeath",
+     "blocks": [
+      "SpecialPower"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch cooldown-through-death (experimental): Carry a special-power cooldown across a hero's death (SpecialPower PersistCooldownOnDeath = Yes), optionally letting it keep elapsing while the hero is dead (CooldownTicksWhileDead) so a long enough death clears it. Both default to off, and only Command = REVIVE heroes are affected - a RespawnUpdate hero already keeps its cooldowns",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "Persistent",
+     "blocks": [
+      "ArmyEntry"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch hero-army-carryover: ArmyEntry gains Persistent: a hero marked Persistent = Yes stays in his living-world army when he dies in a War of the Ring battle instead of being moved out of it into his faction's fortress hero-spawn queue, which is what BFME1's heroes do. He rejoins from the player's hero ledger - the same one the ControlBar offers as revivable during the mission - so he comes back at the level and with the upgrades he died with, that battle's progress included. He stays available at his faction's fortress as well, which is intended: this adds BFME1's army rule without taking ROTWK's own away. Absent or No is the stock behaviour exactly",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "PurchaseScienceCommandSetUpgrade",
+     "blocks": [
+      "PlayerTemplate"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch spell-store-upgrade: Select the SpellStore CommandSet from the current player's completed upgrades through repeatable PlayerTemplate PurchaseScienceCommandSetUpgrade = Upgrade CommandSet pairs; the first active mapping wins and stock PurchaseScienceCommandSet selection is fallback",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "QueueIgnoreCP",
+     "blocks": [
+      "CommandButton"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch queue-ignore-cp: Add a QueueIgnoreCP boolean to CommandButton, so a button the engine presses (a DoCommandUpgrade, say) can queue its unit at the command-point cap - the stock queue then holds it until the points free up. Write QueueIgnoreCP = Yes on that button; No, the default, is stock, and the gold, producer and prerequisites are still required",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "Radius",
+     "blocks": [
+      "ProximityCaptureUpdate"
+     ],
+     "type": "Real",
+     "description": "pySAGE patch capture-the-flag (experimental): adds a ProximityCaptureUpdate behaviour that captures its own object for whichever player holds CaptureShare percent of the ObjectFilter-matching units within Radius, ticking TickAmount of 100 every TickRate frames and flipping ownership at 100 - the block name is --block-name (default ProximityCaptureUpdate) and it REPLACES the unused AutoFindHealingUpdate, which stops existing; capturing also hands over LINKED_TO_FLAG structures in the same radius, the way the stock ability does; no new art, string or map data is needed because the stock CaptureFlag already animates START_CAPTURE, CANCEL_CAPTURE and CAPTURED",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "RefundPercent",
+     "blocks": [
+      "SpecialPowerRefundUpgrade"
+     ],
+     "type": "Real",
+     "description": "pySAGE patch special-power-refund-upgrade: Adds a new Behavior SpecialPowerRefundUpgrade: when its TriggeredBy upgrade fires, the SpecialPower it names on the controlling player's spellbook comes ready sooner by RefundPercent of the cooldown it is running, and the button clock jumps with it; with RestartCooldown = Yes it instead starts that power's cooldown over at full length, as if it had just been cast (e.g. when a permanent summon is sent away). Nothing is undone when the upgrade is removed",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ReloadTimeBetweenCharge",
+     "blocks": [
+      "SpecialPower"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch special-power-charges (experimental): Give a special power charges: SpecialPower ChargeNumber = N banks N casts behind ReloadTimeBetweenCharge (a short cooldown), and ReloadTime becomes the time to regain one charge, running from the moment the first charge goes missing. ReplenishAllChargesOnReloadTime = Yes returns the whole bank at once instead. A power that does not set ChargeNumber is unaffected. The button description gains a charge readout once the mod adds its .str/.csf key - TOOLTIP:SpecialPowerCharges taking two %d, and TOOLTIP:SpecialPowerChargesRecharging taking two %d and a %.1f of seconds",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "RemoveUpgrade",
+     "blocks": [
+      "ObjectCreationUpgrade"
+     ],
+     "type": "RefList",
+     "references": [
+      "Upgrade"
+     ],
+     "description": "pySAGE patch upgrade-grant-lists: ObjectCreationUpgrade's GrantUpgrade and RemoveUpgrade take lists of upgrades, not one. Write the upgrade names space-separated on the one line - grants still run before removals, 255 characters per name - and a mod writing two needs this patch, since a stock build silently keeps only the first",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ReplenishAllChargesOnReloadTime",
+     "blocks": [
+      "SpecialPower"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch special-power-charges (experimental): Give a special power charges: SpecialPower ChargeNumber = N banks N casts behind ReloadTimeBetweenCharge (a short cooldown), and ReloadTime becomes the time to regain one charge, running from the moment the first charge goes missing. ReplenishAllChargesOnReloadTime = Yes returns the whole bank at once instead. A power that does not set ChargeNumber is unaffected. The button description gains a charge readout once the mod adds its .str/.csf key - TOOLTIP:SpecialPowerCharges taking two %d, and TOOLTIP:SpecialPowerChargesRecharging taking two %d and a %.1f of seconds",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "ReplenishFilter",
+     "blocks": [
+      "BannerCarrierUpdate"
+     ],
+     "type": "Composite",
+     "description": "pySAGE patch banner-filter: Add an ObjectFilter to BannerCarrierUpdate's nearby-horde replenish: ReplenishFilter = <ObjectFilter> beside the ReplenishNearbyHorde that turns the scan on, to say which nearby hordes - and, with a relationship term, whose - get topped up. An undeclared filter leaves the module stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "RequiredUpgrades",
+     "blocks": [
+      "SpecialPower"
+     ],
+     "type": "RefList",
+     "references": [
+      "Upgrade"
+     ],
+     "description": "pySAGE patch special-power-upgrade-filters: SpecialPower ForbiddenUpgrades = <Upgrade> ... refuses a targeted cast when any object within ForbiddenObjectRange of the cast point carries one of the listed upgrades as an object upgrade, the caster included; an object-targeted cast is also refused when the target itself carries one. RequiredUpgrades = <Upgrade> ... is the reverse: the cast is refused unless the target, or some object within ForbiddenObjectRange, carries one of its upgrades. Players, the AI and ability modules are all refused the same way. A power that sets neither key is unaffected",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "RequiresAllConflictingTriggers",
+     "blocks": [
+      "LargeGroupBonusUpdate",
+      "PillageModule"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch large-group-bonus: Extend LargeGroupBonusUpdate: TriggeredBy / ConflictsWith / RequiresAllTriggers / RequiresAllConflictingTriggers gate the whole module on upgrades, and a CountLooseObjects boolean makes HordeMemberFilter also match objects that are not in a horde. All five default to the stock behaviour",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "RequiresAllTriggers",
+     "blocks": [
+      "LargeGroupBonusUpdate",
+      "PillageModule"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch large-group-bonus: Extend LargeGroupBonusUpdate: TriggeredBy / ConflictsWith / RequiresAllTriggers / RequiresAllConflictingTriggers gate the whole module on upgrades, and a CountLooseObjects boolean makes HordeMemberFilter also match objects that are not in a horde. All five default to the stock behaviour",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "RestartCooldown",
+     "blocks": [
+      "SpecialPowerRefundUpgrade"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch special-power-refund-upgrade: Adds a new Behavior SpecialPowerRefundUpgrade: when its TriggeredBy upgrade fires, the SpecialPower it names on the controlling player's spellbook comes ready sooner by RefundPercent of the cooldown it is running, and the button clock jumps with it; with RestartCooldown = Yes it instead starts that power's cooldown over at full length, as if it had just been cast (e.g. when a permanent summon is sent away). Nothing is undone when the upgrade is removed",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "Scale",
+     "blocks": [
+      "W3DScriptedModelDraw",
+      "W3DQuadrupedDraw",
+      "W3DSupplyDraw",
+      "W3DTruckDraw",
+      "W3DTankDraw",
+      "W3DSailModelDraw"
+     ],
+     "type": "Real",
+     "description": "pySAGE patch draw-module-scale: Add Scale, Offset and AngleOffset to W3DScriptedModelDraw and every model draw built on it (Horde, Quadruped, Supply, Truck, Tank, Sail). Scale = <factor> builds that Draw block's model at the object's Scale times the factor, bones included; Offset = X:<x> Y:<y> Z:<z> moves what the module draws, in the object's own frame; AngleOffset = <degrees> turns it about the object's up axis, which lines up a model whose animation faces the wrong way. Any of them absent is stock, and the object's footprint, selection and other draw modules never change; a mod that writes them will not load on an unpatched binary, since an unknown field is an INI parse error",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "SelectPortrait",
+     "blocks": [
+      "ObjectImageUpgrade"
+     ],
+     "type": "Ref",
+     "references": [
+      "MappedImage"
+     ],
+     "description": "pySAGE patch object-image-upgrade: Adds a new Behavior ObjectImageUpgrade, which allows for per-object select-portrait and button-image overrides driven by an upgrade. The Behavior should be triggered less than 2048 times in total per active game-session, as the patch uses a fixed-size sidecar to store the overrides",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "SourceArmy",
+     "blocks": [
+      "MergePlayerArmy"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch campaign-army-verbs: Restore BFME1's campaign Act verbs. MergePlayerArmy { SourceArmy, DestArmy, SplitArmyTemplate, SplitArmy, DespawnSource } moves roster entries from one living-world army to another - all of them, or just the ones a SplitArmyTemplate LivingWorldPlayerArmy names - and DespawnArmy = <name> removes an army from the world map. ForceBattle { Region or Position, UseArmy } builds a battle in that region from the armies there plus UseArmy, which ROTWK parses but never starts. SpawnArmy gains ExactPosition = Yes, keeping an army at its Position instead of the region's army slot. Army names are SpawnArmy ScriptingNames, not PlayerArmy names as they were in BFME1, because in ROTWK the live army's roster is the state and the template is only its seed. Up to 64 merge/despawn entries across the campaign, names up to 63 characters",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "SpecialPower",
+     "blocks": [
+      "SpecialPowerRefundUpgrade"
+     ],
+     "type": "Ref",
+     "references": [
+      "SpecialPower"
+     ],
+     "description": "pySAGE patch special-power-refund-upgrade: Adds a new Behavior SpecialPowerRefundUpgrade: when its TriggeredBy upgrade fires, the SpecialPower it names on the controlling player's spellbook comes ready sooner by RefundPercent of the cooldown it is running, and the button clock jumps with it; with RestartCooldown = Yes it instead starts that power's cooldown over at full length, as if it had just been cast (e.g. when a permanent summon is sent away). Nothing is undone when the upgrade is removed",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "SplitArmy",
+     "blocks": [
+      "MergePlayerArmy"
+     ],
+     "type": "Bool",
+     "description": "pySAGE patch campaign-army-verbs: Restore BFME1's campaign Act verbs. MergePlayerArmy { SourceArmy, DestArmy, SplitArmyTemplate, SplitArmy, DespawnSource } moves roster entries from one living-world army to another - all of them, or just the ones a SplitArmyTemplate LivingWorldPlayerArmy names - and DespawnArmy = <name> removes an army from the world map. ForceBattle { Region or Position, UseArmy } builds a battle in that region from the armies there plus UseArmy, which ROTWK parses but never starts. SpawnArmy gains ExactPosition = Yes, keeping an army at its Position instead of the region's army slot. Army names are SpawnArmy ScriptingNames, not PlayerArmy names as they were in BFME1, because in ROTWK the live army's roster is the state and the template is only its seed. Up to 64 merge/despawn entries across the campaign, names up to 63 characters",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "SplitArmyTemplate",
+     "blocks": [
+      "MergePlayerArmy"
+     ],
+     "type": "Ref",
+     "description": "pySAGE patch campaign-army-verbs: Restore BFME1's campaign Act verbs. MergePlayerArmy { SourceArmy, DestArmy, SplitArmyTemplate, SplitArmy, DespawnSource } moves roster entries from one living-world army to another - all of them, or just the ones a SplitArmyTemplate LivingWorldPlayerArmy names - and DespawnArmy = <name> removes an army from the world map. ForceBattle { Region or Position, UseArmy } builds a battle in that region from the armies there plus UseArmy, which ROTWK parses but never starts. SpawnArmy gains ExactPosition = Yes, keeping an army at its Position instead of the region's army slot. Army names are SpawnArmy ScriptingNames, not PlayerArmy names as they were in BFME1, because in ROTWK the live army's roster is the state and the template is only its seed. Up to 64 merge/despawn entries across the campaign, names up to 63 characters",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "StartMoney2",
+     "blocks": [
+      "PlayerTemplate"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch second-resource (experimental): A second per-player resource pool, granted by AutoDepositUpdate DepositAmount2, seeded by PlayerTemplate StartMoney2, priced by Object BuildCost2 and shown in brackets on the palantir - no .apt or .csf edit. TerrainResourceBehavior cannot grant it, a BuildCost2 is refused when the player is short but not always charged, and a savegame load resets the pool",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "StealAmount",
+     "blocks": [
+      "PillageModule"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch pillage-module-extension: Extend PillageModule with TriggeredBy / ConflictsWith and both RequiresAll switches; optional StealAmount enables all-or-nothing withdrawal with independent PillageAmount payout",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "TickAmount",
+     "blocks": [
+      "ProximityCaptureUpdate"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch capture-the-flag (experimental): adds a ProximityCaptureUpdate behaviour that captures its own object for whichever player holds CaptureShare percent of the ObjectFilter-matching units within Radius, ticking TickAmount of 100 every TickRate frames and flipping ownership at 100 - the block name is --block-name (default ProximityCaptureUpdate) and it REPLACES the unused AutoFindHealingUpdate, which stops existing; capturing also hands over LINKED_TO_FLAG structures in the same radius, the way the stock ability does; no new art, string or map data is needed because the stock CaptureFlag already animates START_CAPTURE, CANCEL_CAPTURE and CAPTURED",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "TickRate",
+     "blocks": [
+      "ProximityCaptureUpdate"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch capture-the-flag (experimental): adds a ProximityCaptureUpdate behaviour that captures its own object for whichever player holds CaptureShare percent of the ObjectFilter-matching units within Radius, ticking TickAmount of 100 every TickRate frames and flipping ownership at 100 - the block name is --block-name (default ProximityCaptureUpdate) and it REPLACES the unused AutoFindHealingUpdate, which stops existing; capturing also hands over LINKED_TO_FLAG structures in the same radius, the way the stock ability does; no new art, string or map data is needed because the stock CaptureFlag already animates START_CAPTURE, CANCEL_CAPTURE and CAPTURED",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "TransferToReplacement",
+     "blocks": [
+      "ReplaceSelfUpgrade",
+      "SummonReplacementSpecialAbilityUpdate"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch replacement-transfer: Add TransferToReplacement to ReplaceSelfUpgrade and SummonReplacementSpecialAbilityUpdate: write TransferToReplacement = UPGRADES EXPERIENCE HEALTH SELECTION RALLY PRODUCTION HORDE (any subset) and the replacement keeps the old object's object upgrades (granted, so its own upgrade modules fire), its experience and level (only ever raised), its health ratio, its control group and selection, its rally point and its production queue; a horde keeps its surviving member count, each member's health ratio and member experience. Empty, the default, is stock. Logic-side: every peer needs the same binary. A mod that writes the keyword will not load on an unpatched binary",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "TriggeredBy",
+     "blocks": [
+      "LargeGroupBonusUpdate",
+      "PillageModule"
+     ],
+     "type": "RefList",
+     "references": [
+      "Upgrade"
+     ],
+     "description": "pySAGE patch large-group-bonus: Extend LargeGroupBonusUpdate: TriggeredBy / ConflictsWith / RequiresAllTriggers / RequiresAllConflictingTriggers gate the whole module on upgrades, and a CountLooseObjects boolean makes HordeMemberFilter also match objects that are not in a horde. All five default to the stock behaviour",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "UpgradeLifetimeBonus",
+     "blocks": [
+      "LifetimeUpdate"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch lifetime-fields: Add three fields to LifetimeUpdate. ExtendedByUpgrades and UpgradeLifetimeBonus push an object's death back by that many milliseconds when one of those upgrades arrives; ExpirationTemplate names an object to become when the time runs out, using the engine's own mount swap, instead of dying. Each is armed by its own keyword and a block declaring none of them leaves the module stock",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "UpkeepCommandPointStep",
+     "blocks": [
+      "PlayerTemplate"
+     ],
+     "type": "Int",
+     "description": "pySAGE patch command-point-upkeep: Scale resource-building income down as a player's command-point usage rises: PlayerTemplate UpkeepCommandPointStep (command points per tier; 0, the default, is upkeep off) and UpkeepValues (the percentage of income kept at each tier). Only income from buildings the faction's ResourceModifierObjectFilter accepts is taxed, and the palantir readout needs no .apt or .csf edit",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "UpkeepValues",
+     "blocks": [
+      "PlayerTemplate"
+     ],
+     "type": "unknown",
+     "description": "pySAGE patch command-point-upkeep: Scale resource-building income down as a player's command-point usage rises: PlayerTemplate UpkeepCommandPointStep (command points per tier; 0, the default, is upkeep off) and UpkeepValues (the percentage of income kept at each tier). Only income from buildings the faction's ResourceModifierObjectFilter accepts is taxed, and the palantir readout needs no .apt or .csf edit",
+     "games": [
+      "rotwk"
+     ]
+    },
+    {
+     "name": "VariantOf",
+     "blocks": [
+      "PlayerTemplate"
+     ],
+     "type": "Ref",
+     "references": [
+      "PlayerTemplate"
+     ],
+     "description": "pySAGE patch faction-variants: Add VariantOf = <PlayerTemplate> to PlayerTemplate, so a faction variant is picked in a second combo box beside its faction in the game-setup screen instead of crowding the faction list. The faction box lists base factions only; the Variant box lists the faction (as GUI:FactionVariantStandard) and its playable variants, or the faction alone when it has none; Random picks among base factions. For a Random slot it offers Random (a random faction, then a random variant of it, Standard included), Standard (a random faction as it stands), Variants (any faction's variant, never a base) and, when the mod has base factions on both sides, Good and Evil (a random faction with Evil = No or Evil = Yes, as it stands; GUI:FactionVariantGood / GUI:FactionVariantEvil); a faction's own Variant box leads with Random (that faction, a random variant of it). A slot's template may also be a Random pool, -0x80000000 plus one bit per template index, drawn only among the templates it names (variants included, each equally likely); the movie sets one with GameCode(\"SetRandomPool\", \"<slot>:<mask>\"), a new MpGameSetup command that refuses seats the player may not change. The lobby string, Skirmish.ini and replays carry a pool, and the LAN lobby does with lobby-faction-byte. Choosing any Random no longer clears the seat's start position. A variant may say EnabledForPvP = No: it is then offered, drawn and played only while rule 1 (the online-only ClanGame rule, clear by default) is set; a seat left on it plays its base faction. --all-variants-box shows that checkbox on every setup screen as RULE:EnableAllVariants so the host can set it; without it no skirmish or LAN match fields such a variant. In the War of the Ring lobby the Variant box honours the scenario's DisabledFactions, Faction<X>:N entries included: a row the scenario refuses that seat is listed greyed and cannot be picked. The movie must place a ~<slot>.Variant combo box in each MpGameSetup.apt row, or variants cannot be picked at all",
+     "games": [
+      "rotwk"
+     ]
+    }
+   ]
+  }
+ }
+}

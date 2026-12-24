@@ -3,6 +3,7 @@ import type { WriteChoice, WriteTarget } from '../../game/objects/overviewEdits'
 import { element } from '../shared/element';
 import { l10n } from '../../core/l10n';
 import { createGraphFieldControl, isRepeatedEdit } from './fieldControls';
+import { findColourPickerSwatch } from '../shared/createColourPicker';
 
 export interface EditedValue {
   keyword: string;
@@ -30,10 +31,10 @@ const handovers = new WeakMap<Element, () => EditorProgress | undefined>();
 
 export const takeEditorProgress = (editor: Element): EditorProgress | undefined => handovers.get(editor)?.();
 
-const createField = (value: EditedValue, choice: WriteChoice, write: ValueEditorHandlers['write'], focusKey: string) => {
+const createField = (value: EditedValue, choice: WriteChoice, write: ValueEditorHandlers['write'], focusKey: string, onPopoverClose: () => void) => {
   const control = createGraphFieldControl(
     { keyword: value.keyword, value: choice.initial, input: value.input },
-    { write: (text) => write(choice.target, text), focusKey: `${focusKey}${VALUE_FIELD_SUFFIX}`, label: `${value.keyword}: ${choice.label}` },
+    { write: (text) => write(choice.target, text), focusKey: `${focusKey}${VALUE_FIELD_SUFFIX}`, label: `${value.keyword}: ${choice.label}`, onPopoverClose },
   );
 
   control.classList.add('value-editor-field');
@@ -99,6 +100,15 @@ export const createValueEditor = (value: EditedValue, handlers: ValueEditorHandl
     isWritten = !isRepeatedEdit(value.input);
     handlers.write(target, text);
   };
+  const closeWhenFocusLeft = () => {
+    setTimeout(() => {
+      const active = document.activeElement;
+
+      if (isOpen() && !editor.contains(active) && !editor.contains(findColourPickerSwatch(active) ?? null)) {
+        handlers.close();
+      }
+    });
+  };
   const show = (choice: WriteChoice, held?: EditorProgress) => {
     const where = value.choices.length > 1 ? [element('span', `${choice.label}:`, 'value-editor-where')] : [];
 
@@ -116,7 +126,7 @@ export const createValueEditor = (value: EditedValue, handlers: ValueEditorHandl
       return;
     }
 
-    field = createField(value, choice, write, focusKey);
+    field = createField(value, choice, write, focusKey, closeWhenFocusLeft);
     editor.replaceChildren(...where, field);
     focusControl(field);
     if (held) {
@@ -173,13 +183,7 @@ export const createValueEditor = (value: EditedValue, handlers: ValueEditorHandl
       handlers.close();
     }
   });
-  editor.addEventListener('focusout', () => {
-    setTimeout(() => {
-      if (isOpen() && !editor.contains(document.activeElement)) {
-        handlers.close();
-      }
-    });
-  });
+  editor.addEventListener('focusout', closeWhenFocusLeft);
   queueMicrotask(open);
   return editor;
 };

@@ -45,8 +45,9 @@ const buildIntactMovie = () => {
   return { image, at, files, texture: texture.id, shape };
 };
 
-const check = (image: AptImage, files: Map<string, Uint8Array>) =>
+const check = (image: AptImage, files: Map<string, Uint8Array>, findText?: (label: string) => string | undefined) =>
   checkMovie({
+    findText,
     name: 'Menu',
     apt: image.bytes,
     read: async (relative) =>
@@ -160,5 +161,36 @@ suite('APT integrity', () => {
     assert.deepStrictEqual(await messages(image, files), [
       'error: Menu.const is missing: the movie cannot be loaded',
     ]);
+  });
+
+  test('a field naming a text no string table holds is reported with its key', async () => {
+    const { image, at, files } = buildIntactMovie();
+    const add = (text: string, variable?: string) => {
+      const id = applyAptEdit(image, at, { kind: 'addCharacter', type: 'editText' }).character!;
+
+      applyAptEdit(image, at, { kind: 'character', id, change: { field: 'text', value: text } });
+      if (variable) {
+        applyAptEdit(image, at, { kind: 'character', id, change: { field: 'variable', value: variable } });
+      }
+      return id;
+    };
+    const missing = add('$StartQuest&dropShadow');
+    const bound = add('$Later', 'label');
+
+    add('$SoloPlay');
+    add('Plain');
+
+    const find = (label: string) => (label.toLowerCase() === 'apt:soloplay' ? 'Play alone' : undefined);
+    const found = (await check(image, files, find)).filter(({ textKey }) => textKey !== undefined);
+
+    assert.deepStrictEqual(
+      found.map(({ severity, character, textKey }) => ({ severity, character, textKey })),
+      [
+        { severity: 'warning', character: missing, textKey: '$StartQuest' },
+        { severity: 'info', character: bound, textKey: '$Later' },
+      ],
+    );
+    assert.match(found[0].message, /APT:StartQuest/);
+    assert.ok((await check(image, files)).every(({ textKey }) => textKey === undefined), 'no table loaded, nothing to say');
   });
 });

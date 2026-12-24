@@ -10,7 +10,7 @@ import {
 import { MAX_USER_ENTRIES, USER_WEIGHT_BOUNDS, readUserAddition, type MergedCatalogue, type UserAddition, type UserCatalogue } from '../../game/mapgen/catalogue/userCatalogue';
 import { element } from '../shared/element';
 import type { BrushTexturePicker } from './brushTextureForm';
-import type { HoverPreview } from './pickerPopup';
+import type { HoverPreview } from '../shared/pickerPopup';
 import type { TemplatePicker } from './templatePicker';
 import { l10n } from '../../core/l10n';
 

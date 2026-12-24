@@ -166,8 +166,8 @@ suite('Map scripts, teams and areas', () => {
         script.name,
         script.oneShot,
         script.difficulties,
-        script.conditions,
-        script.actions,
+        script.conditions.map((all) => all.map(({ name, parameters }) => ({ name, parameters }))),
+        script.actions.map(({ name, parameters }) => ({ name, parameters })),
       ],
       [
         'SayHello',

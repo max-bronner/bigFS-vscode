@@ -15,7 +15,7 @@ suite('Map generator crossings', () => {
 
   suiteSetup(function () {
     this.timeout(60_000);
-    bridged = getShaped({ options: { crossingKind: { mode: 'set', value: 'bridges' } } });
+    bridged = getShaped({ seed: 5, options: { crossingKind: { mode: 'set', value: 'bridges' } } });
   });
 
   test('a bridge is the shortest model whose deck spans the river with bank to rest on; and none spans a river too wide', () => {

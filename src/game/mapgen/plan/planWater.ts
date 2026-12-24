@@ -1,15 +1,17 @@
 import { CELL_SIZE } from '../../../formats/map/mapGround';
 import type { LayoutAnchors, WorldPoint } from '../layoutAnchors';
-import { getValueNoise } from '../noise';
 import type { PlanGrid } from './planGrid';
 import { STATION_STEP, toStations, type CourseStation, type WaterCourse } from './planWaterCourses';
+import { getWidthShare, windLine } from './shapeCourse';
 import type { RegionRole } from '../archetypes/archetypeTypes';
 import type { ResolvedSettings } from '../generationSettings';
 import type { RolePlan } from './growRoles';
-import { BASE_LAYER_HEIGHT } from './planLayers';
+import { getBaseHeight } from './planLayers';
 import { BANK_WIDTH } from './planLayoutGraph';
 import type { RegionGraph } from './planRegions';
 import type { TerraceLake } from './planWaterLayers';
+import { findRegionWay, getCentreDistance } from './findRegionWay';
+import { smoothLine } from '../smoothLine';
 
 const EDGE_REACH = 300;
 
@@ -17,13 +19,14 @@ const OFF_MAP = 20;
 
 const RIVER_WIDTHS: [number, number] = [145, 200];
 
-const WIDTH_SWAY = 0.05;
+const RIVER_GROWTH: [number, number] = [0.76, 1.16];
+const WIDTH_SWAY = 0.2;
 
 const BEND_WIDENING = 0.25;
 const SHARP_TURN = 0.7;
 const BEND_REACH = 3;
 
-const GORGE_NARROWING = 0.78;
+const GORGE_NARROWING = 0.64;
 
 const MOUTH_WIDENING = 0.45;
 const MOUTH_STATIONS = 10;
@@ -50,28 +53,13 @@ export interface WaterPlan {
   pools: TerraceLake[];
   gorges: number[];
   seas: number[];
+  tidal: Map<number, number>;
+  deltas: WorldPoint[][][];
 }
 
 export const toLevel = (layer: number): number => layer + 1;
 
-const smoothLine = (points: readonly WorldPoint[], rounds: number): WorldPoint[] => {
-  let line = [...points];
-
-  for (let round = 0; round < rounds; round++) {
-    const next: WorldPoint[] = [line[0]];
-
-    for (let at = 0; at < line.length - 1; at++) {
-      const [a, b] = [line[at], line[at + 1]];
-
-      next.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
-    }
-    next.push(line[line.length - 1]);
-    line = next;
-  }
-  return line;
-};
-
-const resampleLine = (points: readonly WorldPoint[]): WorldPoint[] => {
+export const resampleLine = (points: readonly WorldPoint[]): WorldPoint[] => {
   const result: WorldPoint[] = [points[0]];
   let carried = 0;
 
@@ -92,24 +80,9 @@ const resampleLine = (points: readonly WorldPoint[]): WorldPoint[] => {
   return result;
 };
 
-const MEANDER = 55;
-const MEANDER_SCALE = 420;
-
-export const meanderLine = (points: readonly WorldPoint[], seed: number): WorldPoint[] => {
-  const last = points.length - 1;
-
-  return points.map((point, at) => {
-    if (!at || at === last) {
-      return point;
-    }
-    const [ax, ay] = points[at - 1];
-    const [bx, by] = points[at + 1];
-    const length = Math.hypot(bx - ax, by - ay) || 1;
-    const swing = MEANDER * Math.sin((Math.PI * at) / last) * (getValueNoise(at * STATION_STEP, 0, MEANDER_SCALE, seed) - 0.5) * 2;
-
-    return [point[0] - ((by - ay) / length) * swing, point[1] + ((bx - ax) / length) * swing];
-  });
-};
+const RIVER_REACH = 190;
+const RIVER_BEND = 560;
+const BEND_ROOM = 15;
 
 export const shapeRiverWidths = (stations: CourseStation[], isInGorge: readonly boolean[], endsInLake: boolean, hasRoom: (station: CourseStation, reach: number) => boolean): void => {
   const last = stations.length - 1;
@@ -137,7 +110,7 @@ export const shapeRiverWidths = (stations: CourseStation[], isInGorge: readonly 
   });
 };
 
-const findOutsidePoint = (size: [number, number], border: number, [x, y]: WorldPoint): WorldPoint => {
+export const findOutsidePoint = (size: [number, number], border: number, [x, y]: WorldPoint): WorldPoint => {
   const distances = [x, y, size[0] - x, size[1] - y];
   const side = distances.indexOf(Math.min(...distances));
   const outside = border * CELL_SIZE + OFF_MAP;
@@ -145,58 +118,25 @@ const findOutsidePoint = (size: [number, number], border: number, [x, y]: WorldP
   return [[-outside, y], [x, -outside], [size[0] + outside, y], [x, size[1] + outside]][side] as WorldPoint;
 };
 
-const findWay = (graph: RegionGraph, isOpen: (region: number) => boolean, from: number, to: number): number[] | undefined => {
-  const count = graph.regions.length;
-  const cost = new Float64Array(count).fill(Infinity);
-  const previous = new Int32Array(count).fill(-1);
-  const settled = new Uint8Array(count);
-
-  cost[from] = 0;
-  for (;;) {
-    let current = -1;
-
-    for (let at = 0; at < count; at++) {
-      if (!settled[at] && cost[at] < Infinity && (current < 0 || cost[at] < cost[current])) {
-        current = at;
-      }
-    }
-    if (current < 0) {
-      return undefined;
-    }
-    if (current === to) {
-      const way: number[] = [];
-
-      for (let at = to; at >= 0; at = previous[at]) {
-        way.unshift(at);
-      }
-      return way;
-    }
-    settled[current] = 1;
-    for (const next of graph.regions[current].neighbours) {
-      if (!isOpen(next)) {
-        continue;
-      }
-      const [ax, ay] = graph.regions[current].centre;
-      const [bx, by] = graph.regions[next].centre;
-      const total = cost[current] + Math.hypot(bx - ax, by - ay);
-
-      if (total < cost[next]) {
-        cost[next] = total;
-        previous[next] = current;
-      }
-    }
-  }
-};
+const findWay = (graph: RegionGraph, isOpen: (region: number) => boolean, from: number, to: number): number[] | undefined =>
+  findRegionWay(
+    graph.regions,
+    from,
+    (region) => region === to,
+    (current, next) => (isOpen(next) ? getCentreDistance(graph.regions, current, next) : Infinity),
+  );
 
 export const planWater = (grid: PlanGrid, graph: RegionGraph, anchors: LayoutAnchors, roles: RolePlan, settings: ResolvedSettings, seed: number): { water: WaterPlan; roles: RolePlan } => {
   const step = settings.layerStep;
   const top = Math.max(0, settings.layers - 1);
-  const levels = [BASE_LAYER_HEIGHT - step, ...Array.from({ length: top + 1 }, (_, at) => BASE_LAYER_HEIGHT + at * step), BASE_LAYER_HEIGHT + (top + 1) * step];
-  const water: WaterPlan = { levels, courses: [], courseLevels: [], armOrbits: [], lakes: [], pools: [], gorges: [], seas: [] };
+  const base = getBaseHeight(settings);
+  const levels = [base - settings.seaDrop, ...Array.from({ length: top + 2 }, (_, at) => base + at * step)];
+  const water: WaterPlan = { levels, courses: [], courseLevels: [], armOrbits: [], lakes: [], pools: [], gorges: [], seas: [], tidal: new Map(), deltas: [] };
   const { regions, images } = graph;
   const edgeOf = (region: number) => roles.sectors[region].edge;
   const seaReach = settings.archetype.water.sea;
-  const isSea = (region: number) => seaReach !== undefined && roles.roles[region] === 'water' && edgeOf(region) < seaReach;
+  const hasChannels = settings.archetype.roles.some((rule) => rule.role === 'water' && rule.shape === 'course');
+  const isSea = (region: number) => seaReach !== undefined && roles.roles[region] === 'water' && (edgeOf(region) < seaReach || !hasChannels);
   const isWater = (region: number) => roles.roles[region] === 'water' && !isSea(region);
 
   water.seas = regions.map((_, region) => region).filter(isSea);
@@ -279,7 +219,14 @@ export const planWater = (grid: PlanGrid, graph: RegionGraph, anchors: LayoutAnc
     const leaders = ends.filter((end, at) => !ends.slice(0, at).some((other) => images[other].includes(end)));
     const isOwnImage = leaders.every((end) => images[end].every((image) => image === end));
     const width = RIVER_WIDTHS[0] + (RIVER_WIDTHS[1] - RIVER_WIDTHS[0]) * ((seed >>> 8) % 1000) / 1000;
-    const halfWidth = (at: number) => (width / 2) * (1 - WIDTH_SWAY + 2 * WIDTH_SWAY * getValueNoise(at * STATION_STEP, 0, 260, seed ^ 0x2d1));
+    const isInValley = ([x, y]: WorldPoint, reach = width / 2 + BANK_WIDTH) =>
+      Array.from({ length: 8 }, (_, turn) => (turn * Math.PI) / 4).every((angle) => {
+        const [column, row] = grid.toSample(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach);
+        const isInside = column >= grid.border && row >= grid.border && column < grid.width - grid.border && row < grid.height - grid.border;
+
+        return !isInside || isWater(graph.labels[Math.round(row) * grid.width + Math.round(column)]);
+      });
+    const wind = (points: readonly WorldPoint[], windSeed: number) => windLine(points, windSeed, RIVER_REACH, RIVER_BEND, (_, moved) => isInValley(moved, width / 2 + BEND_ROOM));
     const findSource = (end: number): WorldPoint => {
       const seas = regions[end].neighbours.filter(isSea);
 
@@ -302,7 +249,7 @@ export const planWater = (grid: PlanGrid, graph: RegionGraph, anchors: LayoutAnc
 
       if (line) {
         orbits.push([arms.length]);
-        arms.push(meanderLine(trimInSea([...line, findSource(leaders[1])]), seed));
+        arms.push(wind(trimInSea([...line, findSource(leaders[1])]), seed));
       }
     } else {
       for (const end of leaders) {
@@ -315,7 +262,7 @@ export const planWater = (grid: PlanGrid, graph: RegionGraph, anchors: LayoutAnc
         const orbit: number[] = [];
 
         copies[0].forEach((_, image) => {
-          const copy = meanderLine(
+          const copy = wind(
             copies.map((each) => each[image]),
             seed ^ (image * 0x9e37),
           );
@@ -334,7 +281,17 @@ export const planWater = (grid: PlanGrid, graph: RegionGraph, anchors: LayoutAnc
     arms.forEach((points, index) => {
       const isOutflow = isThrough && index === 1;
       const flow = isOutflow ? [...points].reverse() : points;
-      const stations = toStations(flow, halfWidth);
+      const downstream = (at: number) => (at / Math.max(1, flow.length - 1)) * (isThrough ? 0.5 : 1) + (isOutflow ? 0.5 : 0);
+      const before = isOutflow ? arms[0].length - 1 : 0;
+      const stations = toStations(flow, (at) => (width / 2) * getWidthShare((before + at) * STATION_STEP, downstream(at), RIVER_GROWTH, WIDTH_SWAY, seed ^ 0x2d1 ^ (isThrough ? 0 : index * 0x9e37)));
+
+      const roomy = stations.map(({ point, halfWidth }) => (isInValley(point, halfWidth + BANK_WIDTH) ? halfWidth : Math.min(halfWidth, width / 2)));
+
+      stations.forEach((station, at) => {
+        const near = roomy.slice(Math.max(0, at - WIDTH_SMOOTHING), at + WIDTH_SMOOTHING + 1);
+
+        station.halfWidth = near.reduce((sum, each) => sum + each, 0) / near.length;
+      });
       const isInGorge = stations.map(({ point }) => {
         const [column, row] = grid.toSample(...point);
         const isInside = column >= grid.border && row >= grid.border && column < grid.width - grid.border && row < grid.height - grid.border;

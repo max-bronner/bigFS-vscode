@@ -4,6 +4,7 @@ import { decompileBlock } from '../../formats/apt/aptScript';
 import { areRunsWellFormed, fitRunTo } from '../../formats/apt/aptGeometry';
 import type { RuRun } from '../../formats/apt/aptGeometry';
 import type { ToolBox } from '../../core/toolRegistry';
+import type { WriteTargetStore } from '../../services/archives/writeTargets';
 import type { EntryLocator } from '../../services/entryLocator';
 import type { FromPage, ToPage } from '../../webview/apt/protocol';
 import { describeError } from '../../core/errors';
@@ -11,6 +12,8 @@ import { SUGGESTION_KINDS } from '../../game/apt/suggestionKinds';
 import { composeEffectiveObject } from '../../services/ini/effectiveObject';
 import { readInstalledHeroSystem } from '../../services/ini/readInstalledHeroSystem';
 import { readWorkspaceText } from '../../services/ini/workspaceText';
+import { addPicture } from './aptAdd';
+import type { AptClipboard } from './aptClipboard';
 import type { AptDocument } from './aptDocument';
 import {
   addScript,
@@ -21,10 +24,14 @@ import {
 import type { RecordChange } from './aptDocumentEdits';
 import { keepEngineAnswers } from './aptEngineAnswers';
 import type { AptLibrary } from './aptLibrary';
+import type { AptMovieCatalogue } from './aptMovieCatalogue';
+import { createText } from './aptCreateText';
+import type { AptExports } from './aptExports';
 import { resolveMappedImages } from './aptMappedImages';
 import type { AptGameServices, AptMovieImports } from './aptMovieImports';
 import type { AptSelections } from './aptSelections';
 import type { AptScripts } from './aptScripts';
+import type { AptSymbolCopies } from './aptSymbolCopy';
 import { resolveRenderObject } from './aptRenderObjects';
 import { resolveSuggestions } from './aptSuggestions';
 import { APT_VIEW_TYPE } from './viewTypes';
@@ -38,8 +45,14 @@ export interface AptPageSession {
   ready(): Promise<void>;
   imports: AptMovieImports;
   library: AptLibrary;
+  catalogue: AptMovieCatalogue;
+  clipboard: AptClipboard;
+  symbolCopies: AptSymbolCopies;
+  movieExports: AptExports;
   selections: AptSelections;
   game: AptGameServices;
+  targets: WriteTargetStore;
+  redrawAll(): Promise<void>;
   locator: EntryLocator;
   tools: ToolBox;
   scriptTabs: AptScripts;
@@ -83,9 +96,58 @@ const HANDLERS: {
   async edit(message, { document, post, record }) {
     const result = await editDocument(record, document, message.edit);
 
-    if (result.character !== undefined) {
+    if (result.depths) {
+      await post({ kind: 'selectDepths', depths: result.depths });
+    } else if (result.character !== undefined) {
       await post({ kind: 'select', character: result.character });
     }
+  },
+
+  async copyItems(message, { document, clipboard, record }) {
+    const timeline = Number(message.timeline);
+    const frame = Number(message.frame);
+    const depths = message.depths.map(Number);
+
+    await clipboard.copyItems(document, timeline, frame, depths);
+    if (message.cut) {
+      await editDocument(record, document, { kind: 'removeInstances', timeline, frame, depths });
+    }
+  },
+
+  async pasteItems(message, { document, post, clipboard, record }) {
+    const { depths, notes } = await clipboard.pasteItems(record, document, Number(message.timeline), Number(message.frame));
+
+    await post({ kind: 'selectDepths', depths });
+    if (notes.length) {
+      await post({ kind: 'notice', message: notes.join(' · ') });
+    }
+  },
+
+  async copySymbol(message, { document, post, symbolCopies }) {
+    const { items } = message;
+    const result = await symbolCopies.copy(document, {
+      mode: message.mode === 'parts' ? 'parts' : 'symbol',
+      character: items ? undefined : Number(message.character),
+      items: items && {
+        timeline: Number(items.timeline),
+        frame: Number(items.frame),
+        depths: items.depths.map(Number),
+        offset: [Number(items.offset[0]), Number(items.offset[1])],
+      },
+    });
+
+    await post(result.depths ? { kind: 'selectDepths', depths: result.depths } : { kind: 'select', character: result.character! });
+    if (result.notes.length) {
+      await post({ kind: 'notice', message: [...new Set(result.notes)].join(' · ') });
+    }
+  },
+
+  async copyScript(message, { document, clipboard }) {
+    clipboard.copyScript(document, Number(message.block), Number(message.events));
+  },
+
+  async pasteScript(message, { document, clipboard, record }) {
+    await clipboard.pasteScript(record, document, message.to);
   },
 
   async scriptEdit(message, { document, post, record }) {
@@ -173,6 +235,25 @@ const HANDLERS: {
     });
   },
 
+  async addPicture(message, { document, record }) {
+    await addPicture(record, document, message.picture, message.at);
+  },
+
+  async addFromMovie(message, { document, movieExports }) {
+    await movieExports.addFromMovie(document, {
+      movie: String(message.movie),
+      character: Number(message.character),
+      name: String(message.name),
+      at: message.at,
+    });
+  },
+
+  async createText(message, { document, game, targets, redrawAll }) {
+    if (await createText({ ...game, targets }, document, String(message.key), String(message.text))) {
+      await redrawAll();
+    }
+  },
+
   async loadMovie(message, { document, post, imports, sentTextures, sentMovies }) {
     await post(
       await imports.buildLoadedMovieMessage(
@@ -236,6 +317,27 @@ const HANDLERS: {
     await answerSoundRequest(message, document.uri, post);
   },
 
+  async movieList(_, { document, post, catalogue }) {
+    await post({ kind: 'movieList', names: await catalogue.listMovies(document.uri) });
+  },
+
+  async movieExports(message, { document, post, catalogue }) {
+    const name = String(message.name);
+
+    await post({ kind: 'movieExports', name, exports: await catalogue.listExports(name, document.uri) });
+  },
+
+  async usedBy(message, { document, post, catalogue }) {
+    const movie = String(message.movie);
+    const name = String(message.name);
+
+    await post({ kind: 'usedBy', movie, name, importers: await catalogue.findImporters(movie, name, document.uri) });
+  },
+
+  async scriptTexts(_, { document, post }) {
+    await post({ kind: 'scriptTexts', blocks: document.readScriptTexts() });
+  },
+
   async openMovie(message, { document, library, selections }) {
     const location = await library.locate(String(message.name), document.uri);
 
@@ -246,7 +348,7 @@ const HANDLERS: {
     const uri = location.uri.toString();
 
     if (typeof message.character === 'number') {
-      await selections.request(uri, message.character);
+      await selections.request(uri, message.character, message.place);
     }
     await vscode.commands.executeCommand(
       'vscode.openWith',

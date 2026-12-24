@@ -10,4 +10,5 @@ export interface MapActions {
   goTo(id: MapThingId): void;
   frameSelection(): void;
   goToPoint(x: number, y: number): void;
+  previewWater(): void;
 }

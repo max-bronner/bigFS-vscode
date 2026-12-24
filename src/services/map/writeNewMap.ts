@@ -12,7 +12,7 @@ import type { ArchiveModel } from '../archives/archiveModel';
 import { ProtectedArchiveError } from '../archives/archivePolicy';
 import type { ModTarget } from '../archives/modTargets';
 import { getChildUri, getNodeUri } from '../archives/nodeAddress';
-import { writeMapPreview, writeMapSettingsStrings, type SettingsFileSystem } from './mapSettingsFiles';
+import { writeMapIni, writeMapPreview, writeMapSettingsStrings, type SettingsFileSystem } from './mapSettingsFiles';
 import { isInstallFolder } from '../../game/install/installLayers';
 import { MAP_CACHE_PATH, buildNewMapCache, describeLosingCache, isUserDataMapsFolder, type MapCacheSources, type NewMapCache, type WinningMapCache } from './newMapCache';
 
@@ -35,6 +35,7 @@ export interface NewMapFiles {
   bytes: Uint8Array;
   map: MapFile;
   hasPreview: boolean;
+  mapIni?: string;
   cache?: MapCacheRequest;
 }
 
@@ -124,6 +125,7 @@ const writeMapToArchiveFile = async (archivePath: string, files: NewMapFiles, { 
 
   put(paths.map, files.bytes);
   await writeMapSettingsStrings(fs, mapUri, files.map, { name: files.name, description: '' });
+  await writeMapIni(fs, mapUri, files.mapIni);
   if (files.hasPreview) {
     await writeMapPreview(fs, mapUri, files.map);
   }
@@ -181,6 +183,7 @@ export const writeMapToArchive = async (archives: MapTargetArchives, archivePath
   };
 
   await writeMapSettingsStrings(fs, mapUri, files.map, { name: files.name, description: '' });
+  await writeMapIni(fs, mapUri, files.mapIni);
   if (files.hasPreview) {
     await writeMapPreview(fs, mapUri, files.map);
   }
@@ -241,6 +244,7 @@ export const writeMapToFolder = async (
   await vscode.workspace.fs.writeFile(target, files.bytes);
   await ensureWritten(files.bytes, async () => vscode.workspace.fs.readFile(target), target.fsPath);
   await writeMapSettingsStrings(vscode.workspace.fs, target, files.map, { name: files.name, description: '' });
+  await writeMapIni(vscode.workspace.fs, target, files.mapIni);
   if (files.hasPreview) {
     await writeMapPreview(vscode.workspace.fs, target, files.map);
   }

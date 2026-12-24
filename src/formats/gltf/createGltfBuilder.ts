@@ -1,4 +1,5 @@
 import { GLTF_COMPONENT } from './gltfDocument';
+import { writeGlb } from './writeGlb';
 import type { GltfDocument } from './gltfDocument';
 
 export interface GltfBuilder {
@@ -99,30 +100,7 @@ export const createGltfBuilder = (generator: string): GltfBuilder => {
         binary.set(part, at);
         at += part.length;
       }
-      const written: GltfDocument = { ...document, buffers: binary.length ? [{ byteLength: binary.length }] : [] };
-      const json = JSON.stringify(written, (_key, value: unknown) => (Array.isArray(value) && !value.length ? undefined : value));
-      const jsonBytes = new TextEncoder().encode(json);
-      const jsonPadded = new Uint8Array(jsonBytes.length + ((4 - (jsonBytes.length % 4)) % 4)).fill(0x20);
-
-      jsonPadded.set(jsonBytes);
-      const total = 12 + 8 + jsonPadded.length + (binary.length ? 8 + binary.length : 0);
-      const out = new Uint8Array(total);
-      const view = new DataView(out.buffer);
-
-      view.setUint32(0, 0x46546c67, true);
-      view.setUint32(4, 2, true);
-      view.setUint32(8, total, true);
-      view.setUint32(12, jsonPadded.length, true);
-      view.setUint32(16, 0x4e4f534a, true);
-      out.set(jsonPadded, 20);
-      if (binary.length) {
-        const binAt = 20 + jsonPadded.length;
-
-        view.setUint32(binAt, binary.length, true);
-        view.setUint32(binAt + 4, 0x004e4942, true);
-        out.set(binary, binAt + 8);
-      }
-      return out;
+      return writeGlb(document, binary);
     },
   };
 };

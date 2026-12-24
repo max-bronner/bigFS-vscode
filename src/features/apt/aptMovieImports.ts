@@ -6,6 +6,8 @@ import type {
 } from '../../webview/apt/protocol';
 import { collectTextKeys, resolveAptText } from '../../formats/apt/aptText';
 import type { AptInstruction } from '../../formats/apt/aptBytecode';
+import type { ArchiveModel } from '../../services/archives/archiveModel';
+import type { GameViewModel } from '../../services/archives/gameViewModel';
 import type { GameLanguage } from '../../services/ini/gameLanguage';
 import type { SageIniDocuments } from '../../services/ini/sageIniDocuments';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
@@ -33,6 +35,8 @@ const listCodeStrings = (code: readonly AptInstruction[]): string[] =>
 export interface AptGameServices {
   gameLanguage: GameLanguage;
   index: SageIniIndex;
+  archives: ArchiveModel;
+  gameView: GameViewModel;
   documents: SageIniDocuments;
   state: vscode.Memento;
   settings: PreviewSettingsStore;
@@ -50,6 +54,7 @@ interface ImportWalk {
   sentTextures: Set<string>;
   sentMovies: Map<string, string>;
   from: vscode.Uri;
+  pending?: ReadonlyMap<string, readonly { name: string; character: number }[]>;
   status?: (text: string) => void;
 }
 
@@ -186,8 +191,16 @@ export const createAptMovieImports = ({
   const takeMovie = (
     walk: ImportWalk,
     key: string,
-    { location, stamp, page, textures }: FetchedMovie,
+    fetched: FetchedMovie,
   ): PageMovie => {
+    const { location, textures } = fetched;
+    const added = walk.pending?.get(key);
+    let { page, stamp } = fetched;
+
+    if (added) {
+      page = { ...page, exports: [...page.exports, ...added] };
+      stamp += JSON.stringify(added);
+    }
     walk.movies.set(key, page);
     walk.origins[key] = location.origin;
     takeUnsentTextures(walk, textures);
@@ -356,6 +369,14 @@ export const createAptMovieImports = ({
     let early: Promise<void> | undefined;
 
     walk.status = progress?.status;
+    walk.pending = new Map(
+      [...new Set(document.pendingExports.map((each) => toMovieKey(each.movie)))].map((key) => [
+        key,
+        document.pendingExports
+          .filter((each) => toMovieKey(each.movie) === key)
+          .map(({ name, character }) => ({ name, character })),
+      ]),
+    );
     walk.movies.set(toMovieKey(document.name), root.movie);
     takeUnsentTextures(walk, root.textures);
 

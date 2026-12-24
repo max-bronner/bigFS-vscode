@@ -188,7 +188,7 @@ export const collect = (
         const area: Leaf[] = [];
 
         visit(hit, place(hit), color, top, area, masks);
-        hits.push(...area.map((leaf) => ({ leaf, target: instance })));
+        hits.push(...area.filter((leaf) => leaf.instance === hit).map((leaf) => ({ leaf, target: instance })));
       }
     } else if (!isMask && player.takesPointer?.(instance)) {
       hits.push(

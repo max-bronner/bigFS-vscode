@@ -52,7 +52,7 @@ const describeCut = (shown: ObjectGraph) => {
 
 export const createLevels = ({
   state,
-  elements: { root, toolbar, viewport, overviewHost, conceptChips },
+  elements: { root, toolbar, viewport, overviewHost },
   vscode,
   post,
   postRecipe,
@@ -183,33 +183,6 @@ export const createLevels = ({
     }),
   };
 
-  const updateChipTabStop = (focused?: HTMLElement) => {
-    const chips = [...conceptChips.querySelectorAll<HTMLButtonElement>('button')];
-    const stop = focused ?? chips.find((chip) => chip.getAttribute('aria-pressed') === 'true') ?? chips[0];
-
-    for (const chip of chips) {
-      chip.tabIndex = chip === stop ? 0 : -1;
-    }
-  };
-
-  const onChipKey = (event: KeyboardEvent) => {
-    const chips = [...conceptChips.querySelectorAll<HTMLButtonElement>('button')];
-    const at = chips.indexOf(event.target as HTMLButtonElement);
-    const next =
-      event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? chips.length - 1 : undefined;
-
-    if (at < 0 || next === undefined) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-
-    const chip = chips[(next + chips.length) % chips.length];
-
-    updateChipTabStop(chip);
-    chip.focus();
-  };
-
   const showLevel = () => {
     const isGone = state.sentGraph === undefined;
     const isOverview = state.viewState.level === 'overview' && !isGone;
@@ -224,10 +197,6 @@ export const createLevels = ({
       control.disabled = isOverview;
     }
     showCrumbs();
-    for (const chip of conceptChips.querySelectorAll<HTMLButtonElement>('button')) {
-      chip.setAttribute('aria-pressed', String(state.viewState.concepts.includes(chip.dataset.concept as ObjectConcept)));
-    }
-    updateChipTabStop();
     if (isOverview) {
       const reopenEditor = keepOpenValueEditor(overviewHost);
       const restoreFocus = keepFocusedField(root);
@@ -253,7 +222,5 @@ export const createLevels = ({
     showNodeInDetail,
     writeValue,
     levelButtons,
-    updateChipTabStop,
-    onChipKey,
   };
 };

@@ -1,16 +1,23 @@
 import type { Matrix4 } from '../../game/objects/placeComposedParts';
 import type { DecalBlend } from '../../game/objects/objectShadows';
+import type { PointLight } from '../../game/objects/lightDraw';
 
 const VERTEX = `
-attribute vec3 aPos; attribute vec2 aUv; uniform mat4 uViewProj; varying vec2 vUv;
-void main() { gl_Position = uViewProj * vec4(aPos, 1.0); vUv = aUv; }`;
+attribute vec3 aPos; attribute vec2 aUv; uniform mat4 uViewProj; varying vec2 vUv; varying vec3 vWorld;
+void main() { gl_Position = uViewProj * vec4(aPos, 1.0); vUv = aUv; vWorld = aPos; }`;
 const FRAGMENT = `
-precision mediump float; varying vec2 vUv;
+precision mediump float; varying vec2 vUv; varying vec3 vWorld;
 uniform sampler2D uTexture; uniform vec4 uTint; uniform int uMode;
+uniform vec4 uLight; uniform vec3 uLightDiffuse; uniform vec3 uLightAmbient;
 void main() {
   if (uMode == 0) {
     float edge = 1.0 - smoothstep(0.7, 1.0, length(vUv * 2.0 - 1.0));
-    gl_FragColor = vec4(uTint.rgb, uTint.a * edge);
+    vec3 lit = uTint.rgb;
+    if (uLight.w > 0.0) {
+      float reach = clamp(1.0 - length(uLight.xyz - vWorld) / uLight.w, 0.0, 1.0);
+      lit += uTint.rgb * (uLightDiffuse + uLightAmbient) * reach * reach;
+    }
+    gl_FragColor = vec4(lit, uTint.a * edge);
     return;
   }
   vec4 texel = texture2D(uTexture, vUv);
@@ -37,6 +44,7 @@ export interface GroundRenderer {
     centre: readonly [number, number],
     radius: number,
     colour: readonly [number, number, number],
+    light?: PointLight,
   ): void;
   drawDecal(matrix: Matrix4, decal: PlacedDecal): void;
   loadTexture(url: string): Promise<WebGLTexture | null>;
@@ -71,6 +79,9 @@ export const createGroundRenderer = (gl: WebGLRenderingContext): GroundRenderer 
     texture: gl.getUniformLocation(program, 'uTexture'),
     tint: gl.getUniformLocation(program, 'uTint'),
     mode: gl.getUniformLocation(program, 'uMode'),
+    light: gl.getUniformLocation(program, 'uLight'),
+    lightDiffuse: gl.getUniformLocation(program, 'uLightDiffuse'),
+    lightAmbient: gl.getUniformLocation(program, 'uLightAmbient'),
   };
 
   const drawQuad = (
@@ -115,8 +126,11 @@ export const createGroundRenderer = (gl: WebGLRenderingContext): GroundRenderer 
   };
 
   return {
-    drawGround: (matrix, centre, radius, [red, green, blue]) => {
+    drawGround: (matrix, centre, radius, [red, green, blue], light) => {
       gl.useProgram(program);
+      gl.uniform4f(uniforms.light, light?.position[0] ?? 0, light?.position[1] ?? 0, light?.position[2] ?? 0, light?.radius ?? 0);
+      gl.uniform3f(uniforms.lightDiffuse, light?.diffuse[0] ?? 0, light?.diffuse[1] ?? 0, light?.diffuse[2] ?? 0);
+      gl.uniform3f(uniforms.lightAmbient, light?.ambient[0] ?? 0, light?.ambient[1] ?? 0, light?.ambient[2] ?? 0);
       gl.uniform1i(uniforms.mode, 0);
       gl.uniform4f(uniforms.tint, red, green, blue, 1);
       gl.enable(gl.BLEND);

@@ -88,7 +88,7 @@ import {
   type WaterLook,
   type WaterMaterial,
 } from '../../game/terrain/waterShader';
-import { composeViewProjection } from '../shared/viewProjection';
+import { composeViewProjection } from '../../core/composeViewProjection';
 import { isWaypoint } from './mapModel';
 import { createObjectPass, type HouseColourMode, type MapOwners, type PlacedParticles } from './objectPass';
 import { pickBoxes, type PickBounds, type PickRay } from '../../game/terrain/objectPick';
@@ -1417,7 +1417,7 @@ const buildTerrainScene = (
       for (const { area, vao, count } of waveDraws) {
         const texture = getAsset(area.wave.waveTexture);
 
-        if (!texture || !isBoxVisible(frustum, area.box) || (area.wave.pcaWave === 1 && getPcaBody(area.bodyIndex))) {
+        if (!texture || !isBoxVisible(frustum, area.box) || (area.wave.pcaWave && isPcaWavesOn)) {
           continue;
         }
         gl.uniform4fv(shoreWaveUniforms.uWaveMotion, getShoreWaveUniforms(area.motion, seconds));

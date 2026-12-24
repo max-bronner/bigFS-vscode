@@ -33,9 +33,6 @@ const CSS = `
 .bk-line { width: 170px; }
 .bk-hex { width: 92px; font-family: var(--vscode-editor-font-family, monospace); }
 .bk-tuple, .bk-colour { display: inline-flex; gap: 3px; align-items: center; flex-wrap: wrap; }
-.bk-swatch { position: relative; width: 22px; height: 22px; border-radius: 3px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); background: repeating-conic-gradient(var(--vscode-editorWidget-border, #808080) 0 25%, transparent 0 50%) 0 0 / 8px 8px; overflow: hidden; flex: none; }
-.bk-swatch::before { content: ''; position: absolute; inset: 0; background: var(--bk-swatch, transparent); }
-.bk-picker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: none; padding: 0; }
 .bk-flags { display: inline-flex; flex-wrap: wrap; gap: 3px; }
 .bk-flag { color: var(--vscode-foreground); background: transparent; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border)); border-radius: 10px; padding: 0 8px; cursor: pointer; font-size: 0.92em; opacity: 0.75; }
 .bk-flag[aria-pressed=true] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); border-color: transparent; opacity: 1; }

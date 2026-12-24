@@ -3,7 +3,7 @@ import type { TerrainPatch } from '../../formats/map/mapTerrain';
 import type { MapCliffRecord } from '../../formats/map/mapBlendTiles';
 import { isInside } from '../../game/terrain/buildableGround';
 import type { BuildRules } from '../../game/terrain/buildableGround';
-import { getFootprint, joinRects } from './brush/brushCore';
+import { copyRect, getFootprint, growRect, joinRects } from './brush/brushCore';
 import type { BrushFootprint, CellRect } from './brush/brushCore';
 import { createBrushEngine } from './brush/brushEngine';
 import type { BrushEngine, BrushPoint, BrushStrokeTarget } from './brush/brushEngine';
@@ -76,24 +76,6 @@ const readBetween = (samples: ArrayLike<number>, width: number, height: number, 
   const top = samples[y1 * width + x0] * (1 - tx) + samples[y1 * width + x1] * tx;
 
   return bottom * (1 - ty) + top * ty;
-};
-
-const growRect = (rect: CellRect, cells: number, width: number, height: number): CellRect => {
-  const x = Math.max(rect.x - cells, 0);
-  const y = Math.max(rect.y - cells, 0);
-
-  return { x, y, width: Math.min(rect.x + rect.width + cells, width) - x, height: Math.min(rect.y + rect.height + cells, height) - y };
-};
-
-const copyRect = (values: ArrayLike<number>, width: number, rect: CellRect): number[] => {
-  const out = new Array<number>(rect.width * rect.height);
-
-  for (let row = 0; row < rect.height; row++) {
-    for (let column = 0; column < rect.width; column++) {
-      out[row * rect.width + column] = values[(rect.y + row) * width + rect.x + column];
-    }
-  }
-  return out;
 };
 
 export const createTerrainTool = (host: TerrainToolHost): TerrainTool => {

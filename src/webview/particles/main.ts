@@ -1,4 +1,5 @@
 import { forgetDecals, receiveDecal } from './shadowsView';
+import { updateSceneLight } from './sceneLights';
 import { pageSoundPlayer } from '../shared/pageSoundPlayer';
 import { getEffectStateAt } from '../../formats/particles/fxEffects';
 import { scaleEffect } from '../../formats/particles/particleScale';
@@ -46,8 +47,10 @@ import type { Pose, Vec3 } from '../../formats/w3d/w3dPose';
 import type { ModelScene } from '../../formats/w3d/w3dScene';
 import type { ViewerCamera } from '../shared/viewer/createViewer';
 import type { ToPage } from './protocol';
-import { pushRing, estimateReach, pushVolumeLines } from './volume';
+import { pushRing, estimateReach, pushVolumeLines } from '../shared/emitterVolume';
 import { l10n } from '../../core/l10n';
+import { formatCount } from '../../core/messages';
+import { onThemeChange } from '../shared/readCanvasTheme';
 
 const MAX_FRAME_STEPS = 8;
 const MAX_SEEK_STEPS = 1800;
@@ -289,6 +292,7 @@ const prepareFrame = () => {
   } else {
     flash.style.background = 'transparent';
   }
+  updateSceneLight(viewer.getTime(), objectView.scene ? getModelOrigin() : getRootOrigin(), effects.flash);
   return {
     shake: (effects.shake * Math.PI) / 180,
     modelOffset: getModelOrigin(),
@@ -334,8 +338,12 @@ const onFrame = (now: number) => {
   showStats(now);
   const status = [
     ...(hasGraphics ? [] : [l10n.t('WebGL is not available; nothing is drawn.')]),
-    l10n.t('{0} systems · {1} particles', world.systems.length, world.liveParticles) +
-      (world.dropped ? l10n.t(' · dropped {0}', world.dropped) : ''),
+    ...(world.systems.length
+      ? [
+          `${formatCount(world.systems.length, l10n.t('system'), l10n.t('systems'))} · ${formatCount(world.liveParticles, l10n.t('particle'), l10n.t('particles'))}` +
+            (world.dropped ? l10n.t(' · dropped {0}', world.dropped) : ''),
+        ]
+      : []),
     ...(state.scene?.comparing ? [l10n.t('showing the block as written (C)')] : []),
   ].join('\n');
 
@@ -355,10 +363,31 @@ const onFrame = (now: number) => {
 
 attachHandles();
 attachMove();
-$('apply').onclick = () => post({ kind: 'apply' });
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      (document.activeElement as HTMLElement | null)?.blur();
+      post({ kind: 'apply' });
+      return;
+    }
+
+    const key = event.key.toLowerCase();
+    const target = event.target;
+    const isTyping = target instanceof HTMLInputElement && (target.type === 'text' || target.type === 'number' || target.type === 'search');
+
+    if ((event.ctrlKey || event.metaKey) && !isTyping && (key === 'z' || key === 'y')) {
+      event.preventDefault();
+      event.stopPropagation();
+      post({ kind: key === 'y' || event.shiftKey ? 'redo' : 'undo' });
+    }
+  },
+  true,
+);
+$('editStructure').onclick = () => post({ kind: 'openInFxEditor' });
 const compare = () => post({ kind: 'compare', on: !state.scene?.comparing });
 $('compare').onclick = compare;
-$('variant').onclick = () => post({ kind: 'variant' });
 $('vary').onclick = () => {
   const scene = state.scene;
   const amount = Number($<HTMLInputElement>('varyAmount').value) / 100;
@@ -405,7 +434,6 @@ $('scale').onclick = () => {
     $('notice').textContent = (error as Error).message;
   }
 };
-$('reset').onclick = () => post({ kind: 'reset' });
 
 const emitterShapes = $<HTMLInputElement>('showVolume');
 
@@ -607,3 +635,5 @@ viewer.addLayer({
   onKey,
 });
 post({ kind: 'ready' });
+
+onThemeChange(() => renderCurves());

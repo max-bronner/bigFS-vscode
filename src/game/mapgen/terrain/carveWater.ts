@@ -2,15 +2,18 @@ import { CIVILIAN_OWNER } from '../world/objectSets';
 import type { PlannedObject } from '../../../formats/map/mapBuilder';
 import type { WorldPoint } from '../layoutAnchors';
 import { createRandom, getValueNoise, smoothstep } from '../noise';
-import { findShoreLines, measureShoreField, outlineShores } from '../waterBodies';
-import { BANK_WIDTH, getSegmentDistance, type LayoutGraph } from '../plan/planLayoutGraph';
+import { layShoreWaves, measureShoreField, outlineShores } from '../waterBodies';
+import { getSegmentDistance } from '../../../core/getSegmentDistance';
+import { BANK_WIDTH, type LayoutGraph } from '../plan/planLayoutGraph';
 import { measureChamfer, sampleField, type PlanGrid } from '../plan/planGrid';
 import { CELL_SIZE } from '../../../formats/map/mapGround';
-import { shapeLake } from './shapeLakes';
+import { shapeLake, shapeOxbow } from './shapeLakes';
 import type { TerracePlan } from '../plan/planTerraces';
-import type { TerraceLake } from '../plan/planWaterLayers';
+import type { TerraceLake, TerraceWater } from '../plan/planWaterLayers';
 import type { TerrainPlanSettings } from './terrainPlanSettings';
 import type { CarvedFall } from './dressFalls';
+import type { RiverNature } from '../plan/riverNature';
+import { getBedDepth, getWallRun, measureBends, readField, type SunkWater } from './riverBeds';
 
 export interface CarvedStandingWater {
   kind: 'river' | 'stream' | 'lake' | 'sea';
@@ -32,11 +35,14 @@ export interface CarvedWater {
   shores: WorldPoint[][];
   objects: PlannedObject[];
   falls: CarvedFall[];
+  still?: Uint8Array;
   mainKind: 'none' | 'river' | 'lake' | 'sea';
   hasWaterGroups?: boolean;
 }
 
 export const WATER_BELOW_BANK = 4;
+
+export const getRiverSurface = (levels: readonly number[], { sunk }: Pick<TerraceWater, 'sunk'>, level: number): number => levels[level] - WATER_BELOW_BANK - (sunk?.[level] ?? 0);
 
 const RIVER_DEPTH = 10;
 
@@ -49,6 +55,12 @@ const EDGE_DEPTH = 1.5;
 const BED_SHARE = 0.85;
 
 const FORD_FADE = 60;
+
+export const SEA_FORD_DEPTH = 4.5;
+
+const SEA_RIVER_DEPTH = 11;
+const SEA_RIVER_SLOPE = 0.8;
+const SEA_FORD_FADE = 220;
 
 const BODY_MARGIN = 10;
 
@@ -66,7 +78,9 @@ const LAND_ABOVE_SEA = 1.5;
 
 const SOUND_STEP = 800;
 
-const SHORE_SOUND_POINTS = 15;
+const MARSH_POOLS_PER_SOUND = 6;
+
+const WAVES_PER_SOUND = 2;
 
 const DRESSING = {
   riverSound: 'Amb_WaterRiver1Loop',
@@ -74,30 +88,30 @@ const DRESSING = {
   seaSound: 'Amb_OceanWaves1',
 } as const;
 
+export const placeSeaSounds = (shores: readonly (readonly WorldPoint[])[], objects: PlannedObject[]): void =>
+  shores.forEach(([[ax, ay], [bx, by]], index) => {
+    if (index % WAVES_PER_SOUND === 0) {
+      objects.push({ template: DRESSING.seaSound, x: Math.round((ax + bx) / 2), y: Math.round((ay + by) / 2), angle: 0, owner: CIVILIAN_OWNER });
+    }
+  });
+
 interface StationWater {
   surface: number;
   depth: number;
   ford: number;
   top: number;
   fordDepth: number;
+  bend: number;
+  isRiver: boolean;
+  isAtSea: boolean;
 }
-
-const getChannelHeight = (distance: number, halfWidth: number, water: StationWater): number => {
-  const bed = water.surface - (water.depth + (water.fordDepth - water.depth) * water.ford);
-  const edge = water.surface - EDGE_DEPTH;
-
-  if (distance <= halfWidth * BED_SHARE) {
-    return bed;
-  }
-  if (distance <= halfWidth) {
-    return bed + (edge - bed) * smoothstep(halfWidth * BED_SHARE, halfWidth, distance);
-  }
-  return edge + (water.top - edge) * smoothstep(halfWidth, halfWidth + BANK_WIDTH, distance);
-};
 
 export interface CarveOptions {
   fordDepth?: number;
   streamDepth?: number;
+  nature?: RiverNature;
+  sunk?: SunkWater;
+  seaLayer?: number;
 }
 
 export const carveWater = (
@@ -138,25 +152,59 @@ export const carveWater = (
     }
   };
 
-  const courseWater = water.courses.map((course, index) =>
-    course.stations.map((station, at): StationWater => {
+  const getChannelHeight = (point: WorldPoint, across: number, halfWidth: number, station: StationWater): number => {
+    const distance = Math.abs(across);
+    const edge = station.surface - EDGE_DEPTH;
+
+    if (distance <= halfWidth && station.isAtSea && station.isRiver) {
+      const deep = SEA_RIVER_DEPTH + (station.fordDepth - SEA_RIVER_DEPTH) * station.ford;
+
+      return station.surface - EDGE_DEPTH - (deep - EDGE_DEPTH) * smoothstep(0, SEA_RIVER_SLOPE * halfWidth, halfWidth - distance);
+    }
+    if (distance <= halfWidth && options.nature && station.isRiver) {
+      return station.surface - getBedDepth(point, { ...station, nature: options.nature, across, halfWidth, edge: EDGE_DEPTH, seed });
+    }
+    const bed = station.surface - (station.depth + (station.fordDepth - station.depth) * station.ford);
+
+    if (distance <= halfWidth * BED_SHARE) {
+      return bed;
+    }
+    if (distance <= halfWidth) {
+      return bed + (edge - bed) * smoothstep(halfWidth * BED_SHARE, halfWidth, distance);
+    }
+    const depth = station.top - WATER_BELOW_BANK - station.surface;
+    const dale = options.sunk && depth > 0 ? depth * readField(grid, options.sunk.dales, point) : 0;
+    const run = depth > 0 ? getWallRun(point, depth - dale, BANK_WIDTH, seed) : BANK_WIDTH;
+
+    return edge + (station.top - dale - edge) * smoothstep(halfWidth, halfWidth + run, distance);
+  };
+
+  const courseWater = water.courses.map((course, index) => {
+    const bends = measureBends(course);
+
+    return course.stations.map((station, at): StationWater => {
       const top = layerHeights[water.layers[index][at]];
       const fordShare = Math.max(
         0,
-        ...water.fords
-          .filter((ford) => ford.course === index)
-          .map((ford) => 1 - smoothstep(ford.halfLength, ford.halfLength + FORD_FADE, Math.abs(station.along - course.stations[ford.station].along))),
+        ...water.fords.map((ford) => {
+          const away = ford.course === index ? Math.abs(station.along - course.stations[ford.station].along) : Math.hypot(station.point[0] - ford.point[0], station.point[1] - ford.point[1]);
+
+          return 1 - smoothstep(ford.halfLength, ford.halfLength + (water.layers[index][at] === options.seaLayer ? SEA_FORD_FADE : FORD_FADE), away);
+        }),
       );
 
       return {
-        surface: top - WATER_BELOW_BANK,
+        surface: top - WATER_BELOW_BANK - (options.sunk?.levels[water.layers[index][at]] ?? 0),
         depth: course.kind === 'stream' ? (options.streamDepth ?? STREAM_DEPTH) : RIVER_DEPTH + (getValueNoise(station.along, index * 977, 220, seed ^ 0x6b3) - 0.5) * 4,
         ford: course.kind === 'stream' ? 0 : fordShare,
         top,
-        fordDepth: options.fordDepth ?? FORD_DEPTH,
+        fordDepth: water.layers[index][at] === options.seaLayer ? SEA_FORD_DEPTH : (options.fordDepth ?? FORD_DEPTH),
+        bend: bends[at],
+        isRiver: course.kind === 'river',
+        isAtSea: water.layers[index][at] === options.seaLayer,
       };
-    }),
-  );
+    });
+  });
 
   water.courses.forEach((course, index) => {
     for (let at = 1; at < course.stations.length; at++) {
@@ -181,9 +229,11 @@ export const carveWater = (
             ...near,
             depth: courseWater[index][at - 1].depth + (courseWater[index][at].depth - courseWater[index][at - 1].depth) * share,
             ford: courseWater[index][at - 1].ford + (courseWater[index][at].ford - courseWater[index][at - 1].ford) * share,
+            bend: courseWater[index][at - 1].bend + (courseWater[index][at].bend - courseWater[index][at - 1].bend) * share,
           };
+          const side = Math.sign((b.point[0] - a.point[0]) * (point[1] - a.point[1]) - (b.point[1] - a.point[1]) * (point[0] - a.point[0]));
 
-          return [distance - halfWidth, getChannelHeight(distance, halfWidth, blend)];
+          return [distance - halfWidth, getChannelHeight(point, side * distance, halfWidth, blend)];
         },
       );
     }
@@ -191,12 +241,16 @@ export const carveWater = (
 
   const lakes: TerraceLake[] = water.lakes;
   const lakeWaters = lakes.map((lake) =>
-    shapeLake({ centre: lake.centre, radius: lake.radius, top: layerHeights[lake.layer], reach: lake.radius * LAKE_REACH, margin: BANK_WIDTH + 3 * CELL_SIZE, seed }, grid, heights),
+    lake.opensTo !== undefined
+      ? shapeOxbow({ centre: lake.centre, radius: lake.radius, margin: BANK_WIDTH + 3 * CELL_SIZE, seed }, lake.opensTo, grid)
+      : shapeLake({ centre: lake.centre, radius: lake.radius, top: layerHeights[lake.layer], reach: lake.radius * LAKE_REACH, margin: BANK_WIDTH + 3 * CELL_SIZE, seed }, grid, heights),
   );
+
+  const still = new Uint8Array(count);
 
   lakes.forEach((lake, index) => {
     const top = layerHeights[lake.layer];
-    const surface = top - WATER_BELOW_BANK;
+    const surface = top - WATER_BELOW_BANK - (options.sunk?.lakes[index] ?? 0);
     const { column, row, width, height, wet } = lakeWaters[index];
     const toShore = measureChamfer(wet, width, height, 0);
     const toWater = measureChamfer(wet, width, height, 1);
@@ -207,14 +261,16 @@ export const carveWater = (
         const at = (row + y) * grid.width + column + x;
         const inside = wet[local] ? (toShore[local] - 0.5) * CELL_SIZE : -(toWater[local] - 0.5) * CELL_SIZE;
 
+        still[at] |= wet[local];
+
         if (-inside > BANK_WIDTH || -inside >= best[at]) {
           continue;
         }
         best[at] = -inside;
         target[at] =
           inside >= 0
-            ? surface - Math.min(LAKE_DEPTH, EDGE_DEPTH + inside * LAKE_SHELF)
-            : surface - EDGE_DEPTH + (top - surface + EDGE_DEPTH) * smoothstep(0, BANK_WIDTH, -inside);
+            ? surface - Math.min(lake.depth ?? LAKE_DEPTH, EDGE_DEPTH + inside * LAKE_SHELF)
+            : surface - EDGE_DEPTH + (top - (options.sunk ? options.sunk.lakes[index] * options.sunk.dales[at] : 0) - surface + EDGE_DEPTH) * smoothstep(0, BANK_WIDTH, -inside);
       }
     }
   });
@@ -256,13 +312,9 @@ export const carveWater = (
     const land = Uint8Array.from(wet, (value) => 1 - value);
 
     for (const points of outlineShores(measureShoreField(land, grid.width, grid.height), grid)) {
-      shores.push(...findShoreLines([...points].reverse(), graph.anchors.size));
+      shores.push(...layShoreWaves(points, graph.anchors.size));
     }
-    for (const line of shores) {
-      for (let at = Math.floor(line.length / 2) % SHORE_SOUND_POINTS; at < line.length; at += SHORE_SOUND_POINTS) {
-        place(DRESSING.seaSound, line[at]);
-      }
-    }
+    placeSeaSounds(shores, objects);
   }
 
   let riverNumber = 0;
@@ -360,7 +412,7 @@ export const carveWater = (
     }
   });
   lakes.forEach((lake, index) => {
-    const surface = layerHeights[lake.layer] - WATER_BELOW_BANK;
+    const surface = layerHeights[lake.layer] - WATER_BELOW_BANK - (options.sunk?.lakes[index] ?? 0);
     const { column, row, width, height, wet } = lakeWaters[index];
     const toWater = measureChamfer(wet, width, height, 1);
     const body = Uint8Array.from(toWater, (distance) => (distance <= LAKE_BODY_MARGIN ? 1 : 0));
@@ -369,10 +421,12 @@ export const carveWater = (
     for (const points of outlineShores(measureShoreField(body, width, height), { width, height, border: 0 })) {
       standing.push({ kind: 'lake', height: surface, points: points.map(([x, y]): WorldPoint => [Math.round((x + offset[0]) * 10) / 10, Math.round((y + offset[1]) * 10) / 10]) });
     }
-    place(DRESSING.lakeSound, lake.centre);
+    if (!lake.isMarsh || index % MARSH_POOLS_PER_SOUND === 0) {
+      place(DRESSING.lakeSound, lake.centre);
+    }
   });
 
   const mainKind = coast ? 'sea' : water.courses.some((course) => course.kind === 'river') ? 'river' : lakes.length ? 'lake' : 'none';
 
-  return { standing, ribbons, shores, objects, falls, mainKind };
+  return { standing, ribbons, shores, objects, falls, mainKind, still };
 };

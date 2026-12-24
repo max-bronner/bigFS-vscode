@@ -1,4 +1,5 @@
 import * as assert from 'assert';
+import { writeSprayIni } from '../../game/mapgen/world/sprayIni';
 import path from 'path';
 import { parseMap } from '../../formats/map/mapFile';
 import { DEFAULT_BASE_SETUP } from '../../game/mapgen/baseSetup';
@@ -227,7 +228,7 @@ suite('Map New Map', () => {
     const bytes = await newMap.buildBlankMap({ ...DEFAULT_BASE_SETUP, width: 120, length: 120, players: 0 }, SOURCES as never);
 
     dialog.pick = 'Mod.big';
-    const uri = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), true, { archives, workspaceState } as never);
+    const uri = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: true }, { archives, workspaceState } as never);
 
     assert.strictEqual(uri && 'uri' in uri ? uri.uri.path : undefined, '/mod/Mod.big/maps/Valley/Valley.map');
     assert.deepStrictEqual(writes[0].map((file) => file.uri.path).sort(), [
@@ -243,17 +244,32 @@ suite('Map New Map', () => {
     const bytes = await newMap.buildBlankMap({ ...DEFAULT_BASE_SETUP, width: 120, length: 120, players: 0 }, SOURCES as never);
 
     dialog.pick = 'Mod';
-    const uri = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), false, { archives, workspaceState: createMemento() } as never);
+    const uri = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: false }, { archives, workspaceState: createMemento() } as never);
 
     assert.strictEqual(uri && 'uri' in uri ? uri.uri.path : undefined, 'C:/Mod/maps/Valley/Valley.map');
     assert.deepStrictEqual([...dialog.folderFiles.keys()].sort(), ['C:/Mod/maps/Valley/Valley.map', 'C:/Mod/maps/Valley/map.str']);
+  });
+
+  test('key: a generated map with sea cliffs saves its map.ini beside it, keeping what the file held, and one without takes the part out again', async () => {
+    const { archives } = createArchives();
+    const bytes = await newMap.buildBlankMap({ ...DEFAULT_BASE_SETUP, width: 120, length: 120, players: 0 }, SOURCES as never);
+    const save = (mapIni: string | undefined) => newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: false, mapIni }, { archives, workspaceState: createMemento() } as never);
+    const read = () => Buffer.from(dialog.folderFiles.get('C:/Mod/maps/Valley/map.ini') ?? []).toString('latin1');
+    const own = 'Weather\nEnd\n';
+
+    dialog.pick = 'Mod';
+    dialog.folderFiles.set('C:/Mod/maps/Valley/map.ini', Buffer.from(own));
+    await save(writeSprayIni([{ proxy: 'ParticleSysProxy', delay: 2, kind: 'cloud' }]));
+    assert.ok(read().startsWith(own) && read().includes('Object ParticleSysProxy'));
+    await save(undefined);
+    assert.strictEqual(read(), own);
   });
 
   test('saving into a folder adds the map to a copy of the winning cache beside its map folder, and saving again rewrites its record (key test)', async () => {
     const { archives } = createArchives();
     const { mapCache, reads } = createCacheSources();
     const bytes = await newMap.buildBlankMap({ ...DEFAULT_BASE_SETUP, width: 120, length: 120, players: 2 }, SOURCES as never);
-    const save = () => newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), false, { archives, workspaceState: createMemento(), mapCache } as never);
+    const save = () => newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: false }, { archives, workspaceState: createMemento(), mapCache } as never);
 
     dialog.pick = 'Mod';
     await save();
@@ -276,7 +292,7 @@ suite('Map New Map', () => {
     const userData = 'C:/Profile/AppData/Roaming/My The Lord of the Rings, The Rise of the Witch-king Files';
     const given = { name: 'Valley', target: { kind: 'folder' as const, fsPath: userData } };
 
-    await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), false, { archives, workspaceState: createMemento(), mapCache } as never, given);
+    await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: false }, { archives, workspaceState: createMemento(), mapCache } as never, given);
 
     assert.ok(dialog.folderFiles.has(`${userData}/maps/Valley/Valley.map`));
     assert.ok(![...dialog.folderFiles.keys()].some((key) => /mapcache/i.test(key)), 'a MapCache.ini was written in the user data folder');
@@ -284,7 +300,7 @@ suite('Map New Map', () => {
 
     const lookalike = 'C:/Profile/Documents/My Mod Files';
 
-    await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), false, { archives, workspaceState: createMemento(), mapCache } as never, { ...given, target: { kind: 'folder', fsPath: lookalike } });
+    await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: false }, { archives, workspaceState: createMemento(), mapCache } as never, { ...given, target: { kind: 'folder', fsPath: lookalike } });
     assert.ok(dialog.folderFiles.has(`${lookalike}/maps/MapCache.ini`));
   });
 
@@ -299,7 +315,7 @@ suite('Map New Map', () => {
 
     dialog.pick = 'Mod';
     dialog.picksFirst = ['Add to the map cache'];
-    await newMap.saveMapToTarget('Save New Map', 'My Map', forName, false, sources as never);
+    await newMap.saveMapToTarget('Save New Map', 'My Map', forName, { hasPreview: false }, sources as never);
     assert.strictEqual(dialog.lists.length, 2);
     assert.match(cacheRow(dialog.lists[0]), /pass-filled/);
     assert.match(cacheRow(dialog.lists[1]), /circle-large-outline/);
@@ -307,7 +323,7 @@ suite('Map New Map', () => {
     assert.strictEqual(workspaceState.get('bigfs.map.addToMapCache'), false);
     assert.deepStrictEqual(told, [false]);
 
-    await newMap.saveMapToTarget('Save New Map', 'My Map', forName, false, sources as never);
+    await newMap.saveMapToTarget('Save New Map', 'My Map', forName, { hasPreview: false }, sources as never);
     assert.match(cacheRow(dialog.lists[2]), /circle-large-outline/, 'the next save list forgot the choice');
     assert.ok(!dialog.folderFiles.has('C:/Mod/maps/MapCache.ini'));
     assert.deepStrictEqual(told, [false], 'an unchanged choice was told again');
@@ -320,7 +336,7 @@ suite('Map New Map', () => {
 
     dialog.pick = 'Mod';
 
-    await newMap.saveMapToTarget('Save New Map', 'My Map', forName, false, { archives, workspaceState: createMemento(), mapCache: createCacheSources(null).mapCache } as never);
+    await newMap.saveMapToTarget('Save New Map', 'My Map', forName, { hasPreview: false }, { archives, workspaceState: createMemento(), mapCache: createCacheSources(null).mapCache } as never);
     assert.ok(!dialog.folderFiles.has('C:/Mod/maps/MapCache.ini'), 'a cache of the new map alone was written');
     assert.match(dialog.warnings[0] ?? '', /without a map cache entry: no MapCache\.ini in the load order/);
   });
@@ -333,7 +349,7 @@ suite('Map New Map', () => {
     dialog.pick = 'Mod';
     dialog.folderFiles.set('C:/Mod/maps/MapCache.ini', held);
     dialog.unreadable.add('C:/Mod/maps/MapCache.ini');
-    const saved = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), false, { archives, workspaceState: createMemento(), mapCache: createCacheSources().mapCache } as never);
+    const saved = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: false }, { archives, workspaceState: createMemento(), mapCache: createCacheSources().mapCache } as never);
 
     assert.ok(saved && dialog.folderFiles.has('C:/Mod/maps/Valley/Valley.map'));
     assert.strictEqual(dialog.folderFiles.get('C:/Mod/maps/MapCache.ini'), held, 'the cache that did not read was replaced');
@@ -346,7 +362,7 @@ suite('Map New Map', () => {
 
     dialog.pick = 'Mod';
     dialog.shipped.add('C:/Mod/maps/MapCache.ini');
-    const saved = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), false, { archives, workspaceState: createMemento(), mapCache: createCacheSources().mapCache } as never);
+    const saved = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: false }, { archives, workspaceState: createMemento(), mapCache: createCacheSources().mapCache } as never);
 
     assert.ok(saved && dialog.folderFiles.has('C:/Mod/maps/Valley/Valley.map'));
     assert.ok(!dialog.folderFiles.has('C:/Mod/maps/MapCache.ini'), 'a shipped cache was written');
@@ -359,7 +375,7 @@ suite('Map New Map', () => {
 
     dialog.pick = 'Mod';
     dialog.unwritable.add('C:/Mod/maps/MapCache.ini');
-    const saved = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), false, { archives, workspaceState: createMemento(), mapCache: createCacheSources().mapCache } as never);
+    const saved = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: false }, { archives, workspaceState: createMemento(), mapCache: createCacheSources().mapCache } as never);
 
     assert.ok(saved, 'the save was reported failed');
     assert.deepStrictEqual(dialog.errors, []);
@@ -372,7 +388,7 @@ suite('Map New Map', () => {
 
     dialog.pick = 'Mod';
     dialog.directories.set('C:/Mod', ['lotrbfme2ep1.exe', 'Maps.big']);
-    await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), false, { archives, workspaceState: createMemento(), mapCache: createCacheSources().mapCache } as never);
+    await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: false }, { archives, workspaceState: createMemento(), mapCache: createCacheSources().mapCache } as never);
 
     assert.ok(dialog.folderFiles.has('C:/Mod/maps/MapCache.ini'));
     assert.match(dialog.warnings[0] ?? '', /loose in the game folder: from now on it wins over every archive's MapCache\.ini/);
@@ -385,7 +401,7 @@ suite('Map New Map', () => {
 
     dialog.pick = 'Mod';
     dialog.isWriteDropped = true;
-    const saved = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), false, { archives, workspaceState } as never);
+    const saved = await newMap.saveMapToTarget('Save New Map', 'My Map', () => ({ bytes, map: parseMap(bytes) }), { hasPreview: false }, { archives, workspaceState } as never);
 
     assert.strictEqual(saved, undefined);
     assert.strictEqual(dialog.errors.length, 1);
@@ -400,18 +416,18 @@ suite('Map New Map', () => {
     const forName = () => ({ bytes, map: parseMap(bytes) });
 
     dialog.pick = 'maps.big';
-    assert.strictEqual(await newMap.saveMapToTarget('Save New Map', 'My Map', forName, true, { archives, workspaceState: createMemento() } as never), undefined);
+    assert.strictEqual(await newMap.saveMapToTarget('Save New Map', 'My Map', forName, { hasPreview: true }, { archives, workspaceState: createMemento() } as never), undefined);
     assert.strictEqual(writes.length, 0);
 
     dialog.pick = 'Choose Archive…';
-    assert.strictEqual(await newMap.saveMapToTarget('Save New Map', 'My Map', forName, true, { archives, workspaceState: createMemento() } as never), undefined);
+    assert.strictEqual(await newMap.saveMapToTarget('Save New Map', 'My Map', forName, { hasPreview: true }, { archives, workspaceState: createMemento() } as never), undefined);
     assert.strictEqual(writes.length, 0);
     assert.strictEqual(dialog.errors.length, 1);
     assert.match(dialog.errors[0], /^The map was not saved: /);
 
     dialog.name = undefined;
     dialog.pick = 'Mod.big';
-    assert.strictEqual(await newMap.saveMapToTarget('Save New Map', 'My Map', forName, true, { archives, workspaceState: createMemento() } as never), undefined);
+    assert.strictEqual(await newMap.saveMapToTarget('Save New Map', 'My Map', forName, { hasPreview: true }, { archives, workspaceState: createMemento() } as never), undefined);
     assert.strictEqual(writes.length, 0);
   });
 

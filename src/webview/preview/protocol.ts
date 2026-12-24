@@ -175,6 +175,16 @@ export type FromPreviewPage =
   | { kind: 'videoFrame'; index: number }
   | { kind: 'saveCursorFrame'; index: number }
   | { kind: 'editModel' }
+  | {
+      kind: 'editMapper';
+      container: string;
+      mesh: string;
+      material: number;
+      stage: 0 | 1;
+      type: number;
+      values: Record<string, number>;
+    }
+  | { kind: 'editMaterialValue'; container: string; mesh: string; table: 'vertex' | 'fx'; material: number; name: string; values: number[] }
   | { kind: 'openModel'; file: string }
   | { kind: 'editImage' }
   | { kind: 'normalMap' }

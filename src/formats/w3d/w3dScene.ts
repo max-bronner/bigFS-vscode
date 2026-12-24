@@ -1,3 +1,4 @@
+import { multiplyMatrix4 } from "../../core/multiplyMatrix4";
 import type { ToolBox } from "../../core/toolRegistry";
 import { parseW3dTool } from "./w3dTools";
 import type {
@@ -26,6 +27,9 @@ import type {
   SceneTextureAddressing,
 } from "./w3dSceneDraws";
 import { l10n } from '../../core/l10n';
+import { getEmitterReach, loadSceneEmitters } from "./w3dSceneEmitters";
+import type { SceneEmitter } from "./w3dSceneEmitters";
+import type { CollisionType, UserTextEntry } from "./w3dMeshProperties";
 
 export interface SceneMesh {
   name: string;
@@ -40,6 +44,8 @@ export interface SceneMesh {
   hidden: boolean;
   castsShadow?: boolean;
   pickProxy?: boolean;
+  collisionTypes?: CollisionType[];
+  userText?: UserTextEntry[];
   draws?: SceneDraw[];
   local?: BoneSpaceMesh;
   bone?: number;
@@ -84,6 +90,8 @@ export interface ModelScene {
   addressing?: SceneTextureAddressing[];
   textureStems?: string[];
   missing: string[];
+  emitters?: SceneEmitter[];
+  missingAggregates?: string[];
   textureNames?: string[];
   drawnTextures?: DrawnTexture[];
   playerColours?: PlayerColour[];
@@ -94,23 +102,7 @@ export interface ModelScene {
   bounds: { min: [number, number, number]; max: [number, number, number] };
 }
 
-const multiply = (a: Matrix, b: Matrix): Matrix => {
-  const out = new Float64Array(16);
-
-  for (let column = 0; column < 4; column++) {
-    for (let row = 0; row < 4; row++) {
-      let sum = 0;
-
-      for (let k = 0; k < 4; k++) {
-        sum += a[k * 4 + row] * b[column * 4 + k];
-      }
-
-      out[column * 4 + row] = sum;
-    }
-  }
-
-  return out;
-};
+const multiply = (a: Matrix, b: Matrix): Matrix => multiplyMatrix4(a, b, new Float64Array(16));
 
 const computeBoneMatrices = (hierarchy: W3dHierarchy | undefined): Matrix[] => {
   const matrices: Matrix[] = [];
@@ -435,7 +427,7 @@ export const buildW3dScene = async (
     hierarchy = await loadHierarchy(hierarchyName, loadFile, tools);
   }
 
-  if (!file.meshes.length && !hierarchy) {
+  if (!file.meshes.length && !hierarchy && !file.emitters.length) {
     throw new Error(
       animation
         ? l10n.t('This is the animation {0}; its skeleton {1} was not found', animation.name, animation.hierarchyName)
@@ -453,6 +445,7 @@ export const buildW3dScene = async (
     tools,
     decodePng,
   );
+  const { emitters, missingAggregates, missingTextures } = await loadSceneEmitters(file, loadFile, tools, decodePng);
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
 
@@ -486,6 +479,8 @@ export const buildW3dScene = async (
       hidden: mesh.hidden,
       castsShadow: mesh.castsShadow,
       pickProxy: mesh.pickProxy || undefined,
+      collisionTypes: mesh.collisionTypes,
+      userText: mesh.userText,
       draws: draws[at],
       local,
       bone: mesh.isSkin ? undefined : local?.bones[0],
@@ -518,6 +513,13 @@ export const buildW3dScene = async (
     }
   }
 
+  if (!Number.isFinite(min[0]) && emitters.length) {
+    const reach = Math.max(...emitters.map(({ emitter }) => getEmitterReach(emitter)));
+
+    min.splice(0, 3, -reach, -reach, 0);
+    max.splice(0, 3, reach, reach, reach * 2);
+  }
+
   return {
     meshes,
     boxes,
@@ -525,7 +527,9 @@ export const buildW3dScene = async (
     textures,
     addressing,
     textureStems,
-    missing: [...new Set([...missing, ...worn.missing])],
+    missing: [...new Set([...missing, ...worn.missing, ...missingTextures])],
+    emitters: emitters.length ? emitters : undefined,
+    missingAggregates: missingAggregates.length ? missingAggregates : undefined,
     textureNames: [
       ...new Set(
         file.meshes.flatMap((mesh) =>

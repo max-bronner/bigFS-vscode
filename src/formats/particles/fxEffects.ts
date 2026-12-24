@@ -1,5 +1,5 @@
 import type { SageToken } from '../ini/sageIniParser';
-import type { Range, Vec3 } from './particleDef';
+import type { Vec3 } from './particleDef';
 
 export type FxApproximation =
   | {
@@ -12,15 +12,17 @@ export type FxApproximation =
       color: Vec3;
       rise: number;
       fall: number;
+      radius: number;
     }
   | { type: 'scorch'; radius: number };
 
 export interface FxEffect {
   slot: string;
   module: number;
-  initialDelay: Range;
+  delayFrames: number;
   detail: string;
   approximation?: FxApproximation;
+  fxList?: string;
 }
 
 type Fields = Map<string, SageToken[]>;
@@ -61,6 +63,7 @@ const SHAKE_DEGREES: Record<string, number> = {
 
 const SHAKE_SECONDS = 0.6;
 const DEFAULT_SCORCH_RADIUS = 20;
+const DEFAULT_PULSE_RADIUS = 100;
 
 const describe = (fields: Fields, keys: string[]): string =>
   keys
@@ -89,16 +92,30 @@ const DETAIL_KEYS: Record<string, string[]> = {
   camerashakervolume: ['Radius', 'Duration_Seconds', 'Amplitude_Degrees'],
 };
 
+const DECAL_FRAMES_PER_MS = 0.03;
+
 export const readFxEffect = (
   slot: string,
   module: number,
   fields: Fields,
-  initialDelay: Range,
   parse: ParseNumber,
 ): FxEffect => {
   const kind = slot.toLowerCase();
   const detail = describe(fields, DETAIL_KEYS[kind] ?? []);
-  const base = { slot, module, initialDelay, detail };
+  const delayFrames =
+    kind === 'dynamicdecal'
+      ? Math.trunc(
+          Math.max(0, numberAt(fields, 'startingdelay', 0, parse)) *
+            DECAL_FRAMES_PER_MS,
+        )
+      : 0;
+  const base = { slot, module, delayFrames, detail };
+
+  if (kind === 'fxlistatbonepos') {
+    const fxList = textAt(fields, 'fx');
+
+    return fxList ? { ...base, fxList } : base;
+  }
 
   if (kind === 'viewshake') {
     const type = (textAt(fields, 'type') ?? 'normal').toLowerCase();
@@ -133,6 +150,7 @@ export const readFxEffect = (
         color: colorAt(fields, 'color', parse),
         rise,
         fall: rise + fall === 0 ? 300 : fall,
+        radius: Math.max(0, numberAt(fields, 'radius', DEFAULT_PULSE_RADIUS, parse)),
       },
     };
   }
@@ -153,7 +171,7 @@ export const readFxEffect = (
 
 export interface FxEffectState {
   shake: number;
-  flash?: { color: Vec3; alpha: number };
+  flash?: { color: Vec3; alpha: number; radius: number; level: number };
   scorches: number[];
 }
 
@@ -164,12 +182,11 @@ export const getEffectStateAt = (
   frame: number,
   hz: number,
 ): FxEffectState => {
-  const now = (frame / hz) * 1000;
   const state: FxEffectState = { shake: 0, scorches: [] };
 
   for (const effect of effects) {
     const approximation = effect.approximation;
-    const elapsed = now - effect.initialDelay.low;
+    const elapsed = ((frame - effect.delayFrames) / hz) * 1000;
 
     if (!approximation || elapsed < 0) {
       continue;
@@ -193,7 +210,7 @@ export const getEffectStateAt = (
             : 0;
 
       if (alpha > 0 && alpha * FLASH_PEAK > (state.flash?.alpha ?? 0)) {
-        state.flash = { color: approximation.color, alpha: alpha * FLASH_PEAK };
+        state.flash = { color: approximation.color, alpha: alpha * FLASH_PEAK, radius: approximation.radius, level: alpha };
       }
     } else {
       state.scorches.push(approximation.radius);

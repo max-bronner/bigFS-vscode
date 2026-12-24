@@ -6,6 +6,8 @@ import { getResizeScale } from '../shared/getResizeScale';
 import { pickBox } from '../shared/pickBox';
 import type { BoxGrab } from '../shared/pickBox';
 import { getVsCodeApi } from '../shared/vscodeApi';
+import { showNotice } from '../shared/noticeBar';
+import { PICTURE_FILES, readPicture, readPixels } from './readPicture';
 import { createButton, byId, createHeading, createRow } from './dom';
 import type { FromPage, PageMovie } from './protocol';
 import { resolve } from './resolve';
@@ -20,7 +22,7 @@ const vscode = getVsCodeApi<FromPage>();
 const panel = byId('atlas');
 const WIDTH = 360;
 
-interface Target {
+export interface DrawingTarget {
   movie: PageMovie;
   id: number;
   character: Character;
@@ -35,12 +37,11 @@ interface Drag {
   moved: boolean;
 }
 
-let shownRun = 0;
 let drag: Drag | undefined;
 let canvas: HTMLCanvasElement | undefined;
 let scale = 1;
 
-const target = (): Target | undefined => {
+export const getDrawingTarget = (): DrawingTarget | undefined => {
   const instance = getInspectedInstance();
   const picked = instance?.character && {
     movie: instance.movie,
@@ -55,12 +56,12 @@ const target = (): Target | undefined => {
 
   return [picked, listed].find(
     (each) => each && ['shape', 'image'].includes(each.character?.type),
-  ) as Target | undefined;
+  ) as DrawingTarget | undefined;
 };
 
-const runsOf = (shape: Target): RuRun[] => shape.movie.shapes[shape.id] ?? [];
+const runsOf = (shape: DrawingTarget): RuRun[] => shape.movie.shapes[shape.id] ?? [];
 
-const regionOf = (
+export const getImageRegion = (
   source: PageMovie,
   image: number,
 ): [number, number, number, number] => {
@@ -73,19 +74,19 @@ const regionOf = (
     : [0, 0, texture?.width ?? 1, texture?.height ?? 1];
 };
 
-const send = (shape: Target, runs: RuRun[]) =>
+const send = (shape: DrawingTarget, runs: RuRun[]) =>
   vscode.postMessage({ kind: 'geometry', shape: shape.id, runs });
 
 const retexture = (source: PageMovie, run: RuRun, image: number): RuRun =>
-  fitRunTo(run, image, regionOf(source, image));
+  fitRunTo(run, image, getImageRegion(source, image));
 
-const draw = (shape: Target) => {
+const draw = (shape: DrawingTarget) => {
   if (!canvas) {
     return;
   }
 
   const runs = runsOf(shape);
-  const run = runs[shownRun];
+  const run = runs[state.run];
   const image =
     shape.character.type === 'image'
       ? shape.id
@@ -123,7 +124,7 @@ const draw = (shape: Target) => {
 
   region.rect(0, 0, texture.width, texture.height);
   if (shape.character.type === 'image') {
-    const [l, t, r, b] = regionOf(shape.movie, shape.id);
+    const [l, t, r, b] = getImageRegion(shape.movie, shape.id);
 
     region.rect(l, t, r - l, b - t);
   } else if (run?.style.kind === 'texture') {
@@ -174,10 +175,10 @@ const pointOn = (event: MouseEvent): [number, number] => [
 ];
 
 const grabAt = (
-  shape: Target,
+  shape: DrawingTarget,
   point: [number, number],
 ): { mode: NonNullable<Drag['mode']>; transform: Affine } | undefined => {
-  const run = runsOf(shape)[shownRun];
+  const run = runsOf(shape)[state.run];
 
   if (shape.movie !== state.movie || run?.style.kind !== 'texture') {
     return undefined;
@@ -188,13 +189,13 @@ const grabAt = (
   return mode && { mode, transform: [...run.style.transform] as Affine };
 };
 
-const pressAt = (shape: Target, point: [number, number]): Drag | undefined => {
+const pressAt = (shape: DrawingTarget, point: [number, number]): Drag | undefined => {
   const grab = grabAt(shape, point);
 
   return (
     grab && {
       mode: grab.mode,
-      run: shownRun,
+      run: state.run,
       start: point,
       transform: grab.transform,
       original: structuredClone(runsOf(shape)),
@@ -203,7 +204,7 @@ const pressAt = (shape: Target, point: [number, number]): Drag | undefined => {
   );
 };
 
-const dragTo = (shape: Target, point: [number, number], uniform: boolean) => {
+const dragTo = (shape: DrawingTarget, point: [number, number], uniform: boolean) => {
   const { mode, start, transform, original } = drag!;
   const [a, b, c, d, e, f] = transform;
   let next: Affine;
@@ -236,27 +237,8 @@ const dragTo = (shape: Target, point: [number, number], uniform: boolean) => {
   render();
 };
 
-const readImage = async (file: File) => {
-  const bitmap = await createImageBitmap(file);
-  const scratch = document.createElement('canvas');
-
-  scratch.width = bitmap.width;
-  scratch.height = bitmap.height;
-
-  const ctx = scratch.getContext('2d')!;
-
-  ctx.drawImage(bitmap, 0, 0);
-  return {
-    width: bitmap.width,
-    height: bitmap.height,
-    pixels: new Uint8Array(
-      ctx.getImageData(0, 0, bitmap.width, bitmap.height).data.buffer,
-    ),
-  };
-};
-
 export const showAtlas = (): void => {
-  const shape = target();
+  const shape = getDrawingTarget();
 
   canvas = undefined;
   if (!shape) {
@@ -265,13 +247,19 @@ export const showAtlas = (): void => {
   }
 
   const runs = runsOf(shape);
+
+  if (shape.character.type === 'shape' && !runs.length) {
+    panel.replaceChildren();
+    return;
+  }
+
   const parts: HTMLElement[] = [createHeading(l10n.t('Texture'))];
   const isOwn = shape.movie === state.movie;
 
   if (shape.character.type === 'shape') {
-    shownRun = Math.min(shownRun, Math.max(0, runs.length - 1));
+    state.run = Math.min(state.run, Math.max(0, runs.length - 1));
 
-    const run = runs[shownRun];
+    const run = runs[state.run];
 
     if (runs.length > 1) {
       const choose = document.createElement('select');
@@ -282,12 +270,12 @@ export const showAtlas = (): void => {
             l10n.t('run {0} · {1}', index, each.style.kind),
             String(index),
             false,
-            index === shownRun,
+            index === state.run,
           ),
         );
       });
       choose.onchange = () => {
-        shownRun = Number(choose.value);
+        state.run = Number(choose.value);
         showAtlas();
       };
       parts.push(createRow(l10n.t({ message: 'Run', comment: 'a text run' }), choose));
@@ -303,7 +291,7 @@ export const showAtlas = (): void => {
       pick.add(new Option(run.style.kind === 'solid' ? l10n.t('solid fill') : '—', ''));
       for (const image of images) {
         const texture = state.textures.get(shape.movie.imageTextures[image.id]);
-        const [l, t, r, b] = regionOf(shape.movie, image.id);
+        const [l, t, r, b] = getImageRegion(shape.movie, image.id);
 
         pick.add(
           new Option(
@@ -322,29 +310,38 @@ export const showAtlas = (): void => {
 
         const next = structuredClone(runs);
 
-        next[shownRun] = retexture(
+        next[state.run] = retexture(
           shape.movie,
-          next[shownRun],
+          next[state.run],
           Number(pick.value),
         );
         send(shape, next);
       };
 
       file.type = 'file';
-      file.accept = 'image/png,image/jpeg,image/webp,image/gif,image/bmp';
+      file.accept = PICTURE_FILES;
       file.hidden = true;
       file.onchange = async () => {
         const chosen = file.files?.[0];
 
         if (chosen) {
-          const image = await readImage(chosen);
+          let picture: HTMLCanvasElement;
+
+          try {
+            picture = await readPicture(chosen);
+          } catch (error) {
+            showNotice(error instanceof Error ? error.message : String(error));
+            return;
+          }
 
           vscode.postMessage({
             kind: 'importTexture',
-            ...image,
+            width: picture.width,
+            height: picture.height,
+            pixels: readPixels(picture, 0, 0, picture.width, picture.height),
             assign: {
               shape: shape.id,
-              run: shownRun,
+              run: state.run,
               runs: structuredClone(runs),
             },
           });
@@ -359,9 +356,9 @@ export const showAtlas = (): void => {
             if (run.style.kind === 'texture') {
               const next = structuredClone(runs);
 
-              next[shownRun] = retexture(
+              next[state.run] = retexture(
                 shape.movie,
-                next[shownRun],
+                next[state.run],
                 run.style.character,
               );
               send(shape, next);
@@ -407,7 +404,7 @@ export const showAtlas = (): void => {
 };
 
 window.addEventListener('mouseup', () => {
-  const shape = target();
+  const shape = getDrawingTarget();
 
   if (drag?.moved && shape) {
     send(shape, runsOf(shape));

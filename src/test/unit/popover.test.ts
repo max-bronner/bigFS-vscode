@@ -1,9 +1,9 @@
 import * as assert from 'assert';
-import { placePopover, placePopoverBeside } from '../../webview/objectGraph/popover';
+import { placePopover, placePopoverBeside } from '../../webview/shared/plane/popover';
 
 const BELOW_TOOLBAR = { left: 0, top: 80, width: 1000, height: 520 };
 
-suite('Graph popover placement', () => {
+suite('Popover placement', () => {
   test('a popover taller than the room below its top keeps its top and scrolls inside the room', () => {
     const placed = placePopover({ width: 360, height: 900 }, { x: 1000, y: 80 }, BELOW_TOOLBAR);
 

@@ -1,7 +1,7 @@
 import type { Vec3 } from '../../formats/w3d/w3dPose';
 import { FOCAL_LENGTH, computeOrbitBasis } from './orbitBasis';
 import type { CameraBasis, OrbitPlace } from './orbitBasis';
-import { composeViewProjection } from './viewProjection';
+import { composeViewProjection } from '../../core/composeViewProjection';
 
 export interface Orbit {
   getBasis(shake?: number): CameraBasis;

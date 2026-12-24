@@ -118,27 +118,61 @@ export const planSites = (input: SiteInput): Place[] => {
     sites.every(({ point }) => Math.hypot(x - point[0], y - point[1]) >= SITE_GAP);
   const creepCount = Math.min(MAX_CREEPS, Math.round(settings.players * CREEPS_PER_PLAYER));
 
-  for (const candidate of captures) {
-    const point = grid.toWorld(candidate.at % grid.width, Math.floor(candidate.at / grid.width));
+  const toPoint = ({ at }: Candidate) => grid.toWorld(at % grid.width, Math.floor(at / grid.width));
+  const add = (candidate: Candidate, point: [number, number]) =>
+    sites.push({ kind: candidate.kind, point, radius: SITE_RADIUS, owner: candidate.kind === 'expansion' ? roles.owners[candidate.region] : -1 });
+  const expansions = captures.filter(({ kind }) => kind === 'expansion');
+  const middles = shareOut(captures.filter(({ kind }) => kind !== 'expansion'), roles.starts, toPoint);
+
+  for (const candidate of [...expansions, ...middles]) {
+    const point = toPoint(candidate);
 
     if (sites.length < MAX_CAPTURES && isClear(point)) {
-      sites.push({ kind: candidate.kind, point, radius: SITE_RADIUS, owner: candidate.kind === 'expansion' ? roles.owners[candidate.region] : -1 });
+      add(candidate, point);
     }
   }
   let lairs = 0;
 
-  for (const candidate of creeps) {
-    const point = grid.toWorld(candidate.at % grid.width, Math.floor(candidate.at / grid.width));
+  for (const candidate of shareOut(creeps, roles.starts, toPoint)) {
+    const point = toPoint(candidate);
 
     if (lairs < creepCount && isClear(point)) {
-      sites.push({ kind: 'creep', point, radius: SITE_RADIUS, owner: -1 });
+      add(candidate, point);
       lairs++;
     }
   }
   return sites;
 };
 
-const measureSiteRoom = (input: SiteInput): Float32Array => {
+const BETWEEN = 1.2;
+
+export const shareOut = <T>(candidates: readonly T[], starts: readonly (readonly [number, number])[], toPoint: (candidate: T) => readonly [number, number]): T[] => {
+  const measured = candidates.map((candidate) => {
+    const [x, y] = toPoint(candidate);
+    const distances = starts.map(([sx, sy]) => Math.hypot(x - sx, y - sy));
+    const [near = 0, next = Infinity] = [...distances].sort((a, b) => a - b);
+
+    return { candidate, side: distances.indexOf(near), near, isBetween: next <= near * BETWEEN };
+  });
+  const usual = measured.map(({ near }) => near).sort((a, b) => a - b)[measured.length >> 1] ?? 0;
+  const byUsual = (a: { near: number }, b: { near: number }) => Math.abs(a.near - usual) - Math.abs(b.near - usual);
+  const sides = starts.map((_, side) => measured.filter((each) => each.side === side && !each.isBetween).sort(byUsual));
+  const between = measured.filter(({ isBetween }) => isBetween);
+  const shared: T[] = [];
+
+  while (shared.length < measured.length) {
+    for (const own of [...sides, between]) {
+      const next = own.shift();
+
+      if (next) {
+        shared.push(next.candidate);
+      }
+    }
+  }
+  return shared;
+};
+
+export const measureSiteRoom = (input: SiteInput): Float32Array => {
   const { grid, graph, roles, terraces, water, crossings, routes } = input;
   const { width, height, border } = grid;
   const open = new Uint8Array(width * height);

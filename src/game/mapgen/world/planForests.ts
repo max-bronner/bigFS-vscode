@@ -1,3 +1,4 @@
+import { pickWeighted } from '../../../core/pickWeighted';
 import { listDistinctImages } from '../farmZones';
 import { createRandom, type Random } from '../noise';
 import type { LayoutAnchors, WorldPoint } from '../layoutAnchors';
@@ -16,7 +17,14 @@ export interface ForestOptions {
   maxShrubs: number;
   isEqualised?: boolean;
   walkTo?: (start: number, point: WorldPoint) => number;
+  isSketchForest?: (point: WorldPoint) => boolean;
 }
+
+const SKETCH_GROVES = 1500;
+const SKETCH_TREE_SHARE = 0.85;
+
+const SKETCH_SPREAD = 1.5;
+const CELL_AREA = 100;
 
 export const WOOD_REACH = 1000;
 
@@ -84,19 +92,6 @@ interface Tree {
   object: WorldObject;
 }
 
-const pickWeighted = (list: readonly ResolvedName[], random: Random): ResolvedName | undefined => {
-  const total = list.reduce((sum, entry) => sum + entry.weight, 0);
-  let roll = random.next() * total;
-
-  for (const entry of list) {
-    roll -= entry.weight;
-    if (roll < 0) {
-      return entry;
-    }
-  }
-  return list[list.length - 1];
-};
-
 const within = ([low, high]: [number, number], share: number) => low + (high - low) * share;
 
 const drawGroupSize = (random: Random): number => {
@@ -119,7 +114,8 @@ export const planForests = (ground: PlacementGround, anchors: LayoutAnchors, set
   const treeIndex = createPointIndex(50);
   const groupEdges: { centre: WorldPoint; radius: number }[] = [];
   const playable = (settings.width - 2 * settings.border) * (settings.height - 2 * settings.border);
-  const maxTrees = Math.min(options.maxTrees, Math.round((TREE_DENSITY[settings.forests] * playable) / 1000));
+  const painted = options.isSketchForest ? Array.from({ length: ground.width * ground.height }, (_, cell) => cell).filter((cell) => options.isSketchForest!(ground.getCentre(cell))) : [];
+  const maxTrees = Math.min(options.maxTrees, Math.round((TREE_DENSITY[settings.forests] * playable) / 1000 + (painted.length * CELL_AREA) / (AREA_PER_TREE * SKETCH_SPREAD)));
   const startWood = START_WOOD[settings.forests];
   const isSymmetric = anchors.imageKind !== 'none';
 
@@ -128,7 +124,8 @@ export const planForests = (ground: PlacementGround, anchors: LayoutAnchors, set
   }
 
   const nearestStart = (point: WorldPoint) => Math.min(Infinity, ...starts.map(([sx, sy]) => Math.hypot(point[0] - sx, point[1] - sy)));
-  const isTreeGround = (point: WorldPoint): boolean => {
+  const isTreeGround = ([x, y]: WorldPoint): boolean => {
+    const point: WorldPoint = [Math.round(x), Math.round(y)];
     const cell = ground.getCell(point);
 
     if (cell < 0 || ground.kept[cell] & KEPT_ALL || ground.slopes[cell] > TREE_SLOPE || ground.toWater[cell] < WATER_GAP) {
@@ -166,7 +163,7 @@ export const planForests = (ground: PlacementGround, anchors: LayoutAnchors, set
     }
     const set = setOf(point);
     const isDead = groupRandom.next() < DEAD_SHARE && set.deadTree.length > 0;
-    const pick = isDead ? pickWeighted(set.deadTree, groupRandom) : leader && groupRandom.next() < LEADER_SHARE ? leader : pickWeighted(set.tree, groupRandom);
+    const pick = isDead ? pickWeighted(set.deadTree, groupRandom.next()) : leader && groupRandom.next() < LEADER_SHARE ? leader : pickWeighted(set.tree, groupRandom.next());
 
     if (!pick) {
       return 0;
@@ -186,7 +183,7 @@ export const planForests = (ground: PlacementGround, anchors: LayoutAnchors, set
 
   const plantGroup = (group: Group): number => {
     const groupRandom = createRandom(random.nextUint32(), 0x9a0e);
-    const leader = pickWeighted(setOf(group.centre).tree, groupRandom);
+    const leader = pickWeighted(setOf(group.centre).tree, groupRandom.next());
     const stretch = 1 + groupRandom.next() * 0.8;
     const turn = groupRandom.next() * Math.PI;
     let planted = 0;
@@ -236,6 +233,14 @@ export const planForests = (ground: PlacementGround, anchors: LayoutAnchors, set
         wanted -= plantGroup(group);
         size = drawGroupSize(random);
       }
+    }
+  }
+
+  for (let tries = 0; painted.length && tries < SKETCH_GROVES && trees.length < maxTrees * SKETCH_TREE_SHARE; tries++) {
+    const group = toGroup(ground.getCentre(painted[Math.floor(random.next() * painted.length)]), drawGroupSize(random) * 2, DENSE_GAP);
+
+    if (isTreeGround(group.centre)) {
+      plantGroup(group);
     }
   }
 
@@ -414,7 +419,7 @@ const plantUndergrowth = (
         if (!images.every((image) => isShrubGround(image) && shrubIndex.isClear(image, SHRUB_GAP) && trunkIndex.isClear(image, TRUNK_GAP))) {
           continue;
         }
-        const pick = pickWeighted(set.undergrowth, random);
+        const pick = pickWeighted(set.undergrowth, random.next());
 
         if (!pick) {
           break;

@@ -3,19 +3,19 @@ import { setContextKey } from '../../platform/contextKeys';
 import { onDidChangeSetting, settings } from '../../platform/settings';
 import * as vscode from 'vscode';
 import { MapFile, parseMap, parseMapBody, writeMap } from '../../formats/map/mapFile';
-import { getMapKey, readMapSettingsFiles, writeMapPreview, writeMapSettingsStrings } from '../../services/map/mapSettingsFiles';
+import { getMapKey, readMapIni, addMapString, readMapSettingsFiles, readMapStringRecords, writeMapIni, writeMapPreview, writeMapSettingsStrings } from '../../services/map/mapSettingsFiles';
 import type { MapEdit } from '../../formats/map/mapEdit';
 import type { TerrainPatch } from '../../formats/map/mapTerrain';
 import { READ_ONLY_MESSAGE, recordMapEdit } from './recordMapEdit';
 import { isInInstall } from './copyMapToWorkspace';
 import { diffTerrain, diffTextureClasses, toTerrainPatchMessage } from './terrainSync';
-import { diffWater, isWaterLookChanged, toWaterViews } from './waterSync';
-import { markSounds } from '../../formats/map/mapScriptSounds';
+import { diffWater, isWaterLookChanged, isWaterOnlyChange, listWaterLook, toWaterThingViews, toWaterViews } from './waterSync';
+import { isWaterAssetName, listWaterChoices } from '../../game/terrain/waterAssetChoices';
 import { toTerrainPatchEdit } from '../../formats/map/terrainPatchEdit';
 import type { SageIniIndex } from '../../services/ini/sageIniIndex';
 import type { EntryLocator } from '../../services/entryLocator';
 import { sendNamedTextures, sendTerrainAssets, sendWaterAssets } from './terrainAssets';
-import { readTerrainTypeTexture, sendTerrainTextures, sendTextureThumbnails, shareTextureReads } from './terrainTextures';
+import { readTerrainTypeTexture, sendTerrainTextures, sendTerrainThumbnails, shareTextureReads } from './terrainTextures';
 import { listDrawnStems } from './listDrawnStems';
 import type { TextureOverrides } from '../../services/textureOverrides';
 import { resolveClassWidth, type TerrainTextureSources } from '../../game/terrain/resolveClassWidth';
@@ -69,6 +69,7 @@ import {
   revertSnapshot,
   saveSnapshot,
 } from '../../platform/webview/snapshotEditor';
+import type { ScriptTextHost } from './scriptTextView';
 import { describeError } from '../../core/errors';
 import { MAX_PALETTE_ITEMS, type MapPalette } from '../../game/mapbrush/mapPalette';
 import { exportPalettes, importPalettes, readStoredPalettes, storePalettes } from './mapPalettes';
@@ -76,6 +77,9 @@ import { readTemplateSortings } from './templateSortings';
 import { createMapCreation, type MapCreation } from './mapCreation';
 import { getChildUri } from '../../services/archives/nodeAddress';
 import { UNINDEXED_SOURCES, buildBlankMap, createUntitledMapUri, readStoredSetup, saveMapToTarget, suggestMapName, type GivenMapTarget, type SaveMapSources } from './newMap';
+import { readScriptInfo } from '../../game/mapScripts/readScriptInfo';
+import type { ScriptInfoMessage } from '../../webview/map/protocol';
+import type { ScriptChoices } from '../../game/mapScripts/listScriptChoices';
 import { getMapStringKey } from '../../formats/map/mapStrings';
 import { applyMapEdit, applyMapEditSplices } from '../../formats/map/mapEdit';
 import { readImportedTextures } from '../../game/terrain/terrainTypeImport';
@@ -83,8 +87,11 @@ import { importTerrainTypes, listImportTargets, pickTerrainImages, type TerrainI
 import { findTextureEditTarget, type TerrainTextureFiles } from './findTextureEditTarget';
 import { startNewTerrainTexture } from './newTerrainTexture';
 import type { SetupGame } from '../../game/mapgen/baseSetup';
+import { getSprayPart, mergeSprayIni } from '../../game/mapgen/world/sprayIni';
 import { renderMapPage } from './renderMapPage';
 import { toMapMessage } from './toMapMessage';
+
+const getBackupIniUri = (backup: vscode.Uri): vscode.Uri => vscode.Uri.joinPath(backup, '..', `${backup.path.split('/').pop()}.mapini`);
 
 const growTerrainRect = (rect: TerrainPatch['rect'] | undefined, map: MapFile): TerrainPatch['rect'] | undefined => {
   const width = map.heights?.width ?? 0;
@@ -103,6 +110,8 @@ const growTerrainRect = (rect: TerrainPatch['rect'] | undefined, map: MapFile): 
 export const MAP_VIEW_TYPE = 'bigfs.mapEditor';
 
 const MAX_CLIPBOARD_TEXT = 16 * 1024 * 1024;
+
+const MAX_SCRIPT_CHOICES = 20000;
 
 const MAX_MAP_TEXT = 4000;
 
@@ -190,6 +199,7 @@ export interface MapEditorHost {
   workspaceState?: vscode.Memento;
   terrainImport?: TerrainImportServices;
   textureOverrides?: TextureOverrides;
+  openScriptText?: (map: vscode.Uri, path: number[]) => Promise<unknown>;
 }
 
 const PENDING_MAP_KEY = 'bigfs.map.pendingOpen';
@@ -225,6 +235,9 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
 
   private readonly readers: MapReaders;
 
+  private readonly mapChanged = new vscode.EventEmitter<vscode.Uri>();
+  public readonly onDidChangeMap = this.mapChanged.event;
+
   public constructor(
     private readonly index: SageIniIndex,
     private readonly documents: SageIniDocuments,
@@ -236,6 +249,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
     this.settings = createPreviewSettingsStore(state, 'map');
     this.readers = host.readers ?? createMapReaders({ index, documents, locator, state });
     this.creation = createMapCreation({
+      readMapIni: async (document) => (document.uri.scheme === 'untitled' ? undefined : readMapIni(vscode.workspace.fs, document.uri)),
       state,
       events: this.changes,
       getSources: (document) => this.getNewMapSources(document.uri),
@@ -244,6 +258,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
       post: (document, message) => this.panels.get(document.uri.toString())?.forEach((panel) => void panel.webview.postMessage(message)),
       readMapCacheChoice: () => (host.workspaceState ? readMapCacheChoice(host.workspaceState) : true),
     });
+    this.changes.event(({ document }) => this.mapChanged.fire(document.uri));
   }
 
   private resolveNear(uri: vscode.Uri): vscode.Uri {
@@ -292,7 +307,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
       isUntitled ? vscode.l10n.t('Save New Map') : vscode.l10n.t('Save Map To'),
       suggestMapName(document.snapshot),
       forName,
-      this.creation.get(document).setup.hasPreview,
+      { hasPreview: this.creation.get(document).setup.hasPreview, mapIni: getSprayPart(await this.readMapIniOf(document)) },
       { ...saving, closeEditors: (target) => closeOtherEditors(target, document.uri), onMapCacheChoice: (isOn) => this.postMapCacheChoice(isOn) },
       given,
     );
@@ -395,7 +410,17 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
     const bytes = await readSnapshotSource(uri, context.backupId);
     const map = bytes.length ? parseMap(bytes) : { ...parseMapBody(Uint8Array.of(0x43, 0x6b, 0x4d, 0x70, 0, 0, 0, 0), 'none'), source: bytes };
 
-    return createSnapshotDocument(uri, map, await isReadOnlyFile(uri));
+    const document = createSnapshotDocument(uri, map, await isReadOnlyFile(uri));
+
+    if (context.backupId) {
+      await this.restoreMapIni(document, context.backupId);
+    }
+    return this.watchDocument(document);
+  }
+
+  private watchDocument(document: MapDocument): MapDocument {
+    document.views.add(() => this.mapChanged.fire(document.uri));
+    return document;
   }
 
   private async openUntitledDocument(uri: vscode.Uri, context: vscode.CustomDocumentOpenContext): Promise<MapDocument> {
@@ -410,10 +435,13 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
     const document = createSnapshotDocument(uri, parseMap(bytes), false);
 
     this.creation.open(document, setup, asked?.isGenerationOn ?? false);
+    if (context.backupId) {
+      await this.restoreMapIni(document, context.backupId);
+    }
     if (!isIndexed && !kept?.length) {
       void this.creation.rebuildWhenReady(document);
     }
-    return document;
+    return this.watchDocument(document);
   }
 
   private listTemplates(): string[] {
@@ -441,6 +469,17 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
       return;
     }
     await vscode.commands.executeCommand('vscode.openWith', uri, MAP_VIEW_TYPE);
+  }
+
+  public openScripts(search: boolean, test = false): void {
+    for (const pages of this.panels.values()) {
+      for (const page of pages) {
+        if (page.active) {
+          void page.webview.postMessage({ kind: 'openScripts', search, test });
+          return;
+        }
+      }
+    }
   }
 
   public toggleLayout(target: LayoutTarget): void {
@@ -566,12 +605,13 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
   private getObjectModelSources(
     given: vscode.Uri,
     isSnowy: () => boolean,
+    readOwnIni?: () => Promise<string | undefined>,
   ): { sources: ObjectModelSources; sender: SceneSender } {
     const uri = this.resolveNear(given);
     const decoding = createDecodeCache(createToolRegistry(), decodePng);
     const sources: ObjectModelSources = {
       isSnowy,
-      readObject: this.readers.createTemplateReader(uri),
+      readObject: this.readers.createTemplateReader(uri, readOwnIni),
       findOtherKind: (name) =>
         this.index.findDefinitions('Road', name, uri).length
           ? 'road'
@@ -585,6 +625,23 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
     };
 
     return { sources, sender: createSceneSender(decoding.getDigest) };
+  }
+
+  private async readMapIniOf(document: MapDocument): Promise<string | undefined> {
+    const held = document.uri.scheme === 'untitled' ? undefined : await readMapIni(vscode.workspace.fs, document.uri);
+    const { hasMapIni, mapIni } = this.creation.get(document);
+
+    return hasMapIni ? mergeSprayIni(held, mapIni) : held;
+  }
+
+  private async restoreMapIni(document: MapDocument, backupId: string): Promise<void> {
+    try {
+      const bytes = await vscode.workspace.fs.readFile(getBackupIniUri(vscode.Uri.parse(backupId)));
+      const { mapIni } = JSON.parse(new TextDecoder().decode(bytes)) as { mapIni?: unknown };
+
+      this.creation.restoreMapIni(document, typeof mapIni === 'string' ? mapIni : undefined);
+    } catch {
+    }
   }
 
   private getCheckFactSources(given: vscode.Uri): MapCheckFactSources {
@@ -602,6 +659,70 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
     return {
       readRoadBlock: (name) => readDefinition(['Road'], name),
       getSchema: () => this.documents.getSchema(),
+    };
+  }
+
+  private async readScriptChoices(uri: vscode.Uri): Promise<ScriptChoices> {
+    await this.index.whenReady();
+
+    const near = this.resolveNear(uri);
+    const names = (...namespaces: string[]) => [...new Set(namespaces.flatMap((namespace) => this.index.getNames(namespace)))].sort().slice(0, MAX_SCRIPT_CHOICES);
+    const own = await readMapStringRecords(vscode.workspace.fs, uri).catch(() => []);
+    const labels = new Map(
+      [...own, ...this.index.listStrings(near).filter((record) => /^(script|lwa|campaign):/i.test(record.label))].reverse().map((record) => [record.label.toLowerCase(), { label: record.label, text: record.text.slice(0, 200) }]),
+    );
+
+    return {
+      templates: this.listTemplates(),
+      sounds: names('AudioEvent'),
+      speech: names('DialogEvent'),
+      music: names('MusicTrack'),
+      movies: names('Video'),
+      sciences: names('Science'),
+      upgrades: names('Upgrade'),
+      specialPowers: names('SpecialPower'),
+      commandButtons: names('CommandButton'),
+      labels: [...labels.values()].reverse().slice(0, MAX_SCRIPT_CHOICES),
+    };
+  }
+
+  public getScriptTextHost(): ScriptTextHost {
+    const find = (uri: vscode.Uri) => this.openDocuments.get(uri.toString());
+    const open = async (uri: vscode.Uri): Promise<MapDocument> => {
+      await vscode.commands.executeCommand('vscode.openWith', uri, MAP_VIEW_TYPE, { preserveFocus: true, preview: false });
+
+      const document = find(uri);
+
+      if (!document) {
+        throw new Error(vscode.l10n.t('The map could not be opened'));
+      }
+      return document;
+    };
+
+    return {
+      find,
+      open,
+      load: async (uri) => ({ uri, snapshot: parseMap(await vscode.workspace.fs.readFile(uri)), isReadOnly: await isReadOnlyFile(uri) }),
+      commit: (uri, edit) => {
+        const document = find(uri);
+
+        if (document) {
+          this.edit(document, edit);
+          redrawSnapshotViews(document);
+        }
+      },
+      readChoices: (uri) => this.readScriptChoices(uri),
+      readInfo: (uri, snapshot) => {
+        const near = this.resolveNear(uri);
+
+        return readScriptInfo(snapshot, uri.path, (path) => this.locator.read(path, near));
+      },
+      reveal: (uri, path) => {
+        for (const page of this.panels.get(uri.toString()) ?? []) {
+          void page.webview.postMessage({ kind: 'showScript', path });
+        }
+      },
+      onDidChangeMap: this.onDidChangeMap,
     };
   }
 
@@ -783,6 +904,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
       open.delete(panel);
       this.cataloguePages.delete(panel);
       if (!open.size) {
+        this.creation.cancel(document);
         this.panels.delete(key);
         this.openDocuments.delete(key);
       }
@@ -828,13 +950,24 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
 
       const water = heightsSent ? diffWater(shownMap, document.snapshot) : undefined;
 
+      const isOnlyWater = !!water && sentReadOnly === document.isReadOnly && isWaterOnlyChange(shownMap, document.snapshot);
+
       if (water) {
-        void panel.webview.postMessage(water);
+        void panel.webview.postMessage(isOnlyWater ? { ...water, views: toWaterThingViews(document.snapshot) } : water);
         if (isWaterLookChanged(shownMap, document.snapshot)) {
-          void sendWaterAssets(document.snapshot, this.getTerrainTextureSources(document.uri), (reply) => panel.webview.postMessage(reply));
+          void sendWaterAssets(
+            document.snapshot,
+            this.getTerrainTextureSources(document.uri),
+            (reply) => panel.webview.postMessage(reply),
+            new Set(listWaterLook(shownMap)),
+          );
         }
       }
       shownMap = document.snapshot;
+      if (isOnlyWater) {
+        sentBody = document.snapshot.body;
+        return;
+      }
       if (heightsSent && sentBody === document.snapshot.body && sentReadOnly === document.isReadOnly) {
         return;
       }
@@ -890,6 +1023,24 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
 
     const postMapStrings = () =>
       readMapSettingsFiles(vscode.workspace.fs, document.uri, document.snapshot).then((reply) => panel.webview.postMessage({ kind: 'mapStrings', ...reply }));
+    const postScriptChoices = async () => {
+      await panel.webview.postMessage({ kind: 'scriptChoices', choices: await this.readScriptChoices(document.uri) });
+    };
+    const postNotice = (error: unknown) => void panel.webview.postMessage({ kind: 'notice', message: describeError(error) });
+    const addScriptText = async (label: string, text: string) => {
+      if (document.isReadOnly || (await isInInstall(vscode.Uri.joinPath(document.uri, '..')))) {
+        throw new Error(READ_ONLY_MESSAGE);
+      }
+      await addMapString(vscode.workspace.fs, document.uri, String(label).slice(0, MAX_MAP_TEXT), String(text).slice(0, MAX_MAP_TEXT));
+      await postScriptChoices();
+    };
+    const postScriptInfo = () => {
+      const near = this.resolveNear(document.uri);
+
+      return readScriptInfo(document.snapshot, document.uri.path, (path) => this.locator.read(path, near))
+        .then((info) => panel.webview.postMessage({ kind: 'scriptInfo', ...info } satisfies ScriptInfoMessage))
+        .catch((error: unknown) => panel.webview.postMessage({ kind: 'notice', message: vscode.l10n.t('The script help could not be read: {0}', describeError(error)) }));
+    };
     const saveSettingsFile = async (message: Extract<FromMapPage, { kind: 'saveMapStrings' | 'savePreview' }>) => {
       try {
         if (document.isReadOnly || (await isInInstall(vscode.Uri.joinPath(document.uri, '..')))) {
@@ -948,7 +1099,19 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
             void panel.webview.postMessage({ kind: 'notice', message: vscode.l10n.t('The stored palettes could not be read, perhaps from a newer bigFS: {0}', storedPalettes.error) });
           }
           void postMapStrings();
+          void postScriptInfo();
           postCreate();
+        } else if (message?.kind === 'loadScriptChoices') {
+          redraw = false;
+          void postScriptChoices().catch(postNotice);
+        } else if (message?.kind === 'openScriptText') {
+          redraw = false;
+          if (Array.isArray(message.path) && message.path.every(Number.isInteger)) {
+            void this.host.openScriptText?.(document.uri, message.path).then(undefined, postNotice);
+          }
+        } else if (message?.kind === 'addMapString') {
+          redraw = false;
+          void addScriptText(message.label, message.text).catch(postNotice);
         } else if (message?.kind === 'writeClipboard') {
           redraw = false;
           if (typeof message.text === 'string' && message.text.length <= MAX_CLIPBOARD_TEXT) {
@@ -981,7 +1144,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
         } else if (message?.kind === 'loadTerrainTextures') {
           redraw = false;
           sentAhead.clear();
-          objects = this.getObjectModelSources(document.uri, () => isSnowyMap(document.snapshot));
+          objects = this.getObjectModelSources(document.uri, () => isSnowyMap(document.snapshot), () => this.readMapIniOf(document));
           void sendTerrainAssets(
             document.snapshot,
             this.getTerrainTextureSources(document.uri),
@@ -1080,7 +1243,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
           );
         } else if (message?.kind === 'loadTextureThumbnails') {
           redraw = false;
-          void sendTextureThumbnails(
+          void sendTerrainThumbnails(
             message.names.slice(0, MAX_ASSET_NAMES).map(String),
             this.getTerrainTextureSources(document.uri),
             (reply) => panel.webview.postMessage(reply),
@@ -1088,7 +1251,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
           );
         } else if (message?.kind === 'loadObjectModels' && message.forThumbnail) {
           redraw = false;
-          thumbnailObjects ??= this.getObjectModelSources(document.uri, () => isSnowyMap(document.snapshot));
+          thumbnailObjects ??= this.getObjectModelSources(document.uri, () => isSnowyMap(document.snapshot), () => this.readMapIniOf(document));
           void sendObjectModels(
             message.templates.slice(0, MAX_TEMPLATE_NAMES).map(String),
             thumbnailObjects.sources,
@@ -1097,7 +1260,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
           );
         } else if (message?.kind === 'loadObjectModels') {
           redraw = false;
-          objects ??= this.getObjectModelSources(document.uri, () => isSnowyMap(document.snapshot));
+          objects ??= this.getObjectModelSources(document.uri, () => isSnowyMap(document.snapshot), () => this.readMapIniOf(document));
           void sendObjectModels(
             message.templates.slice(0, MAX_TEMPLATE_NAMES).map(String),
             objects.sources,
@@ -1132,6 +1295,7 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
               new EffectLibrary(this.index, this.locator, document.uri),
               (path) => this.locator.read(path, document.uri),
               () => this.locator.revision,
+              () => this.readMapIniOf(document),
             ),
             (reply) => panel.webview.postMessage(reply),
           );
@@ -1207,6 +1371,11 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
             .whenReady()
             .then(() => readTemplateSortings(this.listTemplates(), (name) => readTemplateDefinition(TEMPLATE_KEYWORDS, name)))
             .then((sortings) => panel.webview.postMessage({ kind: 'templateSortings', sortings }));
+        } else if (message?.kind === 'loadWaterChoices') {
+          redraw = false;
+          void this.locator
+            .findNames(isWaterAssetName, '**/*.{w3d,W3D,dds,DDS,tga,TGA}', this.resolveNear(document.uri))
+            .then((names) => panel.webview.postMessage({ kind: 'waterChoices', choices: listWaterChoices(names) } satisfies MapToPage));
         } else if (message?.kind === 'loadCheckFacts') {
           redraw = false;
           brushTemplates = Array.isArray(message.templates) ? message.templates.slice(0, MAX_TEMPLATE_NAMES).map(String) : [];
@@ -1228,15 +1397,6 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
         } else if (message?.kind === 'copyToWorkspace') {
           redraw = false;
           void vscode.commands.executeCommand('bigfs.map.copyToWorkspace', document.uri);
-        } else if (message?.kind === 'revealScript') {
-          redraw = false;
-          void vscode.commands.executeCommand('bigfs.scripts.reveal', {
-            uri: document.uri,
-            title: vscode.l10n.t('Scripts of {0}', String(document.uri.path.split('/').pop())),
-            scripts: document.snapshot.scripts.map(markSounds),
-            problems: document.snapshot.problems,
-            path: message.path,
-          });
         } else if (message?.kind === 'playSound') {
           redraw = false;
           void answerSoundRequest(message, document.uri, (reply) =>
@@ -1267,8 +1427,14 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
     addSnapshotView(document, panel, send);
   }
 
-  public saveCustomDocument(document: MapDocument): Promise<void> {
-    return saveSnapshot(document, MAP_FORMAT);
+  public async saveCustomDocument(document: MapDocument): Promise<void> {
+    await saveSnapshot(document, MAP_FORMAT);
+
+    const state = this.creation.get(document);
+
+    if (state.hasMapIni) {
+      await writeMapIni(vscode.workspace.fs, document.uri, state.mapIni);
+    }
   }
 
   public async saveCustomDocumentAs(
@@ -1280,25 +1446,48 @@ export class MapEditorProvider implements vscode.CustomEditorProvider<MapDocumen
       const name = destination.path.split('/').pop()?.replace(/\.[^.]*$/, '') ?? vscode.l10n.t('Map');
 
       await writeMapSettingsStrings(vscode.workspace.fs, destination, document.snapshot, { name, description: '' });
+      await writeMapIni(vscode.workspace.fs, destination, this.creation.get(document).mapIni);
       if (this.creation.get(document).setup.hasPreview) {
         await writeMapPreview(vscode.workspace.fs, destination, document.snapshot).catch(() => undefined);
       }
+      return;
+    }
+    const part = getSprayPart(await this.readMapIniOf(document));
+
+    if (part || vscode.Uri.joinPath(destination, '..').toString() !== vscode.Uri.joinPath(document.uri, '..').toString()) {
+      await writeMapIni(vscode.workspace.fs, destination, part);
     }
   }
 
-  public revertCustomDocument(document: MapDocument): Promise<void> {
+  public async revertCustomDocument(document: MapDocument): Promise<void> {
     if (document.uri.scheme === 'untitled') {
       document.snapshot = this.creation.get(document).built ?? document.snapshot;
       redrawSnapshotViews(document);
-      return Promise.resolve();
+      return;
     }
-    return revertSnapshot(document, MAP_FORMAT);
+    await revertSnapshot(document, MAP_FORMAT);
+    this.creation.revert(document);
   }
 
-  public backupCustomDocument(
+  public async backupCustomDocument(
     document: MapDocument,
     context: vscode.CustomDocumentBackupContext,
   ): Promise<vscode.CustomDocumentBackup> {
-    return backupSnapshot(document, MAP_FORMAT, context);
+    const backup = await backupSnapshot(document, MAP_FORMAT, context);
+    const { hasMapIni, mapIni } = this.creation.get(document);
+
+    if (!hasMapIni) {
+      return backup;
+    }
+    const part = getBackupIniUri(context.destination);
+
+    await vscode.workspace.fs.writeFile(part, new TextEncoder().encode(JSON.stringify({ mapIni })));
+    return {
+      id: backup.id,
+      delete: () => {
+        backup.delete();
+        void vscode.workspace.fs.delete(part);
+      },
+    };
   }
 }

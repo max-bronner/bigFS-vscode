@@ -14,6 +14,8 @@ import { getPlacedParts } from './composedParts';
 import { getModelOrigin } from './emitterOrigin';
 import { pageSettings, post, viewer } from './page';
 import { l10n } from '../../core/l10n';
+import { formatHexColour, readHexColour } from '../../core/rgbaColour';
+import { createColourPicker } from '../shared/createColourPicker';
 
 const shadows = {
   isOn: pageSettings.values.shadows,
@@ -38,6 +40,7 @@ const ground = openGround();
 
 const GROUND_REACH = 4.5;
 const SMALLEST_GROUND = 60;
+const LIT_REACH = 1.2;
 const CAST_LIFT = 0.1;
 
 interface Caster {
@@ -49,32 +52,31 @@ interface Caster {
 }
 
 const button = element('button', l10n.t('Shadows'));
-const colour = element('input');
+const colour = createColourPicker({
+  value: readHexColour(shadows.groundColour) ?? { red: 0.36, green: 0.36, blue: 0.34, alpha: 1 },
+  label: l10n.t('Ground colour under the shadows'),
+  onInput: (picked) => {
+    shadows.groundColour = formatHexColour(picked, false).toLowerCase();
+    viewer.showStatus(l10n.t('ground colour'));
+  },
+  onChange: () => pageSettings.set('groundColour', shadows.groundColour),
+});
 
-colour.type = 'color';
-colour.id = 'groundColour';
-colour.hidden = true;
-colour.value = shadows.groundColour;
-colour.title = l10n.t('Ground colour under the shadows');
-colour.oninput = () => {
-  shadows.groundColour = colour.value;
-  viewer.showStatus(l10n.t('ground colour'));
-};
-colour.onchange = () => pageSettings.set('groundColour', colour.value);
-
+colour.element.id = 'groundColour';
+colour.element.hidden = true;
 button.hidden = true;
 button.title =
   l10n.t('Draw a ground, the shadows cast on it and the stock blobs; an object\'s own shadow textures always show');
 button.setAttribute('aria-pressed', String(shadows.isOn));
 button.onclick = () => {
   shadows.isOn = !shadows.isOn;
-  colour.hidden = !shadows.isOn;
+  colour.element.hidden = !shadows.isOn;
   button.setAttribute('aria-pressed', String(shadows.isOn));
   pageSettings.set('shadows', shadows.isOn);
   viewer.showStatus(l10n.t('shadows {0}', shadows.isOn ? 'shown' : 'off'));
 };
 viewer.toggles.append(button);
-viewer.viewBar.append(colour);
+viewer.viewBar.append(colour.element);
 
 export const setMainShadow = (
   shadow: ObjectShadow | undefined,
@@ -84,7 +86,7 @@ export const setMainShadow = (
   shadows.main = shadow;
   shadows.sun = sun ? [...sun] : DEFAULT_SUN;
   button.hidden = false;
-  colour.hidden = !shadows.isOn;
+  colour.element.hidden = !shadows.isOn;
 };
 
 export const receiveDecal = (name: string, url: string | null): void => {
@@ -172,7 +174,9 @@ const listCasters = (): Caster[] => {
 };
 
 const drawGround = ({ matrix }: ViewerCamera) => {
-  if (!ground || !shadows.isOn || !shadows.hasObject) {
+  const light = viewer.getPointLight();
+
+  if (!ground || !(shadows.isOn || light?.radius) || !shadows.hasObject) {
     return;
   }
 
@@ -187,8 +191,9 @@ const drawGround = ({ matrix }: ViewerCamera) => {
   ground.drawGround(
     Array.from(matrix),
     [x, y],
-    Math.max(SMALLEST_GROUND, size * GROUND_REACH),
+    Math.max(SMALLEST_GROUND, size * GROUND_REACH, (light?.radius ?? 0) * LIT_REACH),
     rgb,
+    light,
   );
 };
 

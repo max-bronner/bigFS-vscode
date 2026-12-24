@@ -7,7 +7,7 @@ import { showErrorWithActions } from '../../platform/errorActions';
 import { listSkirmishFactions, readFactionSides, type MapCheckFactSources } from '../../services/map/mapCheckFacts';
 import type { ModTarget } from '../../services/archives/modTargets';
 import type { MapCacheSources } from '../../services/map/newMapCache';
-import { writeNewMap, type MapTargetArchives, type OverwriteChecks, type SavedMap } from '../../services/map/writeNewMap';
+import { writeNewMap, type MapTargetArchives, type NewMapFiles, type OverwriteChecks, type SavedMap } from '../../services/map/writeNewMap';
 import { LAST_MAP_TARGET_KEY, MAP_CACHE_CHOICE_KEY, askMapTarget, askReplace, readMapCacheChoice } from './mapTarget';
 import { resolveClassWidth, type TerrainTextureSources } from '../../game/terrain/resolveClassWidth';
 
@@ -138,7 +138,7 @@ export const saveMapToTarget = async (
   title: string,
   suggestedName: string,
   forName: MapForName,
-  hasPreview: boolean,
+  { hasPreview, mapIni }: Pick<NewMapFiles, 'hasPreview' | 'mapIni'>,
   sources: SaveMapSources,
   given?: GivenMapTarget,
 ): Promise<SavedMap | undefined> => {
@@ -172,7 +172,7 @@ export const saveMapToTarget = async (
     confirmReplace: given ? async () => true : askReplace,
     closeEditors: sources.closeEditors,
   };
-  const write = () => writeNewMap(chosen, { name, ...forName(name), hasPreview, cache }, sources.archives, checks);
+  const write = () => writeNewMap(chosen, { name, ...forName(name), hasPreview, mapIni, cache }, sources.archives, checks);
 
   try {
     const saved = await write();

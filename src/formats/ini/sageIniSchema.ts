@@ -30,6 +30,8 @@ const GAME_MASKS: Record<SageGame, number> = { bfme1: 3, bfme2: 1, rotwk: 2 };
 export interface EngineField {
   type: string;
   used: boolean;
+  source?: string;
+  description?: string;
 }
 
 export interface KeywordResolution {
@@ -62,7 +64,7 @@ interface SchemaFile {
   fileLeaves?: Record<string, number>;
   fileLegacy?: string[];
   modules: Record<string, number>;
-  fields: Record<string, { t: string; u: 0 | 1 }>;
+  fields: Record<string, { t: string; u: 0 | 1; s?: string; d?: string }>;
   references: Record<string, string[]>;
   slotTypes: Record<string, string[]>;
   enumValues: Record<string, string[]>;
@@ -400,7 +402,14 @@ export const createSageIniSchema = (
     getEngineField: (name) => {
       const entry = fields.get(name.toLowerCase());
 
-      return entry && { type: entry.t, used: entry.u === 1 };
+      return (
+        entry && {
+          type: entry.t,
+          used: entry.u === 1,
+          ...(entry.s ? { source: entry.s } : {}),
+          ...(entry.d ? { description: entry.d } : {}),
+        }
+      );
     },
     getReferenceNamespaces: createReferenceNamespaceCache(
       resolveReferenceNamespaces,

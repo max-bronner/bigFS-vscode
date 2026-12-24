@@ -28,7 +28,7 @@ export const OPEN_STEPPE: Archetype = {
   rims: { weights: { slopeBand: 3, steepBank: 1, brokenCliff: 1 } },
   mountains: 'medium',
   innerBarriers: 'mesas',
-  water: { crossings: 2, crossingKind: 'fords', ponds: [1, 3], pondLayer: 0, streams: 1 },
+  water: { crossings: 2, crossingKind: 'fords', ponds: [1, 3], pondLayer: 0, streams: 1, chances: { river: { none: 0.54, narrow: 0.15, wide: 0.31 }, forms: { winding: 2, brook: 1, broad: 3, braided: 3 }, confluence: 0.35, lake: 0.3, lakeForms: { large: 2, marsh: 1.5, oxbow: 3, chain: 1.5, isle: 1 }, secondLake: 0.3 } },
   biomes: ['rhun', 'dry', 'rohan', 'harad', 'wasteland', 'mordor'],
   trails: 0.5,
   references: ['Tournament Hills', 'Rhun', 'Brown Lands'],

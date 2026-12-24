@@ -4,6 +4,9 @@ import type { Rect } from "../../formats/apt/aptMovie";
 import { byId } from "./dom";
 import { BACKDROP_CALL } from "../../game/apt/engineImages";
 import { findGadgetOf, isEngineSurface } from "./gadgetModel";
+import { getInstanceName } from "./componentNames";
+import { isWithin } from "./focus";
+import { isHidden, isPickable } from "./selection";
 import { paintBackdrop, paintImageSurface } from "./imageSurface";
 import { buildMaskArea, paintLeaf } from "./paint";
 import { Player } from "./player";
@@ -15,7 +18,10 @@ import {
   getLocalBounds,
   transformRect,
   union,
+  multiply,
+  IDENTITY,
 } from "./scene";
+import { previewCharacter } from "./previewCharacter";
 import { isMovieSettled } from "./isMovieSettled";
 import { growExtent } from "./stageExtent";
 import { fitZoom, getFitSpace } from "./stageFit";
@@ -73,12 +79,17 @@ export const setInspectorView = (
 
 const tools: StageTool[] = [];
 
+export const addFallbackTool = (next: StageTool): void => {
+  tools.push(next);
+};
+
 export const addTool = (next: StageTool): void => {
   tools.unshift(next);
 };
 
 let player: Player | undefined;
 let extent: Rect | undefined;
+let room: Rect | undefined;
 let scene: { leaves: Leaf[]; hits: HitArea[] } = { leaves: [], hits: [] };
 let base: Affine = [1, 0, 0, 1, 0, 0];
 const log: string[] = [];
@@ -165,6 +176,11 @@ export const remeasure = (): void => {
   extent = undefined;
 };
 
+export const setStageRoom = (box: Rect | undefined): void => {
+  room = box;
+  remeasure();
+};
+
 export const rootFrames = (): number => currentPlayer().root.frames.length;
 
 export const goToFrame = (frame: number): void => {
@@ -231,19 +247,13 @@ export const getStageExtent = (): Rect | undefined => extent;
 export const getPixelSize = (): number =>
   1 / (base[0] / (window.devicePixelRatio || 1));
 
-const inspectable = (leaf: Leaf, deep: boolean): Instance => {
+export const getScope = (): Instance | undefined =>
+  state.entered && !view.interact ? currentPlayer().find(state.entered) : undefined;
+
+const inspectable = (leaf: Leaf, scope: Instance): Instance => {
   let at: Instance = leaf.instance;
 
-  if (!deep) {
-    while (at.parent && at.parent !== currentPlayer().root) {
-      at = at.parent;
-    }
-    return at;
-  }
-  while (
-    at.parent &&
-    !["sprite", "button"].includes(at.character?.type ?? "")
-  ) {
+  while (at.parent && at.parent !== scope && at !== scope) {
     at = at.parent;
   }
   return at;
@@ -260,6 +270,9 @@ export const measureInstanceBox = (instance: Instance): Rect | undefined =>
       return false;
     }),
   );
+
+const OUTSIDE_ALPHA = 0.25;
+const OUTSIDE_BACKDROP = "#202020";
 
 const HIDDEN_ALPHA = 0.25;
 
@@ -314,6 +327,7 @@ export const render = (): void => {
     isScreen: resolve(movie(), state.selected)?.character.type === "movie",
     isAnimating: view.playing || view.interact,
   });
+  extent = room ? union([extent, room])! : extent;
 
   const [left, top, right, bottom] = extent;
   const width = Math.max(1, right - left);
@@ -370,12 +384,27 @@ export const render = (): void => {
       }
     }
   }
+  const scope = getScope();
+
+  if (scope) {
+    ctx.save();
+    ctx.setTransform(...base);
+    ctx.fillStyle = OUTSIDE_BACKDROP;
+    ctx.fillRect(extent[0], extent[1], width, height);
+    ctx.restore();
+  }
+
   for (const leaf of scene.leaves) {
+    if (!view.interact && isHidden(leaf.instance.path)) {
+      continue;
+    }
+    const shade = scope && !isWithin(leaf.instance.path, scope.path) ? OUTSIDE_ALPHA : 1;
+
     if (!view.masks && leaf.masks) {
       ctx.save();
       ctx.setTransform(...base);
       ctx.transform(...leaf.matrix);
-      ctx.globalAlpha = leaf.alpha * HIDDEN_ALPHA;
+      ctx.globalAlpha = leaf.alpha * HIDDEN_ALPHA * shade;
       paintOnStage(ctx, leaf);
       ctx.restore();
     }
@@ -388,7 +417,7 @@ export const render = (): void => {
       ctx.clip(buildMaskArea(mask));
     }
     ctx.transform(...leaf.matrix);
-    ctx.globalAlpha = leaf.alpha;
+    ctx.globalAlpha = leaf.alpha * shade;
     paintOnStage(ctx, leaf);
     ctx.restore();
   }
@@ -466,6 +495,33 @@ const overlays = (
     ctx.restore();
   }
 
+  ctx.setLineDash([6 * pixel, 4 * pixel]);
+  const scope = getScope();
+  const scopeBox = scope && measureInstanceBox(scope);
+
+  if (scopeBox) {
+    ctx.strokeStyle = "rgba(255,255,255,0.8)";
+    box(scopeBox);
+  }
+  if (scope && state.showUses) {
+    ctx.strokeStyle = "rgba(255,170,0,0.95)";
+    for (const each of currentPlayer().all()) {
+      const rect = each.id === scope.id && each.movie === scope.movie && measureInstanceBox(each);
+
+      if (rect) {
+        box(rect);
+      }
+    }
+  }
+  const flashed = state.flash === undefined ? undefined : currentPlayer().find(state.flash);
+  const flashBox = flashed && measureInstanceBox(flashed);
+
+  if (flashBox) {
+    ctx.fillStyle = "rgba(255,220,0,0.3)";
+    ctx.fillRect(flashBox[0], flashBox[1], flashBox[2] - flashBox[0], flashBox[3] - flashBox[1]);
+  }
+
+  drawUndrawn(ctx, pixel);
   ctx.setLineDash([]);
   for (const [instance, colour, width] of [
     [stagePointer.getHovered(), "rgba(255,0,255,0.6)", 1],
@@ -479,6 +535,45 @@ const overlays = (
       box(rect);
     }
   }
+};
+
+const boxes = new WeakMap<object, Map<number, Rect>>();
+
+const drawUndrawn = (ctx: CanvasRenderingContext2D, pixel: number) => {
+  const instance = getInspectedInstance();
+
+  if (!instance?.parent || instance.id < 0 || measureInstanceBox(instance)) {
+    return;
+  }
+
+  let byId = boxes.get(instance.movie);
+
+  if (!byId) {
+    byId = new Map();
+    boxes.set(instance.movie, byId);
+  }
+
+  let own = byId.get(instance.id);
+
+  if (!own) {
+    own = previewCharacter(instance.movie, instance.id).bounds;
+    byId.set(instance.id, own);
+  }
+
+  let matrix = IDENTITY;
+
+  for (let at: Instance | undefined = instance; at?.parent; at = at.parent) {
+    matrix = multiply([...at.matrix, ...at.translate], matrix);
+  }
+
+  const [left, top, right, bottom] = transformRect(matrix, own);
+
+  ctx.save();
+  ctx.setLineDash([3 * pixel, 3 * pixel]);
+  ctx.lineWidth = 2 * pixel;
+  ctx.strokeStyle = 'rgba(255,0,255,1)';
+  ctx.strokeRect(left, top, right - left, bottom - top);
+  ctx.restore();
 };
 
 export const getInspectedInstance = (): Instance | undefined =>
@@ -506,16 +601,31 @@ export const pointAt = (event: MouseEvent): [number, number] => {
   ];
 };
 
-const findInstanceAt = (
-  point: [number, number],
-  deep = false,
-): Instance | undefined => {
+export const findInstanceAt = (point: [number, number]): Instance | undefined => {
+  const scope = getScope();
+
   for (let index = scene.leaves.length - 1; index >= 0; index--) {
-    if (isDrawnAt(scene.leaves[index], point)) {
-      return inspectable(scene.leaves[index], deep);
+    const leaf = scene.leaves[index];
+
+    if ((!scope || isWithin(leaf.instance.path, scope.path)) && isDrawnAt(leaf, point)) {
+      const found = inspectable(leaf, scope ?? currentPlayer().root);
+
+      if (isPickable(found.path) && isPickable(leaf.instance.path)) {
+        return found;
+      }
     }
   }
   return undefined;
+};
+
+export const onStageEnter = (enter: (path: string) => void): void => {
+  stage.addEventListener("dblclick", (event) => {
+    const hit = state.movie && !view.interact ? findInstanceAt(pointAt(event)) : undefined;
+
+    if (hit) {
+      enter(hit.path);
+    }
+  });
 };
 
 const stagePointer = attachStagePointer(stage, {
@@ -526,6 +636,7 @@ const stagePointer = attachStagePointer(stage, {
   getHits: () => scene.hits,
   pointAt,
   findInstanceAt,
+  describe: getInstanceName,
   inspect: (instance) => {
     state.inspected = instance?.path;
     onInspect();

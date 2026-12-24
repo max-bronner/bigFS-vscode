@@ -636,5 +636,3 @@ export const createLivingMap = (host: LivingHost) => {
     },
   };
 };
-
-export type LivingMap = ReturnType<typeof createLivingMap>;

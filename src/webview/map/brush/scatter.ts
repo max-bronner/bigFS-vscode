@@ -1,3 +1,4 @@
+import { pickWeighted } from '../../../core/pickWeighted';
 import { createRandom, getFractalNoise, hashPoint } from '../../../game/mapgen/noise';
 import type { Random } from '../../../game/mapgen/noise';
 import { samplePoissonDisc } from '../../../game/mapgen/poisson';
@@ -138,19 +139,6 @@ export interface ScatterDabResult {
   placements: ScatterPlacement[];
   refusal?: string;
 }
-
-export const pickWeighted = <T extends { weight: number }>(rows: readonly T[], roll: number): T | undefined => {
-  const total = rows.reduce((sum, row) => sum + Math.max(row.weight, 0), 0);
-  let left = roll * total;
-
-  for (const row of rows) {
-    left -= Math.max(row.weight, 0);
-    if (left < 0) {
-      return row;
-    }
-  }
-  return rows.at(-1);
-};
 
 export const getScatterAngle = (row: Pick<ScatterRow, 'rotation' | 'degrees'>, random: Random): number => {
   if (row.rotation === 'fixed') {

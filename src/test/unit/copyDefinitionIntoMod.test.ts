@@ -13,7 +13,7 @@ const vscodeStub = {
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { copyDefinitionIntoMod } = requireWithVscode(
   vscodeStub,
-  () => require('../../features/objectGraph/copyDefinitionIntoMod') as typeof import('../../features/objectGraph/copyDefinitionIntoMod'),
+  () => require('../../services/definitions/copyDefinitionIntoMod') as typeof import('../../services/definitions/copyDefinitionIntoMod'),
 );
 /* eslint-enable @typescript-eslint/no-require-imports */
 

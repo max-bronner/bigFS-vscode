@@ -1,3 +1,5 @@
+import { l10n } from '../../../core/l10n';
+import { getHitMeshBounds, isHitMeshWellFormed } from '../aptHitMesh';
 import type { AptMovie } from '../aptMovie';
 import type { AptEdit, EditResult } from './aptEdit';
 import { AptImage } from './aptImage';
@@ -13,7 +15,8 @@ export type ButtonEdit = Extract<
       | 'removeButtonRecord'
       | 'addButtonAction'
       | 'buttonAction'
-      | 'removeButtonAction';
+      | 'removeButtonAction'
+      | 'buttonHitMesh';
   }
 >;
 
@@ -104,6 +107,29 @@ export const applyButtonEdit = (
             ? { index: edit.index, set: [edit.condition] }
             : { index: edit.index, remove: true },
       );
+      return {};
+    }
+    case 'buttonHitMesh': {
+      const button = movie.characters[edit.id];
+
+      if (button?.type !== 'button') {
+        throw new Error(`#${edit.id} is not a button`);
+      }
+      if (!isHitMeshWellFormed(edit.mesh)) {
+        throw new Error(l10n.t('The clickable area is not well formed'));
+      }
+
+      const { vertices, triangles } = edit.mesh;
+      const words = new Uint32Array(new Float32Array(vertices).buffer);
+      const indices = new Uint8Array(triangles.length * 2);
+      const view = new DataView(indices.buffer);
+
+      triangles.forEach((index, at) => view.setUint16(at * 2, index, true));
+      image.setU32(button.offset + 36, image.appendWords([...words]));
+      image.setU32(button.offset + 40, image.appendBytes(indices));
+      image.setU32(button.offset + 28, triangles.length / 3);
+      image.setU32(button.offset + 32, vertices.length / 2);
+      getHitMeshBounds(edit.mesh)?.forEach((value, index) => image.setF32(button.offset + 12 + index * 4, value));
       return {};
     }
   }

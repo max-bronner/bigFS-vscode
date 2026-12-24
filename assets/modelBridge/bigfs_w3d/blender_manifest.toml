@@ -1,0 +1,13 @@
+schema_version = "1.0.0"
+
+id = "bigfs_w3d"
+version = "1.0.0"
+name = "bigFS W3D"
+tagline = "Edit BFME II and Rise of the Witch-king W3D models with their game settings"
+maintainer = "bigFS"
+type = "add-on"
+tags = ["Import-Export", "Material", "Object"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]

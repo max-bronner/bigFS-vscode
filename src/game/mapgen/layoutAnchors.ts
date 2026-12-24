@@ -51,13 +51,12 @@ const FREE_CANDIDATES = 40;
 
 const FREE_LAYOUTS = 24;
 
-const scoreSpacing = (starts: readonly WorldPoint[]): number => {
-  const nearest = starts.map(([x, y], at) => Math.min(...starts.filter((_, other) => other !== at).map(([ox, oy]) => Math.hypot(x - ox, y - oy))));
-  const mean = nearest.reduce((sum, value) => sum + value, 0) / nearest.length;
-  const spread = Math.sqrt(nearest.reduce((sum, value) => sum + (value - mean) ** 2, 0) / nearest.length) / mean;
+const FREE_SPACING = 0.6;
 
-  return Math.min(...nearest) * Math.max(0, 1 - 3 * spread);
-};
+const FREE_RIM = 0.65;
+
+const getNearestDistance = (starts: readonly WorldPoint[]): number =>
+  Math.min(...starts.flatMap(([x, y], at) => starts.slice(0, at).map(([ox, oy]) => Math.hypot(x - ox, y - oy))));
 
 const getStartArea = (size: [number, number], margin: number, coasts: readonly CoastSide[], band: number, isSquare: boolean) => {
   const [width, height] = size;
@@ -129,6 +128,62 @@ const resolveImageKind = (layout: GeneratorSettings['layout'], symmetry: Symmetr
 
 const needsSquareArea = (kind: ImageKind, layout: GeneratorSettings['layout']) => kind === 'rotation' && layout !== 'lines';
 
+export const createImages = (
+  imageKind: ImageKind,
+  turnCount: number,
+  areaCentre: WorldPoint,
+  [halfX, halfY]: [number, number],
+  firstStart: WorldPoint | undefined,
+): Pick<LayoutAnchors, 'getImages' | 'isCanonical'> => {
+  const turns = Array.from({ length: turnCount }, (_, turn) => [Math.cos((2 * Math.PI * turn) / turnCount), Math.sin((2 * Math.PI * turn) / turnCount)]);
+  const toUnit = (x: number, y: number): [number, number] => [(x - areaCentre[0]) / halfX, (y - areaCentre[1]) / halfY];
+  const fromUnit = (u: number, v: number): WorldPoint => [areaCentre[0] + u * halfX, areaCentre[1] + v * halfY];
+  const getImages = (x: number, y: number): WorldPoint[] => {
+    switch (imageKind) {
+      case 'rotation': {
+        const [u, v] = toUnit(x, y);
+
+        return turns.map(([cos, sin]) => fromUnit(u * cos - v * sin, u * sin + v * cos));
+      }
+      case 'mirrorX':
+        return [[x, y], [2 * areaCentre[0] - x, y]];
+      case 'mirrorY':
+        return [[x, y], [x, 2 * areaCentre[1] - y]];
+      case 'mirrorDiagonal': {
+        const [u, v] = toUnit(x, y);
+
+        return [[x, y], fromUnit(v, u)];
+      }
+      default:
+        return [[x, y]];
+    }
+  };
+  const first = firstStart ? toUnit(...firstStart) : [0, 0];
+  const isCanonical = (x: number, y: number): boolean => {
+    const [u, v] = toUnit(x, y);
+
+    switch (imageKind) {
+      case 'rotation': {
+        const wedge = (2 * Math.PI) / turnCount;
+        let offset = Math.atan2(v, u) - Math.atan2(first[1], first[0]);
+
+        offset = ((((offset + wedge / 2) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - wedge / 2;
+        return (u === 0 && v === 0) || (offset >= -wedge / 2 && offset < wedge / 2);
+      }
+      case 'mirrorX':
+        return Math.sign(u) !== -Math.sign(first[0] || -1);
+      case 'mirrorY':
+        return Math.sign(v) !== -Math.sign(first[1] || -1);
+      case 'mirrorDiagonal':
+        return u - v >= 0;
+      default:
+        return true;
+    }
+  };
+
+  return { getImages, isCanonical };
+};
+
 export const planLayoutAnchors = (settings: GeneratorSettings, margin: number, lineInset = 0, options: LayoutOptions = {}): LayoutAnchors => {
   const random = createRandom(settings.seed, 1);
   const size: [number, number] = [(settings.width - 2 * settings.border) * CELL_SIZE, (settings.height - 2 * settings.border) * CELL_SIZE];
@@ -144,7 +199,6 @@ export const planLayoutAnchors = (settings: GeneratorSettings, margin: number, l
   const halfX = Math.max((area.x1 - area.x0) / 2, 1);
   const halfY = Math.max((area.y1 - area.y0) / 2, 1);
   const turns = Array.from({ length: turnCount }, (_, turn) => [Math.cos((2 * Math.PI * turn) / turnCount), Math.sin((2 * Math.PI * turn) / turnCount)]);
-  const toUnit = (x: number, y: number): [number, number] => [(x - areaCentre[0]) / halfX, (y - areaCentre[1]) / halfY];
   const fromUnit = (u: number, v: number): WorldPoint => [areaCentre[0] + u * halfX, areaCentre[1] + v * halfY];
   let starts: WorldPoint[] = [];
 
@@ -176,6 +230,7 @@ export const planLayoutAnchors = (settings: GeneratorSettings, margin: number, l
     starts = turns.map(([cos, sin]) => fromUnit(u * cos - v * sin, u * sin + v * cos));
   } else if (count >= 2) {
     const isMirrored = imageKind === 'mirrorX';
+    const spacing = isMirrored ? Infinity : Math.max(2 * margin, FREE_SPACING * Math.sqrt(((area.x1 - area.x0) * (area.y1 - area.y0)) / count) * Math.SQRT2);
     const placeFree = (wanted: number, x1: number): WorldPoint[] => {
       const placed: WorldPoint[] = [];
 
@@ -185,12 +240,19 @@ export const planLayoutAnchors = (settings: GeneratorSettings, margin: number, l
 
         for (let tries = 0; tries < FREE_CANDIDATES; tries++) {
           const candidate: WorldPoint = [area.x0 + random.next() * (x1 - area.x0), area.y0 + random.next() * (area.y1 - area.y0)];
+
+          if (Math.max(Math.abs(candidate[0] - areaCentre[0]) / halfX, Math.abs(candidate[1] - areaCentre[1]) / halfY) < FREE_RIM) {
+            continue;
+          }
           const others = isMirrored ? [...placed, ...placed.map(([px, py]): WorldPoint => [2 * areaCentre[0] - px, py])] : placed;
           const distance = Math.min(Infinity, ...others.map(([px, py]) => Math.hypot(candidate[0] - px, candidate[1] - py)), isMirrored ? 2 * (areaCentre[0] - candidate[0]) : Infinity);
 
           if (distance > bestDistance) {
             best = candidate;
             bestDistance = distance;
+          }
+          if (distance >= spacing) {
+            break;
           }
         }
         placed.push(best);
@@ -205,58 +267,17 @@ export const planLayoutAnchors = (settings: GeneratorSettings, margin: number, l
         at * 2 + 1 < count ? [point, [2 * areaCentre[0] - point[0], point[1]]] : [[areaCentre[0], point[1]]],
       );
     } else {
-      for (let tries = 0; tries < FREE_LAYOUTS; tries++) {
+      for (let tries = 0; tries < FREE_LAYOUTS && (!starts.length || getNearestDistance(starts) < spacing); tries++) {
         const layout = placeFree(count, area.x1);
 
-        if (!starts.length || scoreSpacing(layout) > scoreSpacing(starts)) {
+        if (!starts.length || getNearestDistance(layout) > getNearestDistance(starts)) {
           starts = layout;
         }
       }
     }
   }
 
-  const getImages = (x: number, y: number): WorldPoint[] => {
-    switch (imageKind) {
-      case 'rotation': {
-        const [u, v] = toUnit(x, y);
-
-        return turns.map(([cos, sin]) => fromUnit(u * cos - v * sin, u * sin + v * cos));
-      }
-      case 'mirrorX':
-        return [[x, y], [2 * areaCentre[0] - x, y]];
-      case 'mirrorY':
-        return [[x, y], [x, 2 * areaCentre[1] - y]];
-      case 'mirrorDiagonal': {
-        const [u, v] = toUnit(x, y);
-
-        return [[x, y], fromUnit(v, u)];
-      }
-      default:
-        return [[x, y]];
-    }
-  };
-  const first = starts.length ? toUnit(...starts[0]) : [0, 0];
-  const isCanonical = (x: number, y: number): boolean => {
-    const [u, v] = toUnit(x, y);
-
-    switch (imageKind) {
-      case 'rotation': {
-        const wedge = (2 * Math.PI) / turnCount;
-        let offset = Math.atan2(v, u) - Math.atan2(first[1], first[0]);
-
-        offset = ((((offset + wedge / 2) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - wedge / 2;
-        return (u === 0 && v === 0) || (offset >= -wedge / 2 && offset < wedge / 2);
-      }
-      case 'mirrorX':
-        return Math.sign(u) !== -Math.sign(first[0] || -1);
-      case 'mirrorY':
-        return Math.sign(v) !== -Math.sign(first[1] || -1);
-      case 'mirrorDiagonal':
-        return u - v >= 0;
-      default:
-        return true;
-    }
-  };
+  const { getImages, isCanonical } = createImages(imageKind, turnCount, areaCentre, [halfX, halfY], starts[0]);
 
   const coastReach = coast ? band * (coast === 'south' || coast === 'north' ? size[1] : size[0]) : 0;
   const getEdgeDistance = ([x, y]: WorldPoint) => (coast === 'south' ? y : coast === 'north' ? size[1] - y : coast === 'west' ? x : size[0] - x);

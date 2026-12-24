@@ -5,23 +5,32 @@ import { isPassable } from '../../../formats/map/mapGround';
 import { findStandingCell, labelRegions } from '../../../formats/map/mapCheck';
 import type { Place } from '../plan/planLayoutGraph';
 import type { BridgePlan } from '../plan/planBridges';
-import type { PlanGrid } from '../plan/planGrid';
-import { forEachInRamp } from '../plan/planTerraces';
+import { measureChamfer, type PlanGrid } from '../plan/planGrid';
+import { CELL_SIZE } from '../../../formats/map/mapGround';
+import type { WorldPoint } from '../layoutAnchors';
+import { forEachInDisc, forEachInRamp } from '../plan/planTerraces';
 import { DEFAULT_TERRAIN_PLAN_SETTINGS } from './terrainPlanSettings';
+import { alignFalls } from './shapeValleys';
 import { validateTerrain, type TerrainValidation, type ValidationRules } from './validateTerrain';
 import { carveHydrology, shapeRegionLakes, type CarvedHydrology } from './carveHydrology';
 import { checkWater, type WaterCheck } from './checkWater';
 import { erodeTerrain, type ErosionReport } from './erodeTerrain';
 import { flowStreams, type StreamPlan } from './flowStreams';
+import { floodSea } from './floodSea';
 import type { ResolvedSettings } from '../generationSettings';
 import { listFarmSpots, type FarmRoom } from './listFarmSpots';
 import { planMap, type MapPlan, type PlanOptions } from '../plan/planMap';
 import { checkStandingWater, outlineStandingWater } from './outlineStandingWater';
+import { listCliffShores } from './listCliffShores';
+import { pareSpikes } from './pareSpikes';
+import { weatherCliffs } from './weatherCliffs';
 import { raiseMountains } from './raiseMountains';
+import { raiseSwells } from './raiseSwells';
 import { sculptRegions, type SculptedTerrain } from './sculptRegions';
 import { getStageSeed } from '../plan/stageSeeds';
 import { listLayoutRoutes } from '../plan/planRoutes';
 import { toPlainAnchors } from '../layoutAnchors';
+import { floodSketchLakes } from '../sketch/sketchPlan';
 import { l10n } from '../../../core/l10n';
 
 export const DEFAULT_TERRAIN_RULES: ValidationRules = {
@@ -66,7 +75,7 @@ export interface TerrainOptions extends PlanOptions {
   erode?: boolean;
 }
 
-const POCKET_ROUNDS = 8;
+const POCKET_ROUNDS = 24;
 
 export const MAX_CANDIDATES = 5;
 
@@ -113,6 +122,8 @@ const generateCandidate = (settings: ResolvedSettings, rules: ValidationRules, o
       mesas![at] = 0;
     }
   });
+  const swells = plan.sketch ? undefined : raiseSwells(plan, heights, sculpted.layers, terrainSeed);
+
   const timeMountains = lap();
   const kept = Uint8Array.from(plan.terraces.merged, (value, at) => value | (mesas?.[at] ?? 0));
 
@@ -125,16 +136,47 @@ const generateCandidate = (settings: ResolvedSettings, rules: ValidationRules, o
       : erodeTerrain(heights, { grid: plan.grid, anchors: toPlainAnchors(plan.anchors), wild: sculpted.wild, kept, seed: getStageSeed(settings.seed, 'erosion') });
   const timeErosion = lap();
   const regionLakes = shapeRegionLakes(plan, getStageSeed(settings.seed, 'water'));
-  const streams = flowStreams({ plan, heights, layers: sculpted.layers, rimStyles: sculpted.rimStyles, lakeWet: regionLakes.wet, seed: getStageSeed(settings.seed, 'water') });
+
+  floodSketchLakes(plan, regionLakes);
+  const shore = floodSea(plan, getStageSeed(settings.seed, 'water'));
+
+  alignFalls(plan, heights, shore);
+  const streams = flowStreams({ plan, heights, layers: sculpted.layers, rimStyles: sculpted.rimStyles, lakeWet: regionLakes.wet, shore, seed: getStageSeed(settings.seed, 'water') });
   const timeStreams = lap();
-  const hydrology = carveHydrology(plan, heights, streams, getStageSeed(settings.seed, 'water'), { regionLakes, rimStyles: sculpted.rimStyles });
+  const hydrology = carveHydrology(plan, heights, streams, getStageSeed(settings.seed, 'water'), { regionLakes, rimStyles: sculpted.rimStyles, raised: swells?.raised });
   const timeWater = lap();
-  const waterCheck = checkWater({ grid: plan.grid, heights, water: hydrology.terraceWater, levels: plan.water.levels, ...hydrology.water });
+  let worn: Uint8Array | undefined;
+
+  if (!plan.sketch) {
+    const { width, height } = plan.grid;
+    const banks = markBanks(plan.grid, hydrology);
+
+    const fresh = { ...hydrology, seaWet: new Uint8Array(banks.length) };
+    const inland = markBanks(plan.grid, fresh);
+    const brims = markBanks(plan.grid, fresh, BRIM, BRIM);
+    const isHeld = (at: number) => !!(hydrology.decks[at] || kept[at]);
+    const isSummit = findSummit(heights, sculpted.wild, width);
+
+    worn = weatherCliffs(heights, {
+      width,
+      height,
+      cellSize: CELL_SIZE,
+      isKept: (at) => !!banks[at] || isHeld(at),
+      isUnbent: (at) => !!(inland[at] || sculpted.barriers[at]) || isHeld(at) || isSummit(at),
+      seed: terrainSeed,
+    });
+    pareSpikes(heights, width, height, (at) => !!brims[at] || isHeld(at));
+  }
+  const waterCheck = checkWater({ grid: plan.grid, heights, water: hydrology.terraceWater, levels: plan.water.levels, ...hydrology.water, falls: hydrology.falls });
   const samples = Uint16Array.from(heights, (value) => Math.min(0xffff, Math.max(0, Math.round(value / HEIGHT_STEP))));
 
-  hydrology.water.standing = outlineStandingWater(hydrology.water.standing, Float32Array.from(samples, (sample) => sample * HEIGHT_STEP), plan.grid, hydrology.seaWet);
+  const lips = hydrology.falls.map(({ flow, tiers: [top], upper }) => ({ point: top.lip, flow, surface: top.upper - 1, halfWidth: upper.halfWidth }));
+
+  hydrology.water.standing = outlineStandingWater(hydrology.water.standing, Float32Array.from(samples, (sample) => sample * HEIGHT_STEP), plan.grid, hydrology.seaWet, lips);
+  const seaBody = hydrology.water.standing.find((body) => body.kind === 'sea');
+  const cliffShores = seaBody && listCliffShores(hydrology.seaWet, Float32Array.from(samples, (sample) => sample * HEIGHT_STEP), seaBody.height, plan.grid);
   const starts = settings.players ? plan.anchors.starts : [];
-  const barriers = Uint8Array.from(sculpted.barriers, (value, at) => value | sculpted.wild[at]);
+  const barriers = Uint8Array.from(sculpted.barriers, (value, at) => value | sculpted.wild[at] | (worn?.[at] ?? 0));
   const groundInput = { width: settings.width, height: settings.height, border: settings.border, samples, verticalScale: HEIGHT_STEP, water: listGroundWater(hydrology.water) };
   const origins = settings.players ? starts : plan.anchors.starts;
   const marked = markImpassable({ ...groundInput, barriers, origins, markUnreachable: options.markUnreachable, decks: hydrology.decks });
@@ -152,6 +194,10 @@ const generateCandidate = (settings: ResolvedSettings, rules: ValidationRules, o
     walked = walkOverDecks(ground, hydrology.decks, settings.width);
   }
   const shaped = toShapedTerrain(plan, sculpted, barriers, hydrology, samples, planes, unreachable, ground, walked, rules);
+
+  shaped.cliffShores = cliffShores;
+  shaped.falls = hydrology.falls;
+  shaped.river = hydrology.nature && { nature: hydrology.nature, seed: getStageSeed(settings.seed, 'water') };
   const validation = validateTerrain(shaped, rules);
 
   validation.failures.push(...checkBridgeLandings(walked, hydrology.terraceWater.bridges, origins), ...checkStandingWater(hydrology.water.standing));
@@ -196,6 +242,36 @@ const generateCandidate = (settings: ResolvedSettings, rules: ValidationRules, o
     candidate: options.candidate ?? 0,
     timings: { plan: timePlan, sculpt: timeSculpt, mountains: timeMountains, erosion: timeErosion, streams: timeStreams, water: timeWater, passability: timePassability },
   };
+};
+
+const SUMMIT_REACH = 4;
+
+const findSummit = (heights: Float32Array, wild: Uint8Array, width: number): ((at: number) => boolean) => {
+  const summit = heights.reduce((best, value, at) => (wild[at] && value > (heights[best] ?? -Infinity) ? at : best), -1);
+
+  return (at) => summit >= 0 && Math.abs((at % width) - (summit % width)) <= SUMMIT_REACH && Math.abs(Math.floor(at / width) - Math.floor(summit / width)) <= SUMMIT_REACH;
+};
+
+const RIVER_BANK = 40;
+const FALL_BANK = 60;
+const BRIM = 12;
+const LAKE_BANK = 3;
+const SEA_BANK = 1;
+
+const markBanks = (grid: PlanGrid, { water, falls, lakeWet, seaWet }: CarvedHydrology, riverBank = RIVER_BANK, fallBank = FALL_BANK): Uint8Array => {
+  const { width, height } = grid;
+  const toLake = measureChamfer(lakeWet, width, height, 1);
+  const toSea = measureChamfer(seaWet, width, height, 1);
+  const banks = Uint8Array.from(lakeWet, (_, at) => (toLake[at] <= LAKE_BANK || toSea[at] <= SEA_BANK ? 1 : 0));
+  const mark = (point: WorldPoint, radius: number) => forEachInDisc(grid, point, radius, (at) => (banks[at] = 1));
+
+  for (const { lines } of water.ribbons) {
+    for (const { a, b } of lines) {
+      mark([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], Math.hypot(b[0] - a[0], b[1] - a[1]) / 2 + riverBank);
+    }
+  }
+  falls.forEach(({ tiers, upper }) => tiers.forEach(({ lip }) => mark(lip, upper.halfWidth + fallBank)));
+  return banks;
 };
 
 const EDGE_BAND = 6;
@@ -362,7 +438,7 @@ const toShapedTerrain = (
       water: water.seas.length ? 'coast' : water.lakes.length ? 'lakes' : 'none',
       forests: settings.archetype.forests?.level ?? DEFAULT_TERRAIN_PLAN_SETTINGS.forests,
       denseWoods: settings.archetype.forests?.denseWoods ?? DEFAULT_TERRAIN_PLAN_SETTINGS.denseWoods,
-      hasRiver: water.courses.length > 0,
+      hasRiver: water.courses.some(({ kind }) => kind === 'river'),
       layers: settings.layers,
       mountains: settings.mountains,
       crossingKind: settings.crossingKind,
@@ -398,5 +474,6 @@ const toShapedTerrain = (
     hasNaturalDetails: true,
     hasRouteTrails: settings.trails,
     sea: hydrology.seaWet,
+    sketch: plan.sketch,
   };
 };

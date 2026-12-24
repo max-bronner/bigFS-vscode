@@ -5,9 +5,9 @@ export type WaterLook = Pick<MapStandingWater, 'uvScrollSpeed' | 'additiveBlend'
 
 export type WaterLookKind = 'lake' | 'river' | 'stream' | 'sea';
 
-const look = (fxShader: string, depthColors = 'LUTDepthTint.tga', skyTexture = 'SkyEnv.tga', bumpTexture = 'WaterRippleBump.tga'): WaterLook => ({
+const look = (fxShader: string, depthColors = 'LUTDepthTint.tga', skyTexture = 'SkyEnv.tga', bumpTexture = 'WaterRippleBump.tga', additiveBlend = false): WaterLook => ({
   uvScrollSpeed: Math.fround(0.06),
-  additiveBlend: false,
+  additiveBlend,
   bumpTexture,
   skyTexture,
   fxShader,
@@ -33,6 +33,7 @@ export const WATER_LOOKS = {
   morgul: look('Wtr_MMorgul.W3D', 'LUTMirkwood.tga', 'SkyEnv7.tga'),
   mordor: look('Wtr_Ettenmoors.W3D'),
   gondorSea: look('Wtr_Gondor.W3D', 'LUTDepthTint.tga', 'SkyEnv4.tga', 'WaterRippleBump1.tga'),
+  harlindonSea: look('WaterPlanePCA.W3D', 'WtrDepth_Harlindon.tga', 'SkyEnv.tga', 'WaterRippleBump1.tga', true),
 } as const satisfies Record<string, WaterLook>;
 
 export type WaterLookName = keyof typeof WATER_LOOKS;
@@ -45,4 +46,27 @@ export const pickWaterLook = (seed: number, biomeId: string, kind: WaterLookKind
   const name = names.length ? names[hashPoint(salt, biomeKey, seed ^ 0x3a7e) % names.length] : FALLBACK_LOOK;
 
   return WATER_LOOKS[name];
+};
+
+const FLOW_WIDTHS: readonly [number, number] = [50, 260];
+const FLOW_SPEEDS: readonly [number, number] = [0.15, 0.04];
+
+const HIGH_WATER_RISE = 150;
+const HIGH_WATER_GAIN = 0.5;
+
+const LAKE_SPEEDS: readonly [number, number] = [0.025, 0.045];
+const SEA_SPEED = 0.06;
+
+export const getFlowSpeed = (kind: WaterLookKind, width: number, rise: number, share: number): number => {
+  if (kind === 'sea') {
+    return Math.fround(SEA_SPEED);
+  }
+  if (kind === 'lake') {
+    return Math.fround(LAKE_SPEEDS[0] + (LAKE_SPEEDS[1] - LAKE_SPEEDS[0]) * share);
+  }
+  const widening = Math.min(1, Math.max(0, (width - FLOW_WIDTHS[0]) / (FLOW_WIDTHS[1] - FLOW_WIDTHS[0])));
+  const speed = FLOW_SPEEDS[0] + (FLOW_SPEEDS[1] - FLOW_SPEEDS[0]) * widening;
+  const height = 1 + HIGH_WATER_GAIN * Math.min(1, Math.max(0, rise / HIGH_WATER_RISE));
+
+  return Math.fround(speed * height * (0.85 + 0.3 * share));
 };

@@ -3,11 +3,11 @@ import { PERCENT_LIMITS } from '../../game/objects/fieldLimits';
 import type { FieldLimits } from '../../game/objects/fieldLimits';
 import { readColorText, readCoordText, writeColorText, writeCoordText } from '../../game/objects/fieldValueText';
 import { validateFieldValue } from '../../game/objects/validateFieldValue';
-import { formatColorHex } from '../../formats/ini/sageIniColors';
 import type { ColorValue } from '../../formats/ini/sageIniColors';
 import { l10n } from '../../core/l10n';
 import { createFieldControl } from '../shared/createFieldControl';
 import { element } from '../shared/element';
+import { createColourPicker } from '../shared/createColourPicker';
 
 export interface FieldControlField {
   keyword: string;
@@ -20,6 +20,7 @@ export interface GraphFieldControlOptions {
   write: (value: string) => void;
   focusKey: string;
   label: string;
+  onPopoverClose?: () => void;
 }
 
 export const isRepeatedEdit = (input: FieldInput): boolean => input.kind === 'flags';
@@ -150,26 +151,21 @@ const createNumberControl = (field: FieldControlField, input: Extract<FieldInput
 
 const createColorControl = (field: FieldControlField, value: ColorValue, hasAlpha: boolean, options: GraphFieldControlOptions, error: HTMLElement) => {
   const validation = createValidation({ kind: 'color', hasAlpha }, error, options.write);
-  const picker = element('input', undefined, 'field-picker');
   const text = element('input', undefined, 'field-channels');
-  const parts: HTMLElement[] = [picker, text];
-  const alpha = hasAlpha ? element('input', undefined, 'field-slider') : undefined;
-  const fromPicker = () => {
-    const hex = picker.value;
-    const channel = (at: number) => parseInt(hex.slice(at, at + 2), 16) / 255;
+  const picker = createColourPicker({
+    value: value.color,
+    label: l10n.t('{0}, colour picker', options.label),
+    hasAlpha,
+    shouldCommitOnClose: true,
+    onInput: (colour) => {
+      text.value = writeColorText(field.value, value, { ...colour, alpha: hasAlpha ? colour.alpha : value.color.alpha });
+      validation.show(text.value);
+    },
+    onChange: () => validation.commit(text.value),
+    onClose: options.onPopoverClose,
+  });
 
-    return writeColorText(field.value, value, { red: channel(1), green: channel(3), blue: channel(5), alpha: alpha ? Number(alpha.value) / 255 : value.color.alpha });
-  };
-
-  picker.type = 'color';
-  picker.value = formatColorHex(value.color).slice(0, 7);
-  picker.dataset.focus = `${options.focusKey}:picker`;
-  picker.setAttribute('aria-label', l10n.t('{0}, colour picker', options.label));
-  picker.oninput = () => {
-    text.value = fromPicker();
-    validation.show(text.value);
-  };
-  picker.onchange = () => validation.commit(fromPicker());
+  picker.element.dataset.focus = `${options.focusKey}:picker`;
   text.type = 'text';
   text.spellcheck = false;
   text.value = field.value;
@@ -178,23 +174,7 @@ const createColorControl = (field: FieldControlField, value: ColorValue, hasAlph
   text.setAttribute('aria-label', options.label);
   text.oninput = () => validation.show(text.value);
   text.onchange = () => validation.commit(text.value);
-  if (alpha) {
-    alpha.type = 'range';
-    alpha.min = '0';
-    alpha.max = '255';
-    alpha.step = '1';
-    alpha.value = String(Math.round(value.color.alpha * 255));
-    alpha.dataset.focus = `${options.focusKey}:alpha`;
-    alpha.title = l10n.t('Opacity');
-    alpha.setAttribute('aria-label', l10n.t('{0}, opacity', options.label));
-    alpha.oninput = () => {
-      text.value = fromPicker();
-      validation.show(text.value);
-    };
-    alpha.onchange = () => validation.commit(fromPicker());
-    parts.splice(1, 0, alpha);
-  }
-  return createFrame(parts, error, 'field-colour');
+  return createFrame([picker.element, text], error, 'field-colour');
 };
 
 const createCoordControl = (field: FieldControlField, options: GraphFieldControlOptions, error: HTMLElement) => {

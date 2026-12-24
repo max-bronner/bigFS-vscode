@@ -19,13 +19,13 @@ import type { SageIniIndex } from '../../services/ini/sageIniIndex';
 import { createParseCache } from '../../services/ini/workspaceText';
 import { addAbilityRecipe } from './addAbilityRecipe';
 import { addUpgradeRecipe } from './addUpgradeRecipe';
-import { copyDefinitionIntoMod } from './copyDefinitionIntoMod';
-import type { CopyOutcome } from './copyDefinitionIntoMod';
-import { createDefinition, findDefinitionKeyword } from './createDefinition';
-import { renameNode } from './graphClipboard';
-import type { GraphTextServices } from './graphClipboard';
+import { copyDefinitionIntoMod } from '../../services/definitions/copyDefinitionIntoMod';
+import type { CopyOutcome } from '../../services/definitions/copyDefinitionIntoMod';
+import { createDefinition, findDefinitionKeyword } from '../../services/definitions/createDefinition';
+import { renameNode } from './graphNodeEdits';
+import type { DefinitionEditServices } from '../../services/definitions/definitionEdits';
 import { readModView } from './modView';
-import { ownNodeFile } from './ownFile';
+import { ownNodeFile } from './graphNodeEdits';
 
 export interface ObjectEditRequest extends ObjectEditCall {
   quiet?: boolean;
@@ -78,7 +78,7 @@ export const registerObjectEditCommand = (
     }
 
     const parses = createParseCache(documents);
-    const services: GraphTextServices = {
+    const services: DefinitionEditServices = {
       archives,
       gameView,
       index,
@@ -122,6 +122,7 @@ export const registerObjectEditCommand = (
       built = reading.built;
     }
 
+    const drawn = call.object ? built : undefined;
     const node = definitionId ?? built.graph.nodes[0]?.id;
     const isDrawn = (id: string | undefined) => built.graph.nodes.some((each) => each.id === id);
     const notOnGraph = () =>
@@ -139,7 +140,7 @@ export const registerObjectEditCommand = (
         return toAnswer(
           await copyDefinitionIntoMod(
             services,
-            built,
+            drawn,
             from,
             call.rewire ? { node: definitionId, name: call.name } : { source: { namespace: call.kind ?? '', name: call.definition ?? '' }, name: call.name },
           ),
@@ -154,7 +155,7 @@ export const registerObjectEditCommand = (
         const keyword = findDefinitionKeyword(await documents.getSchema(), call.kind ?? '');
 
         return keyword
-          ? toAnswer(await createDefinition(services, built, from, { keyword, name: call.name ?? '' }))
+          ? toAnswer(await createDefinition(services, drawn, from, { keyword, name: call.name ?? '' }))
           : { error: vscode.l10n.t('{0} is not a definition the game reads at the top of a file', call.kind ?? '') };
       }
     }

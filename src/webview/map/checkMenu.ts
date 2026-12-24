@@ -6,10 +6,11 @@ export interface CheckMenuItem {
   isRadio?: boolean;
   isDisabled?: boolean;
   isSeparated?: boolean;
+  keepsOpen?: boolean;
   onSelect(): void;
 }
 
-export type CheckMenuPlacement = 'below' | 'above';
+export type CheckMenuPlacement = 'below' | 'below-end' | 'above';
 
 export interface CheckMenu {
   readonly element: HTMLElement;
@@ -36,6 +37,7 @@ export const createCheckMenu = (
   list.setAttribute('aria-label', label);
   list.hidden = true;
   wrapper.append(button, list);
+  wrapper.addEventListener('click', (event) => event.preventDefault());
 
   const getItems = () => Array.from(list.querySelectorAll<HTMLButtonElement>('[role^=menuitem]'));
   const render = (focusAt?: number) => {
@@ -61,7 +63,7 @@ export const createCheckMenu = (
             return;
           }
           item.onSelect();
-          if (item.isChecked === undefined) {
+          if (item.isChecked === undefined && !item.keepsOpen) {
             close();
             button.focus();
           } else {

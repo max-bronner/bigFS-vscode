@@ -123,7 +123,7 @@ suite('Map object particles', () => {
     const viewProjection = getViewProjection(camera, 16 / 9);
     const planes = getFrustumPlanes(viewProjection);
     const eye = getEye(camera) as Vec3;
-    const at = (index: number, origin: Vec3): PlacedParticles => ({ index, system: 'Smoke', origin });
+    const at = (index: number, origin: Vec3): PlacedParticles => ({ index, system: 'Smoke', origin, turn: 0 });
     const never = () => false;
 
     test('only those in the view and within reach of the eye run, the nearest first', () => {

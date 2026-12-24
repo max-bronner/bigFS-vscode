@@ -1,7 +1,8 @@
+import { dot, normalize, type Vec3 } from '../../core/vec3';
 import type { MapLight } from '../../formats/map/mapFile';
 import { l10n } from '../../core/l10n';
 
-export type Vec3 = [number, number, number];
+export type { Vec3 };
 
 export interface DirectionalLight {
   direction: Vec3;
@@ -29,12 +30,6 @@ export const MACRO_REPEAT = 320;
 const finite = (value: number | undefined, fallback: number): number =>
   value !== undefined && Number.isFinite(value) ? value : fallback;
 
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const normalize = (v: Vec3): Vec3 => {
-  const length = Math.hypot(v[0], v[1], v[2]);
-
-  return length > 0 ? [v[0] / length, v[1] / length, v[2] / length] : [0, 0, 0];
-};
 
 export const getDefaultTimeOfDay = (stored: number | undefined): number =>
   stored !== undefined && Number.isInteger(stored) && stored >= 1 && stored <= 4 ? stored : 2;

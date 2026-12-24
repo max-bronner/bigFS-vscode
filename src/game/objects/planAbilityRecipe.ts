@@ -171,7 +171,7 @@ const fillSlot = (
   return slot === undefined ? undefined : { line: endLine, text: `${indent}${slot} = ${button}`, slot };
 };
 
-const planBlocks = (target: CopyTarget, block: readonly string[]): FileEdit => {
+export const planBlocks = (target: CopyTarget, block: readonly string[]): FileEdit => {
   if (target.kind === 'append') {
     return { kind: 'edit', uri: target.uri, version: target.version, edit: planAppend(target.lines, block) };
   }

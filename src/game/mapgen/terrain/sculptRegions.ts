@@ -1,5 +1,5 @@
 import { CELL_SIZE } from '../../../formats/map/mapGround';
-import { getValueNoise } from '../noise';
+import { getFractalNoise, getValueNoise, smoothstep } from '../noise';
 import type { FarmZone } from '../farmZones';
 import { BANK_WIDTH } from '../plan/planLayoutGraph';
 import { measureChamfer, measureSignedDistance } from '../plan/planGrid';
@@ -11,12 +11,29 @@ import type { MapPlan } from '../plan/planMap';
 import { getEdgeKey } from '../plan/planRegions';
 
 const CLIFF_FALL: [number, number] = [14, 30];
-const BROKEN_FALL: [number, number] = [10, 60];
+const BROKEN_FALL: [number, number] = [12, 30];
 
 const BANK_GRADIENT = 0.75;
 
 const RAMP_FLARE = 0.45;
-const RAMP_WANDER = 12;
+const RAMP_WANDER = 20;
+
+const RAMP_BEND = 26;
+const RAMP_SAG = 0.13;
+const RAMP_CANT = 7;
+const RAMP_ROLL = 2.6;
+const RAMP_ROLL_SCALE = 75;
+
+const RAMP_END_WANDER = 17;
+const RAMP_END_SCALE = 70;
+const RAMP_EASE = 0.38;
+
+const FLANK_GRADIENTS: [number, number] = [0.32, 0.95];
+const FLANK_SCALE = 130;
+
+const CUT_REACH = 110;
+
+const WALKED_FLANK = 0.6;
 
 const getRampHalfWidth = (ramp: { width: number; length: number; centre: readonly [number, number] }, along: number, side: number): number => {
   const end = Math.min(1, Math.abs((2 * along) / Math.max(1, ramp.length)));
@@ -24,6 +41,25 @@ const getRampHalfWidth = (ramp: { width: number; length: number; centre: readonl
   return (ramp.width / 2) * (1 + RAMP_FLARE * end * end) + RAMP_WANDER * (getValueNoise(along, side * 977 + ramp.centre[0], 90, Math.round(ramp.centre[1])) - 0.5) * 2;
 };
 
+
+const getRampBend = (ramp: { length: number; centre: readonly [number, number] }, along: number): number => {
+  const share = Math.min(1, Math.max(0, 0.5 + along / ramp.length));
+
+  return Math.sin(Math.PI * share) * RAMP_BEND * (getValueNoise(ramp.centre[0], ramp.centre[1], 37, 0x2be) - 0.5) * 2;
+};
+
+const getRampClimb = (ramp: { width: number; length: number; centre: readonly [number, number] }, climb: number, along: number, across: number): number => {
+  const wander = (getValueNoise(across, Math.sign(along) * 331, RAMP_END_SCALE, 0x5ad ^ Math.round(ramp.centre[0])) - 0.5) * 2 * RAMP_END_WANDER * Math.min(1, (4 * Math.abs(along)) / ramp.length);
+  const even = Math.min(1, Math.max(0, 0.5 + (along + wander) / (ramp.length - 2 * RAMP_END_WANDER)));
+  const share = even - (RAMP_EASE * Math.sin(2 * Math.PI * even)) / (2 * Math.PI);
+  const own = (salt: number) => (getValueNoise(ramp.centre[0], ramp.centre[1], 37, salt) - 0.5) * 2;
+  const free = Math.sin(Math.PI * even);
+  const side = (2 * across) / ramp.width;
+  const sag = free * RAMP_SAG * (own(0x5a9) * 0.7 + (getValueNoise(along, across, ramp.length * 0.45, 0x5aa ^ Math.round(ramp.centre[0])) - 0.5) * 1.3);
+  const roll = (getFractalNoise(along, across, RAMP_ROLL_SCALE, 0x5ab ^ Math.round(ramp.centre[1]), 2) - 0.5) * 2 * RAMP_ROLL;
+
+  return climb * (share + sag) + free * (own(0x5ac) * RAMP_CANT * side + roll);
+};
 
 const LEDGE: [number, number] = [36, 56];
 const STEP_FALL = 12;
@@ -39,10 +75,9 @@ const RIM_CALM = 50;
 const RAMP_CALM = 60;
 const PAD_CALM = 80;
 
+const RAMP_FLAT = 20;
+
 const WATER_CALM = 200;
-
-
-
 
 export interface SculptedTerrain {
   heights: Float32Array;
@@ -166,9 +201,11 @@ export const sculptRegions = (plan: MapPlan, layerHeights: readonly number[], re
       const part = layer - 1 - ramp.lower;
 
       if (part >= 0 && part < ramp.rise) {
-        forEachInRamp(grid, ramp, (ramp.width / 2) * RAMP_FLARE + RAMP_WANDER, (at, along, across) => {
+        forEachInRamp(grid, ramp, (ramp.width / 2) * RAMP_FLARE + RAMP_WANDER + RAMP_BEND, (at, along, off) => {
+          const across = off - getRampBend(ramp, along);
+
           if (Math.abs(across) <= getRampHalfWidth(ramp, along, Math.sign(across)) && Math.abs(along) <= ramp.length / 2) {
-            rise[at] = step * Math.min(1, Math.max(0, (0.5 + along / ramp.length) * ramp.rise - part));
+            rise[at] = part ? 0 : getRampClimb(ramp, layerHeights[ramp.lower + ramp.rise] - layerHeights[ramp.lower], along, across);
             barriers[at] = 0;
           }
         });
@@ -181,20 +218,29 @@ export const sculptRegions = (plan: MapPlan, layerHeights: readonly number[], re
 
   for (const ramp of routes.ramps) {
     const top = layerHeights[ramp.lower + ramp.rise] - layerHeights[ramp.lower];
-    const flank = top / BANK_GRADIENT;
+    const flank = top / FLANK_GRADIENTS[0];
 
-    forEachInRamp(grid, ramp, flank + (ramp.width / 2) * RAMP_FLARE + RAMP_WANDER, (at, along, across) => {
+    forEachInRamp(grid, ramp, flank + (ramp.width / 2) * RAMP_FLARE + RAMP_WANDER + RAMP_BEND, (at, along, off) => {
+      const across = off - getRampBend(ramp, along);
       const side = Math.abs(across) - getRampHalfWidth(ramp, along, Math.sign(across));
 
       if (side <= 0 || Math.abs(along) > ramp.length / 2) {
         return;
       }
-      const incline = layerHeights[ramp.lower] + top * Math.min(1, Math.max(0, 0.5 + along / ramp.length));
-      const bank = incline - side * BANK_GRADIENT;
+      const edge = Math.sign(across) * getRampHalfWidth(ramp, along, Math.sign(across));
+      const incline = layerHeights[ramp.lower] + getRampClimb(ramp, top, along, edge);
+      const [x, y] = grid.toWorld(at % width, Math.floor(at / width));
+      const gradient = FLANK_GRADIENTS[0] + (FLANK_GRADIENTS[1] - FLANK_GRADIENTS[0]) * getFractalNoise(x, y, FLANK_SCALE, seed ^ 0xf1a, 2);
+      const bank = incline - side * gradient;
 
-      if (bank > heights[at] + 1) {
+      const shoulder = incline + side * gradient;
+
+      if (heights[at] > shoulder + 1 && !isWild[at] && side < CUT_REACH) {
+        heights[at] = shoulder + (heights[at] - shoulder) * smoothstep(CUT_REACH * 0.6, CUT_REACH, side);
+        barriers[at] = gradient > WALKED_FLANK ? 1 : 0;
+      } else if (bank > heights[at] + 1) {
         heights[at] = bank;
-        barriers[at] = 1;
+        barriers[at] = gradient > WALKED_FLANK ? 1 : 0;
       }
     });
   }
@@ -206,7 +252,11 @@ export const sculptRegions = (plan: MapPlan, layerHeights: readonly number[], re
     });
 
   for (const ramp of routes.ramps) {
-    forEachInRamp(grid, ramp, RAMP_CALM, (at) => (level[at] = 0));
+    forEachInRamp(grid, ramp, RAMP_CALM * 2, (at, along, across) => {
+      const distance = Math.hypot(Math.max(0, Math.abs(along) - ramp.length / 2), Math.max(0, Math.abs(across) - ramp.width / 2));
+
+      level[at] = Math.min(level[at], Math.max(0, (distance - RAMP_FLAT) / (RAMP_CALM * 1.6)));
+    });
   }
   roles.starts.forEach((start) => calm(start, rules.castleRadius + PAD_MARGIN));
   farms.forEach((farm) => calm(farm.centre, farm.radius, 0.4));

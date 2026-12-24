@@ -5,14 +5,14 @@ export const MAX_PRESETS = 100;
 
 export const MAX_PRESET_NAME = 60;
 
-export type PresetSettings = Pick<PanelSettings, 'archetype' | 'symmetry' | 'options' | 'biomes'>;
+export type PresetSettings = Pick<PanelSettings, 'archetype' | 'symmetry' | 'options' | 'biomes' | 'sketch'>;
 
 export interface GeneratorPreset {
   name: string;
   settings: PresetSettings;
 }
 
-const toPresetSettings = ({ archetype, symmetry, options, biomes }: PanelSettings): PresetSettings => ({ archetype, symmetry, options, biomes });
+const toPresetSettings = ({ archetype, symmetry, options, biomes, sketch }: PanelSettings): PresetSettings => ({ archetype, symmetry, options, biomes, ...(sketch ? { sketch } : {}) });
 
 const preset = (name: string, settings: Partial<PresetSettings>): GeneratorPreset => {
   const read = readPanelSettings({ ...DEFAULT_PANEL_SETTINGS, ...settings });

@@ -8,7 +8,7 @@ import {
   writeRu,
 } from './aptGeometry';
 import type { DatLocation } from './aptGeometry';
-import type { RuRun } from './aptGeometry';
+import type { RuRun, TextureBox } from './aptGeometry';
 import { parseAptMovie } from './aptMovie';
 import { applyAptEdit } from './writer/applyAptEdit';
 import type { AptImage } from './writer/aptImage';
@@ -46,6 +46,35 @@ export const setShapeGeometry = (
       new TextEncoder().encode(writeRu(runs)),
     ],
   ]);
+};
+
+export const addPictureShape = (
+  image: AptImage,
+  movieOffset: number,
+  name: string,
+  picture: number,
+  [left, top, right, bottom]: TextureBox,
+): { id: number; files: Map<string, Uint8Array> } => {
+  const width = right - left;
+  const height = bottom - top;
+
+  if (parseAptMovie(image.bytes, movieOffset).characters[picture]?.type !== 'image') {
+    throw new Error(l10n.t('#{0} is not an image', picture));
+  }
+  if (![left, top, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || width > MAX_TEXTURE || height > MAX_TEXTURE) {
+    throw new Error(l10n.t('An image is 1 to {0} pixels a side', MAX_TEXTURE));
+  }
+
+  const id = applyAptEdit(image, movieOffset, { kind: 'addCharacter', type: 'shape' }).character!;
+  const files = setShapeGeometry(image, movieOffset, name, id, [
+    {
+      style: { kind: 'texture', color: [255, 255, 255, 255], character: picture, transform: [1, 0, 0, 1, left, top] },
+      triangles: [0, 0, width, 0, 0, height, width, 0, width, height, 0, height],
+      lines: [],
+    },
+  ]);
+
+  return { id, files };
 };
 
 export const addTexture = (

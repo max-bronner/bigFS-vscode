@@ -26,6 +26,7 @@ import {
 import { MAX_SIDES } from './mapSides';
 import { addWaterEdit, toWaterSplices, type WaterDraft, type WaterEdit } from './mapWaterEdit';
 import { getCornerFlags, getRoadPointProperties, ROAD_END, ROAD_START, withEndCap, type RoadCorner } from './mapRoads';
+import { toScriptSplices, type ScriptEdit } from './mapScriptEdit';
 import { l10n } from '../../core/l10n';
 import { joinBytes } from '../../core/joinBytes';
 
@@ -97,6 +98,7 @@ type MapEditBody =
       name: string;
       owner: string;
       singleton?: boolean;
+      units?: { template: string; count: number }[];
     }
   | {
       kind: 'sideAdd';
@@ -129,6 +131,7 @@ type MapEditBody =
   | { kind: 'areaAdd'; name: string; points: [number, number][] }
   | { kind: 'areaDelete'; index: number }
   | { kind: 'scriptActive'; at: number; active: boolean }
+  | ScriptEdit
   | {
       kind: 'scriptRename';
       target: Exclude<ScriptNameKind, 'path'>;
@@ -293,6 +296,7 @@ interface MapDraft {
   readonly deletedTeams: Set<number>;
   positions: { added: number; isNewList: boolean } | undefined;
   readonly scriptNames: Map<number, MapSplice>;
+  readonly scripts: ScriptEdit[];
   nextUniqueNumber: number | undefined;
   terrain: MapTerrain | undefined;
   readonly water: WaterDraft;
@@ -314,6 +318,7 @@ const createDraft = (map: MapFile): MapDraft => ({
   deletedTeams: new Set(),
   positions: undefined,
   scriptNames: new Map(),
+  scripts: [],
   nextUniqueNumber: undefined,
   terrain: undefined,
   water: {},
@@ -719,11 +724,50 @@ const addTeam = (draft: MapDraft, edit: EditOf<'teamAdd'>): void => {
   if (!listSideEntries(draft).some((entries) => readPlayerName(entries) === edit.owner)) {
     throw new Error(l10n.t('No player is called {0}', edit.owner));
   }
-  draft.addedTeams.push([
-    { key: 'teamName', keyIndex: internName(draft, 'teamName'), value: { type: 'string', value: name } },
-    { key: 'teamOwner', keyIndex: internName(draft, 'teamOwner'), value: { type: 'string', value: edit.owner } },
-    { key: 'teamIsSingleton', keyIndex: internName(draft, 'teamIsSingleton'), value: { type: 'bool', value: edit.singleton === true } },
-  ]);
+  const entries: [string, DictValue][] = [
+    ['teamName', { type: 'string', value: name }],
+    ['teamOwner', { type: 'string', value: edit.owner }],
+    ['teamIsSingleton', { type: 'bool', value: edit.singleton === true }],
+    ...(edit.units ? listTeamUnitEntries(edit.units) : []),
+  ];
+
+  draft.addedTeams.push(entries.map(([key, value]) => ({ key, keyIndex: internName(draft, key), value })));
+};
+
+const TEAM_UNIT_SLOTS = 7;
+
+const listTeamUnitEntries = (units: NonNullable<EditOf<'teamAdd'>['units']>): [string, DictValue][] => {
+  if (!units.length || units.length > TEAM_UNIT_SLOTS) {
+    throw new Error(l10n.t('A team holds one to {0} kinds of unit', TEAM_UNIT_SLOTS));
+  }
+  for (const { template, count } of units) {
+    if (typeof template !== 'string' || !template.trim() || !Number.isInteger(count) || count < 1 || count > 999) {
+      throw new Error(l10n.t('Each kind of unit needs a template and a count of 1 to 999'));
+    }
+  }
+
+  const int = (value: number): DictValue => ({ type: 'int', value });
+  const text = (value: string): DictValue => ({ type: 'string', value });
+
+  return [
+    ['teamProductionPriority', int(0)],
+    ...Array.from({ length: TEAM_UNIT_SLOTS }, (_, at): [string, DictValue][] => [
+      [`teamUnitMaxCount${at + 1}`, int(units[at]?.count ?? 0)],
+      [`teamUnitMinCount${at + 1}`, int(units[at]?.count ?? 0)],
+    ]).flat(),
+    ['teamDescription', text('')],
+    ['teamMaxInstances', int(1)],
+    ['teamProductionPrioritySuccessIncrease', int(0)],
+    ['teamProductionPriorityFailureDecrease', int(0)],
+    ['teamInitialIdleSeconds', int(0)],
+    ['teamExecutesActionsOnCreate', { type: 'bool', value: false }],
+    ['teamDestroyedThreshold', { type: 'real', value: 0.5 }],
+    ...units.flatMap(({ template }, at): [string, DictValue][] => [
+      [`teamUnitType${at + 1}`, text(template.trim())],
+      [`teamUnitUpgradeList${at + 1}`, text('')],
+      [`teamUnitExperienceLevel${at + 1}`, int(1)],
+    ]),
+  ];
 };
 
 const requireTeamsRead = (map: MapFile): MapChunk => {
@@ -996,6 +1040,12 @@ const addEdit = (draft: MapDraft, edit: Exclude<MapEdit, { kind: 'batch' }>): vo
     case 'mpPositions':
       fillPositions(draft, edit);
       return;
+    case 'scriptSet':
+    case 'scriptInsert':
+    case 'scriptDelete':
+    case 'scriptMove':
+      draft.scripts.push(edit);
+      return;
     case 'scriptRename':
       renameInScripts(draft, edit);
       return;
@@ -1044,7 +1094,11 @@ const writeObjectPayload = (object: AddedObject): Uint8Array =>
 
 const toSplices = (draft: MapDraft): MapSplice[] => {
   const { map } = draft;
-  const splices: MapSplice[] = [...draft.fixed.values(), ...draft.scriptNames.values()];
+  const splices: MapSplice[] = [
+    ...draft.fixed.values(),
+    ...draft.scriptNames.values(),
+    ...toScriptSplices({ map, names: map.names, intern: (name) => internName(draft, name) }, draft.scripts),
+  ];
   const appended: Uint8Array[] = [];
 
   for (const { dict, entries } of draft.dicts.values()) {

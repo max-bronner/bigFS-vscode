@@ -20,7 +20,7 @@ import {
   getPcaGate,
   getPcaOpacity,
   getPcaUniforms,
-  listPcaWaveLines,
+  listPcaWaveSegments,
   readPcaMaterial,
   type FxMaterialSource,
   type GerstnerWave,
@@ -270,34 +270,32 @@ suite('3D waves (PCA water)', () => {
       waveTexture: 'wave.tga',
       pcaWave,
     });
-    const bed = (_x: number, y: number) => y;
 
-    test('only enablePcaWave lines of two points or more open it, turned to face the lower bed', () => {
-      const lines = listPcaWaveLines(
-        [wave([[0, 0], [200, 0]], 1), wave([[200, 0], [0, 0]], 1, 60), wave([[0, 0], [200, 0]], 0), wave([[5, 5]], 1), wave([], 1)],
-        bed,
-      );
+    test('each pair of points of an enablePcaWave line is a segment, its waves coming from the right of the way it was drawn', () => {
+      const segments = listPcaWaveSegments([
+        wave([[0, 0], [200, 0], [200, 100]], 1),
+        wave([[200, 0], [0, 0]], 1),
+        wave([[0, 0], [200, 0]], 0),
+        wave([[5, 5]], 1),
+        wave([[0, 0], [Number.NaN, 0]], 1),
+      ]);
 
-      assert.strictEqual(lines.length, 2);
-      for (const line of lines) {
-        near(line.seaward, [0, -1], 1e-12);
-        assert.strictEqual(line.radius, 100);
-      }
-      assert.deepStrictEqual(lines.map((line) => line.depthLimit), [40, 60]);
+      assert.deepStrictEqual(segments.map(({ middle, radius }) => [...middle, radius]), [[100, 0, 100], [200, 50, 50], [100, 0, 100]]);
+      near(segments.flatMap(({ seaward }) => seaward), [0, -1, 1, 0, 0, 1], 1e-12);
     });
 
-    test('a vertex takes the nearest point of a line within its radius; beyond every radius the gate is closed', () => {
-      const lines = listPcaWaveLines([wave([[0, 0], [200, 0]], 1), wave([[0, 300], [0, 500]], 1, 30)], bed);
-      const inside = getPcaGate(lines, 50, -40);
-      const nearer = getPcaGate(lines, 20, 320);
-      const outside = getPcaGate(lines, 1000, 1000);
+    test('a vertex takes the segment whose middle is nearest, open only within half its length and under water less than 100 deep', () => {
+      const segments = listPcaWaveSegments([wave([[0, 0], [200, 0]], 1), wave([[0, 300], [0, 500]], 1, 30)]);
+      const inside = getPcaGate(segments, 50, -40, 20);
 
-      assert.deepStrictEqual(inside, { reference: [50, 0], direction: lines[0].seaward, depthLimit: 40, radius: 100 });
-      assert.deepStrictEqual(nearer.reference, [0, 320]);
-      assert.strictEqual(nearer.depthLimit, 30);
-      assert.strictEqual(outside.radius, 0);
-      assert.deepStrictEqual(outside.reference, [1000, 1000]);
-      assert.ok(outside.depthLimit > 0);
+      assert.deepStrictEqual(inside, { reference: [100, 0], direction: segments[0].seaward, depthLimit: 100, radius: 100 });
+      assert.deepStrictEqual(getPcaGate(segments, 20, 320, 20).reference, [0, 400]);
+      for (const [x, y, depth] of [[1000, 1000, 20], [50, -40, 100]]) {
+        const closed = getPcaGate(segments, x, y, depth);
+
+        assert.strictEqual(closed.radius, 0);
+        assert.strictEqual(closed.depthLimit, 100);
+      }
     });
   });
 
@@ -308,7 +306,7 @@ suite('3D waves (PCA water)', () => {
       assert.strictEqual(mesh.cell, PCA_GRID_CELL);
       assert.strictEqual(mesh.vertices.length / PCA_VERTEX_FLOATS, 36);
       assert.strictEqual(mesh.indices.length / 3, 50);
-      assert.deepStrictEqual([...mesh.vertices.slice(0, PCA_VERTEX_FLOATS)], [0, 0, 90, 0, 0, 80, 1, 0, 40, 0]);
+      assert.deepStrictEqual([...mesh.vertices.slice(0, PCA_VERTEX_FLOATS)], [0, 0, 90, 100000, 100000, 80, 1, 0, 100, 0]);
       assert.strictEqual(mesh.openVertices, 0);
     });
 
@@ -350,11 +348,10 @@ suite('3D waves (PCA water)', () => {
     });
 
     test('vertices near a PCA shoreline carry its gate', () => {
-      const lines = listPcaWaveLines(
-        [{ id: 1, name: '', layerName: '', uvScrollSpeed: 0, additiveBlend: false, reserved: 0, points: [[0, 50], [100, 50]], settings: { distanceFromShore: 40 } as MapStandingWave['settings'], waveTexture: '', pcaWave: 1 }],
-        (_x, y) => y,
+      const segments = listPcaWaveSegments(
+        [{ id: 1, name: '', layerName: '', uvScrollSpeed: 0, additiveBlend: false, reserved: 0, points: [[0, 50], [60, 50]], settings: { distanceFromShore: 40 } as MapStandingWave['settings'], waveTexture: '', pcaWave: 1 }],
       );
-      const mesh = buildPcaWaterMesh([[0, 0], [100, 0], [100, 100], [0, 100]], 90, lines, (_x, y) => y)!;
+      const mesh = buildPcaWaterMesh([[0, 0], [100, 0], [100, 100], [0, 100]], 90, segments, (_x, y) => y)!;
 
       assert.ok(mesh.openVertices > 0 && mesh.openVertices < 36);
     });
@@ -402,29 +399,18 @@ suite('3D waves (PCA water)', () => {
       const bed = (x: number, y: number) => getGroundHeight(source, x, y);
       const wave = (points: [number, number][], pcaWave: number, distanceFromShore: number): MapStandingWave =>
         ({ id: 1, name: '', layerName: '', uvScrollSpeed: 0, additiveBlend: false, reserved: 0, points, settings: { distanceFromShore } as MapStandingWave['settings'], waveTexture: '', pcaWave });
-      const lines = listPcaWaveLines(
+      const segments = listPcaWaveSegments(
         [wave([[100.5, 60.25], [380.75, 90.5]], 1, 25), wave([[420, 120], [440.25, 260.5], [300, 380]], 1, 33), wave([[50, 200], [60, 300]], 0, 40)],
-        bed,
       );
-      const mesh = buildPcaWaterMesh([[13.25, 21.75], [401.875, 33.125], [455.5, 288.75], [250.25, 410.375], [30.625, 350]], 30, lines, bed)!;
+      const mesh = buildPcaWaterMesh([[13.25, 21.75], [401.875, 33.125], [455.5, 288.75], [250.25, 410.375], [30.625, 350]], 30, segments, bed)!;
       const vertex = (index: number) => [...mesh.vertices.slice(index * PCA_VERTEX_FLOATS, (index + 1) * PCA_VERTEX_FLOATS)];
-      let passing = 0;
 
-      for (let index = 0; index < mesh.vertices.length / PCA_VERTEX_FLOATS; index++) {
-        const [x, y, z, rx, ry, under, , , depthLimit, radius] = vertex(index);
-
-        passing += z - under < depthLimit && Math.hypot(x - rx, y - ry) < radius ? 1 : 0;
-      }
-      near(lines[0].seaward, [-0.10731598, 0.9942249], 1e-7);
-      near([lines[1].radius], [163.10394], 1e-4);
       assert.strictEqual(mesh.vertices.length / PCA_VERTEX_FLOATS, 444);
       assert.strictEqual(mesh.indices.length / 3, 768);
-      assert.strictEqual(mesh.openVertices, 363);
-      assert.strictEqual(passing, 363);
-      near(vertex(0), [14.308645, 41.75, 30, 100.5, 60.25, 5.583044, -0.10731598, 0.9942249, 25, 140.93893], 1e-4);
+      near(vertex(0), [14.308645, 41.75, 30, 100000, 100000, 5.583044, 1, 0, 100, 0], 1e-4);
       assert.strictEqual(vertex(0)[0], Math.fround(14.308645));
-      near(vertex(40), [353.25, 31.701752, 30, 347.29315, 86.88869, 45.302734, -0.10731598, 0.9942249, 25, 140.93893], 1e-4);
-      near(vertex(333), [233.25, 301.75, 30, 300, 380, 31.240234, -0.9079594, -0.41905817, 33, 163.10394], 1e-4);
+      near(vertex(40), [353.25, 31.701752, 30, 240.625, 75.375, 45.302734, 0.10731598, -0.9942249, 100, 140.93893], 1e-4);
+      near(vertex(333), [233.25, 301.75, 30, 370.125, 320.25, 31.240234, 0.6485542, 0.7611688, 100, 92.12798], 1e-4);
     });
   });
 

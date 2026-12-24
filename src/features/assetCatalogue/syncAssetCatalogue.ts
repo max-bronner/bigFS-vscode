@@ -209,7 +209,7 @@ const toSyncMessage = (
   catalogue: uri.fsPath,
   target: canHoldCatalogue(findings.source)
     ? uri.fsPath
-    : l10n.t('asset.dat in a mod folder you choose (Copy to Mod); {0} keeps its own', findings.source.label),
+    : l10n.t('{0} is protected: Apply asks to overwrite it or to write asset.dat into a mod folder', findings.source.label),
   original,
   groups: {
     missing: findings.missing.map((file) => ({
@@ -253,13 +253,14 @@ const applySelection = async (
     .filter((record) => ticked.gone.has(record.name))
     .map((record) => record.name);
   const count = missing.length + stale.length + remove.length;
+  const isKeeping = isKeepingOriginal || (target.fsPath === uri.fsPath && !(await canWriteCatalogue(uri, services.archives.getSources())));
   const exists = await isFile(target);
   const originalTime = exists ? await getOriginalTime(target.fsPath) : undefined;
   const replaced = !exists
     ? ''
     : originalTime !== undefined
       ? l10n.t(' The file there is replaced; asset.dat.org, kept on {0}, stays as it is.', new Date(originalTime).toLocaleString())
-      : isKeepingOriginal
+      : isKeeping
         ? l10n.t(' The file there is kept as asset.dat.org first, then replaced.')
         : l10n.t(' The file there is replaced, and no original is kept.');
   const answer = await window.showInformationMessage(
@@ -311,7 +312,7 @@ const applySelection = async (
   const kept = await writeKeepingOriginal(
     target.fsPath,
     writeAssetCatalogue(synced),
-    isKeepingOriginal,
+    isKeeping,
   );
 
   changes.fire({ uri: target, cause: 'sync' });

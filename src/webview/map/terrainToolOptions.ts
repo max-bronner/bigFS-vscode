@@ -1,5 +1,5 @@
-import { CLIFF_RANGE } from '../../formats/map/mapTerrain';
 import { element } from '../shared/element';
+import { createNumberOption, createSelectOption } from './createToolOptionField';
 import { BRUSH_SIZES, BRUSH_STRENGTHS, DEFAULT_BRUSH } from './brush/brushCore';
 import type { BrushSettings } from './brush/brushCore';
 import { FLAMMABILITY_VALUES, PASSABILITY_MODES } from './brush/passabilityPaint';
@@ -10,7 +10,8 @@ import type { TextureEdge } from './brush/texturePaint';
 import type { BrushMerge } from '../../game/mapbrush/mapBrush';
 import type { SoftenMerge } from '../../game/terrain/softenEdges';
 import type { AutoPaintPopover } from './autoPaintPopover';
-import { createCliffMenu, createCliffTexturePicker } from './cliffMenu';
+import { DEFAULT_CLIFF_SETTINGS, createCliffMenu, createCliffTexturePicker } from './cliffMenu';
+import { createOptionMenu } from '../shared/createOptionMenu';
 import type { CliffSettings, CliffTextureHost } from './cliffMenu';
 import type { TexturePicker } from './texturePicker';
 import { l10n } from '../../core/l10n';
@@ -61,53 +62,20 @@ export interface TerrainToolOptions {
   setOverlay(isOn: boolean): void;
 }
 
+export const DEFAULT_TEXTURE_EDGE: Readonly<Pick<TerrainToolValues, 'textureEdge' | 'textureMerge'>> = { textureEdge: 'soft', textureMerge: 'outwards' };
+
+export const isTextureEdgeChanged = (values: Pick<TerrainToolValues, 'textureEdge' | 'textureMerge'>): boolean =>
+  values.textureEdge !== DEFAULT_TEXTURE_EDGE.textureEdge || values.textureMerge !== DEFAULT_TEXTURE_EDGE.textureMerge;
+
+export const formatEdgeLabel = (edge: TextureEdge): string =>
+  l10n.t('Edge: {0}', TEXTURE_EDGES.find((choice) => choice.value === edge)?.label ?? edge);
+
 const NOISE_SCALES = { min: 2, max: 64 } as const;
 
-const createNumber = (label: string, title: string, min: number, max: number, read: () => number, write: (value: number) => void, suffix = '') => {
-  const wrapper = element('label', undefined, 'tool-option');
-  const input = element('input');
+const createNumber = (label: string, title: string, min: number, max: number, read: () => number, write: (value: number) => void, suffix = '') =>
+  createNumberOption({ label, title, min, max, suffix }, read, write);
 
-  input.type = 'number';
-  input.min = String(min);
-  input.max = String(max);
-  input.step = '1';
-  input.title = title;
-  input.setAttribute('aria-label', label);
-  input.onchange = () => {
-    const value = Math.round(Number(input.value));
-
-    if (Number.isFinite(value)) {
-      write(Math.min(Math.max(value, min), max));
-    }
-    input.value = String(read());
-  };
-  wrapper.append(`${label} `, input, ...(suffix ? [suffix] : []));
-  return { wrapper, show: () => (input.value = String(read())) };
-};
-
-const createSelect = <T extends string | number>(
-  label: string,
-  title: string,
-  choices: readonly { value: T; label: string }[],
-  read: () => T,
-  write: (value: T) => void,
-) => {
-  const wrapper = element('label', undefined, 'tool-option');
-  const select = element('select');
-
-  select.append(...choices.map((choice) => Object.assign(element('option', choice.label), { value: String(choice.value) })));
-  select.title = title;
-  select.setAttribute('aria-label', label);
-  select.onchange = () => {
-    const chosen = choices.find((choice) => String(choice.value) === select.value);
-
-    if (chosen) {
-      write(chosen.value);
-    }
-  };
-  wrapper.append(`${label} `, select);
-  return { wrapper, show: () => (select.value = String(read())) };
-};
+const createSelect = createSelectOption;
 
 export const createTerrainToolOptions = (
   onChange: () => void,
@@ -128,12 +96,10 @@ export const createTerrainToolOptions = (
     flammability: 2,
     textureClass: undefined,
     mapBrushName: undefined,
-    textureEdge: 'soft',
-    textureMerge: 'outwards',
+    ...DEFAULT_TEXTURE_EDGE,
     softenMerge: 'auto',
     texturePaintMode: 'texture',
-    isMarkingCliffs: true,
-    cliffSlope: CLIFF_RANGE,
+    ...DEFAULT_CLIFF_SETTINGS,
   };
   const root = element('span', undefined, 'tool-option-group');
   const changed = (write: () => void) => {
@@ -214,6 +180,33 @@ export const createTerrainToolOptions = (
     () => values.texturePaintMode,
     (value) => changed(() => (values.texturePaintMode = value)),
   );
+  const edgeMenu = createOptionMenu({
+    label: l10n.t('Edge'),
+    title: l10n.t('How a stroke meets the texture around it, and which way its edge fades'),
+    onOpen: () => show(),
+  });
+  const edgeSoft = createNumber(
+    l10n.t('Dither'),
+    l10n.t('The share of the radius the noise dithers over toward its rim'),
+    0,
+    100,
+    () => Math.round(values.brush.softEdge * 100),
+    (value) => changed(() => (values.brush.softEdge = value / 100)),
+    '%',
+  );
+  const edgeScale = createNumber(l10n.t('Scale'), l10n.t('Cells between the noise\'s hills'), NOISE_SCALES.min, NOISE_SCALES.max, () => values.noiseScale, (value) =>
+    changed(() => (values.noiseScale = value)),
+  );
+  const edgeSeed = createNumber(l10n.t('Seed'), l10n.t('The noise\'s seed: the same seed lays the same noise'), 0, 999999, () => values.noiseSeed, (value) =>
+    changed(() => (values.noiseSeed = value)),
+  );
+  const edgeControls = [edge, textureMerge, edgeSoft, edgeScale, edgeSeed];
+
+  for (const control of edgeControls) {
+    control.wrapper.classList.replace('tool-option', 'option-menu-row');
+  }
+  edgeMenu.panel.append(...edgeControls.map((control) => control.wrapper));
+
   const cliffClass = cliffTexture && createCliffTexturePicker(cliffTexture);
   const softenAll = element('button', l10n.t('Soften all hard edges'), 'tool-toggle');
 
@@ -229,7 +222,7 @@ export const createTerrainToolOptions = (
   overlay.onclick = () => onOverlay();
 
   const show = () => {
-    [subTool, size, strength, softEdge, noiseScale, noiseSeed, mode, flammability, edge, textureMerge, softenMerge, paintMode].forEach((control) => control.show());
+    [subTool, size, strength, softEdge, noiseScale, noiseSeed, mode, flammability, softenMerge, paintMode, ...edgeControls].forEach((control) => control.show());
 
     const isPaint = values.subTool === 'passability' || values.subTool === 'texture' || values.subTool === 'softenEdges';
     const isSculpt = !isPaint;
@@ -237,7 +230,7 @@ export const createTerrainToolOptions = (
     const isNoiseEdge = isTexturePaint && values.textureEdge === 'noise';
 
     strength.wrapper.hidden = !isSculpt || values.subTool === 'ramp';
-    softEdge.wrapper.hidden = !isSculpt && !isNoiseEdge;
+    softEdge.wrapper.hidden = !isSculpt;
     cliffMenu.element.hidden = !isSculpt && values.subTool !== 'texture';
     if (cliffMenu.element.hidden) {
       cliffMenu.close();
@@ -245,8 +238,15 @@ export const createTerrainToolOptions = (
       cliffMenu.refresh();
     }
     paintMode.wrapper.hidden = values.subTool !== 'texture';
-    edge.wrapper.hidden = !isTexturePaint;
-    textureMerge.wrapper.hidden = !isTexturePaint || values.textureEdge === 'hard';
+    edgeMenu.element.hidden = !isTexturePaint;
+    if (edgeMenu.element.hidden) {
+      edgeMenu.close();
+    }
+    edgeMenu.setLabel(formatEdgeLabel(values.textureEdge));
+    edgeMenu.setChanged(isTextureEdgeChanged(values));
+    textureMerge.wrapper.hidden = values.textureEdge === 'hard';
+    edgeSoft.wrapper.hidden = edgeScale.wrapper.hidden = edgeSeed.wrapper.hidden = !isNoiseEdge;
+    edgeMenu.place();
     softenMerge.wrapper.hidden = values.subTool !== 'softenEdges';
     if (cliffClass) {
       cliffClass.element.hidden = values.subTool !== 'texture';
@@ -261,7 +261,7 @@ export const createTerrainToolOptions = (
     flattenHeight.textContent = l10n.t('Height {0}', values.flattenHeight === undefined ? l10n.t('of start') : values.flattenHeight.toFixed(1));
     clamp.hidden = values.subTool !== 'flatten';
     clamp.setAttribute('aria-pressed', String(values.isClampedToBuildable));
-    noiseScale.wrapper.hidden = noiseSeed.wrapper.hidden = values.subTool !== 'noise' && !isNoiseEdge;
+    noiseScale.wrapper.hidden = noiseSeed.wrapper.hidden = values.subTool !== 'noise';
     mode.wrapper.hidden = values.subTool !== 'passability';
     for (const part of [texturePicker, autoPaint]) {
       if (!part) {
@@ -294,8 +294,7 @@ export const createTerrainToolOptions = (
     flammability.wrapper,
     paintMode.wrapper,
     ...(texturePicker ? [texturePicker.element] : []),
-    edge.wrapper,
-    textureMerge.wrapper,
+    edgeMenu.element,
     ...(autoPaint ? [autoPaint.element] : []),
     ...(cliffClass ? [cliffClass.element] : []),
     softenMerge.wrapper,

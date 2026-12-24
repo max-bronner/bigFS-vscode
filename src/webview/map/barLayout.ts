@@ -159,6 +159,7 @@ export interface LayoutStore {
   toggleImmersive(): void;
   closeDrawer(): void;
   setWidth(panel: SidePanel, width: number): void;
+  setPanels(panels: Record<SidePanel, boolean>, windowKind: WindowKind, view: ViewKind): void;
 }
 
 export const createLayoutStore = (
@@ -256,6 +257,11 @@ export const createLayoutStore = (
     setWidth(panel, width) {
       widths[panel] = width;
       save();
+    },
+    setPanels({ info, objects }, kind, of) {
+      layouts = { ...layouts, [kind]: { ...layouts[kind], [of]: { ...layouts[kind][of], info, objects } } };
+      save();
+      kept.set(kind, toKept(kind));
     },
   };
 };

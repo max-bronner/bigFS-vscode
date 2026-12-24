@@ -677,6 +677,29 @@ export const findStandingCell = (ground: MapGround, x: number, y: number): numbe
   return -1;
 };
 
+export const findReachedRegions = (ground: MapGround, labels: Int32Array, points: readonly (readonly [number, number])[]): Set<number> => {
+  const reached = new Set<number>();
+
+  for (const [x, y] of points) {
+    const cell = findStandingCell(ground, x, y);
+
+    if (cell >= 0 && labels[cell]) {
+      reached.add(labels[cell]);
+    }
+  }
+  if (!reached.size) {
+    const sizes = new Map<number, number>();
+
+    labels.forEach((label) => label && sizes.set(label, (sizes.get(label) ?? 0) + 1));
+    const largest = [...sizes].sort((a, b) => b[1] - a[1])[0];
+
+    if (largest) {
+      reached.add(largest[0]);
+    }
+  }
+  return reached;
+};
+
 export const labelRegions = (ground: MapGround): Int32Array => {
   const { columns, rows } = ground;
   const labels = new Int32Array(columns * rows);

@@ -1,11 +1,12 @@
 import { MAX_PALETTE_NAME, appendPaletteEntries, getPaletteItem, insertPaletteItem, movePaletteItem, removePaletteItem, renamePalette } from '../../game/mapbrush/mapPalette';
 import type { MapPalette, PaletteEntry, PaletteItem, PalettePath } from '../../game/mapbrush/mapPalette';
 import { element } from '../shared/element';
+import { createCheckMenu } from './checkMenu';
 import type { BrushTexturePicker } from './brushTextureForm';
 import { ITEM_DROP_EVENT, startItemDrag } from './itemDrag';
 import type { ItemDropDetail } from './itemDrag';
-import { PREVIEW_PIXELS } from './pickerPopup';
-import type { HoverPreview } from './pickerPopup';
+import { PREVIEW_PIXELS } from '../shared/pickerPopup';
+import type { HoverPreview } from '../shared/pickerPopup';
 import { renderThumbnail } from './templatePicker';
 import { l10n } from '../../core/l10n';
 import type { TemplatePicker } from './templatePicker';
@@ -37,7 +38,7 @@ const ENTRY_THUMBNAIL_PIXELS = 20;
 const DELETE_CONFIRM_MS = 3000;
 
 const KIND_MARKS: Record<PaletteEntry['kind'], string> = { template: '◆', texture: '▦', brush: '✎' };
-const KIND_NAMES: Record<PaletteEntry['kind'], string> = { template: 'object', texture: 'texture', brush: l10n.t('map brush') };
+const KIND_NAMES: Record<PaletteEntry['kind'], string> = { template: l10n.t('object'), texture: l10n.t('texture'), brush: l10n.t('map brush') };
 
 const createButton = (text: string, title: string, onClick: () => void): HTMLButtonElement => {
   const button = element('button', text);
@@ -86,7 +87,7 @@ export const createPalettePanel = (host: PalettePanelHost): PalettePanel => {
     const parent = getTargetPalette() ?? (palettes.length ? [0] : undefined);
 
     if (!parent) {
-      say(l10n.t('Make a palette first with New palette'));
+      say(l10n.t('Make a palette first: New'));
       return;
     }
 
@@ -147,7 +148,7 @@ export const createPalettePanel = (host: PalettePanelHost): PalettePanel => {
       index = target.at(-1)! + (row && detail.clientY > row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2 ? 1 : 0);
     }
     if (!parent.length && detail.drag.item.kind !== 'palette') {
-      say(l10n.t('Drop it on a palette: make one with New palette first'));
+      say(l10n.t('Drop it on a palette; New makes one'));
       return;
     }
 
@@ -260,7 +261,7 @@ export const createPalettePanel = (host: PalettePanelHost): PalettePanel => {
     } else {
       row.append(toggle, element('span', palette.name, 'label'), element('span', String(palette.items.length), 'muted'));
     }
-    row.title = l10n.t('{0}: click to pick and fold · drop objects, textures and brushes here', palette.name);
+    row.title = l10n.t('{0}: click to pick and fold · double-click to rename · drop objects, textures and map brushes here', palette.name);
     row.onclick = () => {
       picked = path;
       if (isOpen) {
@@ -284,7 +285,7 @@ export const createPalettePanel = (host: PalettePanelHost): PalettePanel => {
         rows.push(...(item.kind === 'palette' ? renderPalette(item, childPath, depth + 1) : [renderEntry(item, childPath, depth + 1)]));
       });
       if (!palette.items.length) {
-        const hint = element('div', l10n.t('Empty: drag objects, textures or brushes here'), 'muted palette-empty');
+        const hint = element('div', l10n.t('Empty: drag objects, textures or map brushes here'), 'muted palette-empty');
 
         hint.style.paddingLeft = `${18 + (depth + 1) * 14}px`;
         rows.push(hint);
@@ -296,13 +297,12 @@ export const createPalettePanel = (host: PalettePanelHost): PalettePanel => {
   const show = () => {
     tree.replaceChildren(...palettes.flatMap((palette, index) => renderPalette(palette, [index], 0)));
     if (!palettes.length) {
-      tree.append(element('div', l10n.t('No palettes yet: New palette makes one, such as Trees, to drag objects, textures and brushes into'), 'muted'));
+      tree.append(element('div', l10n.t('No palettes yet. New makes one; drag objects, textures and map brushes into it.'), 'muted'));
     }
   };
 
-  const remove = () => {
+  const remove = (isFromMenu = false) => {
     const item = picked && getPaletteItem(palettes, picked);
-    const button = actions.querySelector<HTMLButtonElement>('button[data-delete]')!;
 
     if (!item || !picked) {
       say(l10n.t('Pick an item or a palette first'));
@@ -314,18 +314,17 @@ export const createPalettePanel = (host: PalettePanelHost): PalettePanel => {
       return;
     }
     if (!deleteTimer) {
-      button.textContent = l10n.t('Delete?');
-      say(l10n.t('Press Delete again to delete the palette {0} and all it holds', item.name));
+      if (!isFromMenu) {
+        say(l10n.t('Delete again to delete the palette {0} and all it holds', item.name));
+      }
       deleteTimer = setTimeout(() => {
         deleteTimer = undefined;
-        button.textContent = l10n.t('Delete');
         say('');
       }, DELETE_CONFIRM_MS);
       return;
     }
     clearTimeout(deleteTimer);
     deleteTimer = undefined;
-    button.textContent = l10n.t('Delete');
     say(l10n.t('Deleted {0}', item.name));
 
     const at = picked;
@@ -338,8 +337,32 @@ export const createPalettePanel = (host: PalettePanelHost): PalettePanel => {
     drop(undefined, (event as CustomEvent<ItemDropDetail>).detail, undefined);
   });
 
+  const rename = () => {
+    if (picked && getPaletteItem(palettes, picked)?.kind === 'palette') {
+      renaming = toKey(picked);
+      show();
+    } else {
+      say(l10n.t('Pick a palette first'));
+    }
+  };
+  const isPalettePicked = () => !!picked && getPaletteItem(palettes, picked)?.kind === 'palette';
+  const manage = createCheckMenu(
+    l10n.t('Manage'),
+    l10n.t('Rename, delete, import and export palettes'),
+    () => [
+      { label: l10n.t('Rename…'), onSelect: rename },
+      { label: deleteTimer ? l10n.t('Delete? Click again') : l10n.t('Delete'), keepsOpen: !deleteTimer && isPalettePicked(), onSelect: () => remove(true) },
+      { label: l10n.t('Import…'), isSeparated: true, onSelect: () => host.importPalettes() },
+      {
+        label: l10n.t('Export…'),
+        onSelect: () => host.exportPalettes(picked ? [palettes[picked[0]]?.name].filter((name): name is string => !!name) : []),
+      },
+    ],
+    'below-end',
+  );
+
   actions.append(
-    createButton(l10n.t('New palette'), l10n.t('A new palette at the top; with a palette picked, a new one inside it'), () => {
+    createButton(l10n.t('New'), l10n.t('New palette: at the top, or inside the picked palette'), () => {
       const parent = getTargetPalette() ?? [];
       const siblings = parent.length ? (getPaletteItem(palettes, parent) as MapPalette).items : palettes;
       const taken = new Set(siblings.filter((item) => item.kind === 'palette').map((item) => item.name.toLowerCase()));
@@ -360,7 +383,7 @@ export const createPalettePanel = (host: PalettePanelHost): PalettePanel => {
         show();
       }
     }),
-    createButton(l10n.t('Add selected'), l10n.t('Adds the selected objects\' templates to the picked palette'), () => {
+    createButton(l10n.t('Add selection'), l10n.t('Add the selected objects\' templates to the picked palette'), () => {
       const templates = host.listSelectedTemplates();
       if (!templates.length) {
         say(l10n.t('Select objects on the map first'));
@@ -368,21 +391,8 @@ export const createPalettePanel = (host: PalettePanelHost): PalettePanel => {
       }
       addEntries(templates.map((name) => ({ kind: 'template', name })));
     }),
-    createButton(l10n.t('Rename'), l10n.t('Renames the picked palette; a double click on it does too'), () => {
-      if (picked && getPaletteItem(palettes, picked)?.kind === 'palette') {
-        renaming = toKey(picked);
-        show();
-      } else {
-        say(l10n.t('Pick a palette first'));
-      }
-    }),
-    createButton(l10n.t('Delete'), l10n.t('Removes the picked item, or deletes the picked palette; press twice for a palette'), remove),
-    createButton(l10n.t('Import…'), l10n.t('Adds palettes from JSON files'), () => host.importPalettes()),
-    createButton(l10n.t('Export…'), l10n.t('Saves the picked top palette, or every palette when none is picked, as JSON'), () =>
-      host.exportPalettes(picked ? [palettes[picked[0]]?.name].filter((name): name is string => !!name) : []),
-    ),
   );
-  actions.querySelector('button:nth-child(4)')!.setAttribute('data-delete', '');
+  summary.append(manage.element);
 
   const adders = element('div', undefined, 'toolbar palette-adders');
   const templatePicker = host.createTemplatePicker?.((template) => addEntries([{ kind: 'template', name: template }]));

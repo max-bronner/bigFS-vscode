@@ -5,9 +5,12 @@ import type { GltfFile, GltfNode } from '../../formats/gltf/gltfDocument';
 import { createGltfAccessorReader } from '../../formats/gltf/readGltfAccessor';
 import type { GltfAccessorReader } from '../../formats/gltf/readGltfAccessor';
 import { fromGltfTransform, fromGltfVectors } from './exchangeAxes';
+import { readReturnedMaterialSettings, readReturnedMeshSettings } from './exchangeW3dSettings';
+import type { MeshSettings, ReturnedPass } from './exchangeW3dSettings';
 import { packPoses } from './poseFrames';
 import type { PoseFrames } from './poseFrames';
 import { l10n } from '../../core/l10n';
+import { multiplyMatrix4 } from '../../core/multiplyMatrix4';
 
 export interface GltfPivot {
   name: string;
@@ -21,6 +24,7 @@ export interface GltfExchangeMaterial {
   name: string;
   key?: string;
   image?: string;
+  settings?: ReturnedPass[];
 }
 
 export interface GltfExchangeMesh {
@@ -40,6 +44,7 @@ export interface GltfExchangeMesh {
   indices: Uint32Array;
   triangleMaterials: Uint32Array;
   materials: GltfExchangeMaterial[];
+  settings?: Partial<MeshSettings>;
 }
 
 export interface GltfExchangeAnimation {
@@ -124,16 +129,7 @@ const readNodeMatrix = (node: GltfNode): number[] => {
   return m;
 };
 
-const multiplyMatrices = (a: readonly number[], b: readonly number[]): number[] => {
-  const out = new Array<number>(16);
-
-  for (let column = 0; column < 4; column++) {
-    for (let row = 0; row < 4; row++) {
-      out[column * 4 + row] = a[row] * b[column * 4] + a[4 + row] * b[column * 4 + 1] + a[8 + row] * b[column * 4 + 2] + a[12 + row] * b[column * 4 + 3];
-    }
-  }
-  return out;
-};
+const multiplyMatrices = (a: readonly number[], b: readonly number[]): number[] => multiplyMatrix4(a, b, new Array<number>(16));
 
 const isUnitScale = (values: ArrayLike<number>) => Array.from(values).every((value) => Math.abs(value - 1) <= SCALE_TOLERANCE);
 
@@ -309,11 +305,18 @@ const readMaterial = (file: GltfFile, index: unknown, notes: string[]): GltfExch
   const textureIndex = material?.pbrMetallicRoughness?.baseColorTexture?.index;
   const texture = typeof textureIndex === 'number' ? file.document.textures[textureIndex] : undefined;
   const image = typeof texture?.source === 'number' ? file.document.images[texture.source] : undefined;
+  const name = typeof material?.name === 'string' ? material.name : 'material';
+  const rejected: string[] = [];
+  const settings = readReturnedMaterialSettings(material?.extras, rejected);
 
+  if (rejected.length) {
+    notes.push(l10n.t('Material {0}: {1} cannot be read and keep their stored values.', name, rejected.join(', ')));
+  }
   return {
-    name: typeof material?.name === 'string' ? material.name : 'material',
+    name,
     key: typeof key === 'string' ? key : undefined,
     image: typeof image?.uri === 'string' ? readImageName(image.uri, notes) : typeof image?.name === 'string' ? image.name : undefined,
+    ...(settings ? { settings } : {}),
   };
 };
 
@@ -488,7 +491,14 @@ const readMesh = (
   }
   const isSkin = !!skin && joints.length === positions.length / 3 * 4;
 
+  const rejected: string[] = [];
+  const settings = readReturnedMeshSettings(node.extras, rejected) ?? readReturnedMeshSettings(mesh.extras, rejected);
+
+  if (rejected.length) {
+    notes.push(l10n.t('Mesh {0}: {1} cannot be read and keep their stored values.', nodeName, rejected.join(', ')));
+  }
   return {
+    ...(settings ? { settings } : {}),
     name: typeof known === 'string' ? known : nodeName,
     nodeName,
     isKnown: typeof known === 'string',

@@ -10,6 +10,8 @@ import {
 import { captureFocus } from '../shared/captureFocus';
 import type { FromCahPage, HeroView } from './protocol';
 import { l10n } from '../../core/l10n';
+import { formatHexColour, readHexColour } from '../../core/rgbaColour';
+import { createColourPicker } from '../shared/createColourPicker';
 
 const byId = (id: string): HTMLElement => document.getElementById(id)!;
 
@@ -91,21 +93,20 @@ const buildForm = (
   byId('colors').replaceChildren(
     ...COLOR_NAMES.flatMap((name, index) => {
       const color = hero.colors[index];
-      const input = create('input', {
-        type: 'color',
-        value: color.hex,
-        disabled: readOnly,
+      const picker = createColourPicker({
+        value: readHexColour(color.hex) ?? { red: 0, green: 0, blue: 0, alpha: 1 },
+        label: l10n.t('{0} colour', name),
+        shouldCommitOnClose: true,
+        onChange: (picked) => post({ kind: 'setColor', index, value: formatHexColour(picked, false).toLowerCase() }),
       });
 
-      input.addEventListener('change', () =>
-        post({ kind: 'setColor', index, value: input.value }),
-      );
+      picker.element.disabled = readOnly;
       return createFormRow(
         name,
         create(
           'span',
           {},
-          input,
+          picker.element,
           create('span', {
             className: 'muted',
             textContent: l10n.t(' {0}, alpha {1}', color.hex, color.alpha),

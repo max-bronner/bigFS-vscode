@@ -740,13 +740,16 @@ const generateMap = defineAgentTool<GenerateMapInput>({
     const { cacheUri } = plan;
     let written = undefined as Awaited<ReturnType<AgentToolContext['maps']['writeNewMap']>>;
     const recorded = await recordChange(context, { title: plan.title, tool: 'bigfs_generateMap' }, plan.files, async () => {
-      written = await context.maps.writeNewMap(ready.target, { name, bytes: built.bytes, map: built.map, hasPreview: true }, { addToMapCache: input.addToMapCache !== false });
+      written = await context.maps.writeNewMap(ready.target, { name, bytes: built.bytes, map: built.map, hasPreview: true, mapIni: built.mapIni }, { addToMapCache: input.addToMapCache !== false });
       if (!written) {
         return undefined;
       }
 
       const touched = plan.files.flatMap(({ uri }): TouchedFile[] => (uri && uri !== cacheUri ? [{ uri, change: 'create' }] : []));
 
+      if (built.mapIni && touched[0]) {
+        touched.push({ uri: touched[0].uri.with({ path: touched[0].uri.path.replace(/[^/]*$/, 'map.ini') }), change: 'create' });
+      }
       return cacheUri && (await context.snapshotFile(cacheUri)) ? [...touched, { uri: cacheUri, change: 'change' }] : touched;
     });
 
@@ -759,6 +762,7 @@ const generateMap = defineAgentTool<GenerateMapInput>({
       text: [
         `Generated ${name} into ${ready.target.label}. Files written:`,
         ...plan.files.filter(({ uri }) => uri !== cacheUri).map(({ path }) => `  ${path}`),
+        ...(built.mapIni ? ['  map.ini beside the map: the spray of the waves on its sea cliffs'] : []),
         ...(written.cacheWarning ? [`Map cache: ${written.cacheWarning}`] : input.addToMapCache === false ? [] : ["Map cache: the map's record is in the target's maps/MapCache.ini."]),
         ...(plan.notes ?? []),
         ...lines,

@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import { loadSageIniSchema } from './loadSageIniSchema';
 import { describeDefinitionKind, listCreatableKinds, listDefinitionKinds } from '../../game/objects/definitionKinds';
 import { listPaletteDefinitions } from '../../webview/objectGraph/paletteBlocks';
-import { orderPaletteEntries } from '../../webview/objectGraph/palette';
+import { orderPaletteEntries } from '../../webview/shared/plane/palette';
 
 const schema = loadSageIniSchema();
 

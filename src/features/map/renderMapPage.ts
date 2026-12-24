@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { renderWebviewPage } from '../../platform/webview/webviewPage';
 import { getPageBundleOptions } from '../../platform/webview/pageBundle';
+import { SCRIPTS_PAGE_STYLES } from './scriptsPageStyles';
 
 const ICONS = {
   info: '<rect x="1.5" y="2.5" width="13" height="11" rx="1"/><rect x="2" y="3" width="4" height="10" fill="currentColor" stroke="none"/>',
@@ -35,6 +36,7 @@ export const renderMapPage = (
   #viewSwitch { display: inline-flex; flex: none; border: 1px solid var(--vscode-panel-border); border-radius: 3px; }
   #viewSwitch button { border-radius: 0; min-width: 32px; }
   #viewSwitch button[aria-checked=true] { background: var(--vscode-inputOption-activeBackground, rgba(128, 128, 128, 0.25)); color: var(--vscode-inputOption-activeForeground, inherit); outline: 1px solid var(--vscode-inputOption-activeBorder, var(--vscode-contrastActiveBorder, var(--vscode-focusBorder))); outline-offset: -1px; }
+  #viewSwitch button[aria-disabled=true] { opacity: 0.45; cursor: default; }
   #layersMenu { flex: none; }
   #modeArea { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
   #toolOptions { flex: 0 1 auto; min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
@@ -67,6 +69,9 @@ export const renderMapPage = (
   .check-menu { position: relative; display: inline-block; }
   .check-menu-list { position: absolute; z-index: 40; min-width: 180px; padding: 4px 0; display: flex; flex-direction: column; background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #252526)); color: var(--vscode-menu-foreground, var(--vscode-foreground, #ccc)); border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border)); box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36)); }
   .check-menu-below .check-menu-list { top: 100%; left: 0; margin-top: 2px; }
+  .check-menu-below-end .check-menu-list { top: 100%; right: 0; margin-top: 2px; }
+  .palettes > summary > .check-menu, .brushes > summary > .check-menu { float: right; font-weight: normal; }
+  .palettes > summary .check-menu-button, .brushes > summary .check-menu-button { padding: 0 6px; min-height: 20px; }
   .check-menu-above .check-menu-list { bottom: 100%; right: 0; margin-bottom: 4px; }
   .check-menu-item { display: block; width: 100%; text-align: left; white-space: nowrap; min-height: 24px; padding: 2px 12px 2px 26px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; position: relative; }
   .check-menu-item:hover, .check-menu-item:focus { background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground)); color: var(--vscode-menu-selectionForeground, inherit); }
@@ -125,6 +130,31 @@ export const renderMapPage = (
   .create-card.unfit { opacity: 0.55; }
   .create-field select.create-auto { color: var(--vscode-descriptionForeground, var(--vscode-input-foreground)); }
   .create-group-changed::after { content: ' \\2022'; color: var(--vscode-focusBorder); }
+  .create-sketch > button.primary { width: 100%; margin: 4px 0; }
+  .sketch-board { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--vscode-editor-background); }
+  .sketch-board[hidden] { display: none; }
+  .sketch-bar { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); }
+  .sketch-bar button, .sketch-strip button { font: inherit; min-height: 24px; padding: 0 8px; cursor: pointer; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); border-radius: 2px; }
+  .sketch-bar button.primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  .sketch-bar button:disabled { opacity: 0.5; cursor: default; }
+  .sketch-bar button:focus-visible, .sketch-strip button:focus-visible, .sketch-board-canvas:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  .sketch-bar-item { display: inline-flex; align-items: center; gap: 4px; } .sketch-bar-item[hidden] { display: none; }
+  .sketch-bar select { font: inherit; max-width: 170px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border)); }
+  .sketch-spacer { flex: 1; } .sketch-bar input[type=range] { width: 80px; }
+  .sketch-views { display: inline-flex; } .sketch-views button { border-radius: 0; } .sketch-views button[aria-checked=true], .sketch-biomes button[aria-checked=true] { background: var(--vscode-inputOption-activeBackground, rgba(128, 128, 128, 0.35)); outline: 1px solid var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); outline-offset: -1px; }
+  .sketch-biomes { display: inline-flex; gap: 3px; flex-wrap: wrap; } .sketch-biomes[hidden] { display: none; }
+  .sketch-biomes button::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 2px; background: var(--swatch); }
+  .sketch-body { flex: 1; display: flex; min-height: 0; position: relative; }
+  .sketch-strip { flex: none; width: 132px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-right: 1px solid var(--vscode-panel-border); background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 92%, transparent); }
+  .sketch-group { margin: 6px 2px 2px; font-size: 0.85em; font-weight: 600; opacity: 0.8; text-transform: uppercase; letter-spacing: 0.04em; }
+  .sketch-strip .sketch-tool { display: flex; align-items: center; gap: 6px; text-align: left; background: transparent; color: var(--vscode-foreground); border: 1px solid transparent; }
+  .sketch-strip .sketch-tool:hover { background: var(--vscode-toolbar-hoverBackground); }
+  .sketch-strip .sketch-tool[aria-checked=true] { background: var(--vscode-inputOption-activeBackground, rgba(128, 128, 128, 0.25)); outline: 1px solid var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); outline-offset: -1px; }
+  .sketch-swatch { flex: none; width: 12px; height: 12px; background: var(--swatch); border: 1px solid rgba(255, 255, 255, 0.45); box-sizing: border-box; }
+  .sketch-swatch.area { border-radius: 3px; } .sketch-swatch.marker { border-radius: 50%; } .sketch-swatch.line { height: 6px; border-radius: 2px; }
+  .sketch-swatch.select { border: 0; background: none; } .sketch-swatch.select::before { content: '\\2196'; font-size: 12px; line-height: 12px; }
+  .sketch-board-canvas { flex: 1; min-width: 0; touch-action: none; cursor: crosshair; }
+  .sketch-status { position: absolute; left: 140px; bottom: 6px; padding: 2px 8px; border-radius: 3px; font-size: 0.9em; pointer-events: none; color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 85%, transparent); }
   .create-actions { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
   .create-report { font-family: var(--vscode-editor-font-family, monospace); font-size: 0.85em; white-space: pre-wrap; word-break: break-word; }
   .create-panel .texture-budget { display: none; }
@@ -219,7 +249,7 @@ export const renderMapPage = (
   .script { margin-left: 12px; } .script .calls { margin: 0 0 4px 22px; opacity: 0.8; font-family: var(--vscode-editor-font-family, monospace); font-size: 0.9em; }
   button.play { padding: 0 4px; margin: 0 2px; font-size: 0.85em; cursor: pointer; }
   .script label { display: flex; gap: 4px; align-items: center; }
-  .light { display: grid; grid-template-columns: 70px repeat(3, 1fr); gap: 3px; align-items: center; }
+  .light { display: grid; grid-template-columns: 70px 28px repeat(3, 1fr); gap: 3px; align-items: center; }
   .toolbar, .addproperty { display: flex; gap: 4px; margin: 4px 0; flex-wrap: wrap; }
   .addproperty input { flex: 1 1 60px; width: auto; min-width: 0; } .addproperty select { width: auto; }
   button.icon { padding: 0 6px; cursor: pointer; margin-left: 4px; }
@@ -236,6 +266,9 @@ export const renderMapPage = (
   .search-picker-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 10; max-height: 240px; overflow: auto; background: var(--vscode-dropdown-background, var(--vscode-input-background)); border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border)); }
   .search-picker-option, .search-picker-empty { padding: 2px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .search-picker-option.active { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+  .search-picker:has(.search-picker-toggle) { display: flex; min-width: 0; } .search-picker:has(.search-picker-toggle) > input { flex: 1 1 auto; min-width: 0; }
+  button.search-picker-toggle { flex: none; padding: 0 4px; cursor: pointer; color: var(--vscode-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); }
+  .water-inspector { display: contents; }
   canvas.terrain3d.placing { cursor: crosshair; }
   .playground-palette { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
   .playground-palette-list { max-height: 180px; overflow: auto; border: 1px solid var(--vscode-panel-border); }
@@ -298,9 +331,6 @@ export const renderMapPage = (
   .auto-paint-rule input[type=number] { width: 5em; }
   .auto-paint-rule select:last-of-type { flex: 1 1 auto; min-width: 0; }
   .auto-paint-actions { display: flex; gap: 6px; padding: 4px 8px; }
-  .cliff-menu-panel { padding: 4px 0; white-space: nowrap; }
-  .cliff-menu-row { display: flex; align-items: center; gap: 4px; padding: 2px 8px; }
-  .cliff-menu-row input[type=number] { width: 5em; }
   .cliff-texture { display: inline-flex; align-items: center; gap: 4px; } .cliff-texture .texture-budget { display: none; }
   #topbar .texture-none { padding-left: 8px; }
   details.brushes { margin: 8px 0; } details.brushes > summary { cursor: pointer; font-weight: 600; margin-bottom: 4px; }
@@ -411,7 +441,7 @@ export const renderMapPage = (
   #emptyMap button:hover { background: var(--vscode-button-hoverBackground); }
   #emptyMap button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
   #notice { position: fixed; z-index: 45; bottom: 8px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 6px 10px; background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); }
-`,
+${SCRIPTS_PAGE_STYLES}`,
     body: `${settingsBlock}<header id="topbar" role="toolbar" aria-label="${vscode.l10n.t('Map editor')}">
   <div id="viewSwitch" role="radiogroup" aria-label="${vscode.l10n.t('View')}">
     <button type="button" id="view2d" role="radio" aria-checked="true" title="${vscode.l10n.t('Edit the map in 2D')}">2D</button>
@@ -430,18 +460,26 @@ export const renderMapPage = (
 </header>
 <div id="panes">
   <aside id="infoPanel" aria-label="${vscode.l10n.t('Map info')}">
+    <div class="side-tabs" id="infoTabs" role="tablist" aria-label="${vscode.l10n.t('Map info panel')}" hidden>
+      <button type="button" role="tab" id="tabInfo" aria-controls="info" aria-selected="false" tabindex="-1">${vscode.l10n.t('Map info')}</button>
+      <button type="button" role="tab" id="tabScripts" aria-controls="scriptsTab" aria-selected="true">${vscode.l10n.t('Scripts')}</button>
+    </div>
+    <div id="scriptsTab" role="tabpanel" aria-labelledby="tabScripts" hidden></div>
     <section id="info"></section>
     <details id="renderStats"><summary>${vscode.l10n.t('Render statistics')}</summary><div id="renderStatsText" class="muted">${vscode.l10n.t('Shown while the 3D view is open')}</div></details>
   </aside>
   <div class="panel-handle" data-panel="info" role="separator" aria-orientation="vertical" aria-controls="infoPanel" aria-label="${vscode.l10n.t('Map info panel width')}" tabindex="0"></div>
   <main id="main">
     <div id="stage"><canvas id="terrain" width="10" height="10"></canvas><div id="terrainStatus" hidden></div></div>
+    <section id="scriptDock" hidden></section>
+    <section id="testDock" hidden></section>
   </main>
   <div class="panel-handle" data-panel="objects" role="separator" aria-orientation="vertical" aria-controls="side" aria-label="${vscode.l10n.t('Objects panel width')}" tabindex="0"></div>
   <aside id="side" aria-label="${vscode.l10n.t('Objects')}">
     <div class="side-tabs" role="tablist" aria-label="${vscode.l10n.t('Objects panel')}">
       <button type="button" role="tab" id="tabObjects" data-tab="objects" aria-controls="objectsTab" aria-selected="true">${vscode.l10n.t('Map')}</button>
       <button type="button" role="tab" id="tabPlayground" data-tab="playground" aria-controls="playgroundTab" aria-selected="false" tabindex="-1">${vscode.l10n.t('Playground')}</button>
+      <button type="button" role="tab" id="tabScript" data-tab="script" aria-controls="scriptTab" aria-selected="false" tabindex="-1" hidden>${vscode.l10n.t('Script')}</button>
     </div>
     <div id="objectsTab" role="tabpanel" aria-labelledby="tabObjects">
       <div class="outliner-bar"><input id="filter" placeholder="${vscode.l10n.t('Filter: name, template, team')}" aria-label="${vscode.l10n.t('Filter the map\'s things by name, template or team')}"><span id="kindsMenu"></span></div>
@@ -455,6 +493,7 @@ export const renderMapPage = (
       </div>
     </div>
     <div id="playgroundTab" role="tabpanel" aria-labelledby="tabPlayground" hidden></div>
+    <div id="scriptTab" role="tabpanel" aria-labelledby="tabScript" hidden></div>
   </aside>
 </div>
 <button type="button" id="immersiveExit" hidden title="${vscode.l10n.t('Leave the immersive view (Z)')}">${vscode.l10n.t('Exit immersive · Z')}</button>

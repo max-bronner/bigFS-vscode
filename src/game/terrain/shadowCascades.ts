@@ -1,3 +1,4 @@
+import { cross, dot, normalize, subtract } from '../../core/vec3';
 import type { Vec3 } from './terrainLighting';
 
 export const SHADOW_MAP_SIZE = 2048;
@@ -31,15 +32,7 @@ export interface FittedShadow {
   viewStart: number;
 }
 
-const subtract = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const length = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
-const normalize = (a: Vec3): Vec3 => {
-  const size = length(a);
-
-  return size > 0 ? [a[0] / size, a[1] / size, a[2] / size] : [0, 0, 0];
-};
 const along = (origin: Vec3, direction: Vec3, distance: number): Vec3 => [
   origin[0] + direction[0] * distance,
   origin[1] + direction[1] * distance,

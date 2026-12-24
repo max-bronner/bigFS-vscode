@@ -17,13 +17,13 @@ import {
   parseMapBrushes,
   readMapBrush,
 } from '../../game/mapbrush/mapBrush';
+import { pickWeighted } from '../../core/pickWeighted';
 import type { ScatterOptions, MapBrush, ScatterRow } from '../../game/mapbrush/mapBrush';
 import {
   createSpatialHash,
   getClusterFactor,
   getExpectedCount,
   getScatterWeight,
-  pickWeighted,
   planScatterDab,
   planScatterErase,
 } from '../../webview/map/brush/scatter';

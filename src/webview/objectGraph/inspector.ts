@@ -18,12 +18,12 @@ import { keepFocusedField } from '../shared/keepFocusedField';
 import { createEditableValue, keepOpenValueEditor } from './editableValue';
 import { describeUnit } from './fieldControls';
 import { createFamilyIcon, paintFamily } from './familyView';
-import { followPointer } from './followPointer';
+import { followPointer } from '../shared/followPointer';
 import { describeNamespace, getNamespaceFamily } from './namespaceStyle';
 import { isLockedNode } from './nodeView';
 import { EDIT_IN_MOD_LABEL } from './copyLabels';
 import { VALUE_FIELD_SUFFIX } from './valueEditor';
-import type { Plane } from './plane';
+import type { Plane } from '../shared/plane/plane';
 import type { PageContext } from './pageState';
 import type { GraphLayoutState } from './protocol';
 

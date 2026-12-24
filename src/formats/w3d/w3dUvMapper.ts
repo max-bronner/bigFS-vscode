@@ -2,13 +2,16 @@ export const UV_MAPPER = {
   UV: 0x00,
   ENVIRONMENT: 0x01,
   CHEAP_ENVIRONMENT: 0x02,
+  SCREEN: 0x03,
   LINEAR_OFFSET: 0x04,
   SCALE: 0x06,
   GRID: 0x07,
   ROTATE: 0x08,
   SINE_LINEAR_OFFSET: 0x09,
+  STEP_LINEAR_OFFSET: 0x0a,
   WS_CLASSIC_ENVIRONMENT: 0x0c,
   WS_ENVIRONMENT: 0x0d,
+  RANDOM: 0x10,
   BUMP_ENVIRONMENT: 0x12,
 } as const;
 
@@ -33,6 +36,9 @@ export interface W3dUvMapper {
   offset: number;
   bumpRotation: number;
   bumpScale: number;
+  uStep: number;
+  vStep: number;
+  stepsPerSecond: number;
 }
 
 export interface UvTransform {
@@ -66,9 +72,12 @@ const DEFAULT_MAPPER: W3dUvMapper = {
   offset: 0,
   bumpRotation: 0,
   bumpScale: 1,
+  uStep: 0,
+  vStep: 0,
+  stepsPerSecond: 0,
 };
 
-const ARGUMENT_KEYS: Record<string, keyof W3dUvMapper> = {
+export const ARGUMENT_KEYS: Record<string, keyof W3dUvMapper> = {
   UPerSec: "uPerSecond",
   UperSec: "uPerSecond",
   VPerSec: "vPerSecond",
@@ -90,6 +99,9 @@ const ARGUMENT_KEYS: Record<string, keyof W3dUvMapper> = {
   Offset: "offset",
   BumpRotation: "bumpRotation",
   BumpScale: "bumpScale",
+  UStep: "uStep",
+  VStep: "vStep",
+  SPS: "stepsPerSecond",
 };
 
 const MAX_GRID_LOG2_WIDTH = 8;
@@ -116,17 +128,42 @@ export const parseUvMapper = (type: number, text = ""): W3dUvMapper => {
   return mapper;
 };
 
+export const createUvMapper = (type: number, values: Readonly<Record<string, unknown>> = {}): W3dUvMapper => {
+  const mapper = { ...DEFAULT_MAPPER, type: Math.min(Math.max(0, Math.trunc(type) || 0), 0xff) };
+  const fields = new Set<string>(Object.values(ARGUMENT_KEYS));
+
+  for (const [field, value] of Object.entries(values)) {
+    if (fields.has(field) && typeof value === "number" && Number.isFinite(value)) {
+      (mapper as Record<string, number>)[field] = value;
+    }
+  }
+  return mapper;
+};
+
 const TURN = Math.PI * 2;
 const wrap = (value: number) => value - Math.floor(value);
+
+const countPeriods = (rate: number, seconds: number): number => {
+  const period = Math.max(1, Math.floor(1000 / Math.abs(rate)));
+  const steps = Math.floor(Math.floor(seconds * 1000) / period);
+
+  return rate < 0 ? -steps : steps;
+};
+
+const hashUnit = (step: number, salt: number): number => {
+  let x = Math.imul(step | 0, 0x9e3779b1) ^ Math.imul(salt, 0x85ebca6b);
+
+  x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d);
+  x = Math.imul(x ^ (x >>> 12), 0x297a2d39);
+  return ((x ^ (x >>> 15)) >>> 0) / 4294967296;
+};
 
 const findGridFrame = (fps: number, seconds: number, origin: number, last: number) => {
   if (fps === 0) {
     return origin;
   }
 
-  const period = Math.max(1, Math.floor(1000 / Math.abs(fps)));
-  const steps = Math.floor(Math.floor(seconds * 1000) / period);
-  const frame = (origin + (fps < 0 ? -steps : steps)) % last;
+  const frame = (origin + countPeriods(fps, seconds)) % last;
 
   return frame < 0 ? frame + last : frame;
 };
@@ -182,6 +219,24 @@ export const sampleUvTransform = (mapper: W3dUvMapper, seconds: number): UvTrans
       };
     case UV_MAPPER.GRID:
       return sampleGrid(mapper, seconds);
+    case UV_MAPPER.STEP_LINEAR_OFFSET: {
+      const jumps = mapper.stepsPerSecond === 0 ? 0 : countPeriods(mapper.stepsPerSecond, seconds);
+
+      return {
+        linear: IDENTITY_UV_TRANSFORM.linear,
+        offset: [wrap(-mapper.uStep * jumps), wrap(-mapper.vStep * jumps)],
+      };
+    }
+    case UV_MAPPER.RANDOM: {
+      const frame = mapper.fps === 0 ? 0 : countPeriods(Math.abs(mapper.fps), seconds);
+
+      return {
+        linear: IDENTITY_UV_TRANSFORM.linear,
+        offset: [mapper.uPerSecond * hashUnit(frame, 1), mapper.vPerSecond * hashUnit(frame, 2)],
+      };
+    }
+    case UV_MAPPER.SCREEN:
+      return { linear: [mapper.uScale, 0, 0, mapper.vScale], offset: [0, 0] };
     default:
       return IDENTITY_UV_TRANSFORM;
   }
@@ -212,6 +267,10 @@ export const isUvMapperAnimated = (mapper: W3dUvMapper): boolean => {
       return mapper.speed !== 0;
     case UV_MAPPER.GRID:
       return mapper.fps !== 0;
+    case UV_MAPPER.STEP_LINEAR_OFFSET:
+      return mapper.stepsPerSecond !== 0 && (mapper.uStep !== 0 || mapper.vStep !== 0);
+    case UV_MAPPER.RANDOM:
+      return mapper.fps !== 0 && (mapper.uPerSecond !== 0 || mapper.vPerSecond !== 0);
     case UV_MAPPER.SINE_LINEAR_OFFSET:
       return true;
     default:

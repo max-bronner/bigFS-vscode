@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { createDecodeBudget, decodeBlock } from '../../formats/apt/aptBytecode';
 import type { AptInstruction } from '../../formats/apt/aptBytecode';
+import { createSerialQueue } from '../../core/createSerialQueue';
 import type { ToolBox } from '../../core/toolRegistry';
 import { decodeTgaTool } from '../../formats/texture/textureTools';
 import type { EntryLocator } from '../../services/entryLocator';
@@ -13,15 +14,16 @@ import type { AptMovie, ConstFile, Frame } from '../../formats/apt/aptMovie';
 import { AptImage } from '../../formats/apt/writer/aptImage';
 import { changeConstItem } from '../../formats/apt/writer/changeConstItem';
 import type { ConstItemChange } from '../../formats/apt/writer/aptEdit';
-import { appendConstItems } from '../../formats/apt/aptScript';
+import { appendConstItems, decompileBlock } from '../../formats/apt/aptScript';
+import { readHitMeshes } from '../../formats/apt/aptHitMesh';
 import { findBeside } from './aptAccess';
 import {
   getTexturePath,
   parseDat,
   parseRu,
 } from '../../formats/apt/aptGeometry';
-import { addTexture, setShapeGeometry } from '../../formats/apt/aptAssets';
-import type { DatLocation, RuRun } from '../../formats/apt/aptGeometry';
+import { addPictureShape, addTexture, setShapeGeometry } from '../../formats/apt/aptAssets';
+import type { DatLocation, RuRun, TextureBox } from '../../formats/apt/aptGeometry';
 import { readCodeBehaviour } from '../../formats/apt/aptBehaviour';
 import type { Behaviour } from '../../formats/apt/aptBehaviour';
 import type { PageMovie, TexturePixels } from '../../webview/apt/protocol';
@@ -29,7 +31,7 @@ import { toMovieKey } from './aptLibrary';
 import { decodeWindows1252 } from '../../core/windows1252';
 import { describeError } from '../../core/errors';
 import { packSnapshot, pathsToRevert, unpackSnapshot } from './aptSnapshot';
-import type { AptSnapshot } from './aptSnapshot';
+import type { AptSnapshot, PendingExport } from './aptSnapshot';
 
 export interface BuiltMovie {
   movie: PageMovie;
@@ -37,7 +39,7 @@ export interface BuiltMovie {
   summary: string;
 }
 
-const listActionBlocks = (
+export const listActionBlocks = (
   movie: AptMovie,
   spriteFrames: Record<number, Frame[]>,
 ): number[] => {
@@ -95,7 +97,11 @@ export class AptDocument implements vscode.CustomDocument {
 
   public version = 0;
 
+  public readonly queue = createSerialQueue();
+
   public files = new Map<string, Uint8Array>();
+
+  public pendingExports: readonly PendingExport[] = [];
 
   private constBytes: Uint8Array;
   private savedConst: Uint8Array;
@@ -207,6 +213,24 @@ export class AptDocument implements vscode.CustomDocument {
     return entry;
   }
 
+  public readScriptTexts(): { block: number; text: string }[] {
+    const apt = this.image.bytes;
+    const movie = parseAptMovie(apt, this.constFile.movieOffset);
+    const spriteFrames = Object.fromEntries(
+      movie.characters.flatMap((character) =>
+        character.type === 'sprite' ? [[character.id, parseSpriteFrames(apt, character)]] : [],
+      ),
+    );
+
+    return listActionBlocks(movie, spriteFrames).flatMap((block) => {
+      try {
+        return [{ block, text: decompileBlock(apt, block, this.constFile.items).text }];
+      } catch {
+        return [];
+      }
+    });
+  }
+
   public readBeside(relative: string): Promise<Uint8Array | undefined> {
     return this.read(relative);
   }
@@ -216,6 +240,7 @@ export class AptDocument implements vscode.CustomDocument {
       apt: this.image.bytes,
       constBytes: this.constBytes,
       files: new Map(this.files),
+      pendingExports: this.pendingExports,
     };
   }
 
@@ -225,6 +250,7 @@ export class AptDocument implements vscode.CustomDocument {
     this.constBytes = snapshot.constBytes;
     this.parsedConst = parseConst(snapshot.constBytes);
     this.files = new Map(snapshot.files);
+    this.pendingExports = snapshot.pendingExports ?? this.pendingExports;
   }
 
   public revertTo(fresh: AptDocument): void {
@@ -358,6 +384,7 @@ export class AptDocument implements vscode.CustomDocument {
         ...this.decodeActionBlocks(apt, movie, spriteFrames),
         consts: this.constFile.items.map((item) => item.value),
         shapes,
+        hitMeshes: readHitMeshes(apt, movie.characters),
         imageTextures,
         imageLocations,
       },
@@ -421,7 +448,18 @@ export class AptDocument implements vscode.CustomDocument {
     return id;
   }
 
-  public async save(target: vscode.Uri = this.uri): Promise<void> {
+  public addPictureShape(picture: number, box: TextureBox): number {
+    const { id, files } = addPictureShape(this.image, this.constFile.movieOffset, this.name, picture, box);
+
+    files.forEach((bytes, path) => this.files.set(path, bytes));
+    return id;
+  }
+
+  public save(target: vscode.Uri = this.uri): Promise<void> {
+    return this.queue(() => this.write(target));
+  }
+
+  private async write(target: vscode.Uri): Promise<void> {
     const folder = vscode.Uri.joinPath(target, '..');
     const inPlace = target.toString() === this.uri.toString();
 

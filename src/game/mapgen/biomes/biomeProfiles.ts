@@ -25,6 +25,8 @@ export interface BiomeProfile {
   objects: Partial<Record<SetRole, RegExp>>;
   water: Readonly<Record<WaterLookKind, readonly WaterLookName[]>>;
   references: readonly string[];
+  stream: string;
+  hasBirdFlocks?: boolean;
 }
 
 const CATALOGUE_PROFILES: readonly BiomeProfile[] = [
@@ -36,8 +38,10 @@ const CATALOGUE_PROFILES: readonly BiomeProfile[] = [
     weather: 0,
     ground: {},
     objects: {},
-    water: { lake: ['pond', 'celduin', 'arnor', 'argonath'], river: ['blueRiver', 'brook', 'arnor', 'gondor'], stream: ['gondor', 'celduin', 'fangorn'], sea: ['gondorSea', 'argonath'] },
+    water: { lake: ['pond', 'celduin', 'arnor', 'argonath'], river: ['blueRiver', 'brook', 'arnor', 'gondor'], stream: ['gondor', 'celduin', 'fangorn'], sea: ['gondorSea', 'harlindonSea'] },
     references: ['Fords of Isen II', 'Argonath', 'Amon Sul'],
+    stream: 'AmbStream_AmonHenForest1',
+    hasBirdFlocks: true,
   },
   {
     id: 'woodland',
@@ -49,6 +53,8 @@ const CATALOGUE_PROFILES: readonly BiomeProfile[] = [
     objects: {},
     water: { lake: ['pond', 'celduin', 'arnor'], river: ['brook', 'mirkwoodRiver', 'ironHills', 'arnor'], stream: ['fangorn', 'celduin'], sea: ['gondorSea', 'forlindon'] },
     references: ['North Downs', 'Minhiriath', 'Rivendell'],
+    stream: 'AmbStream_IthilienForest',
+    hasBirdFlocks: true,
   },
   {
     id: 'dry',
@@ -58,8 +64,10 @@ const CATALOGUE_PROFILES: readonly BiomeProfile[] = [
     weather: 0,
     ground: {},
     objects: {},
-    water: { lake: ['argonath', 'celduin', 'pond'], river: ['gondor', 'gapOfRohan', 'argonath'], stream: ['gondor', 'celduin'], sea: ['gondorSea', 'argonath'] },
+    water: { lake: ['argonath', 'celduin', 'pond'], river: ['gondor', 'gapOfRohan', 'argonath'], stream: ['gondor', 'celduin'], sea: ['gondorSea', 'harlindonSea'] },
     references: ['Tournament Hills', 'Brown Lands', 'Fall Back'],
+    stream: 'AmbStream_PlainsOfRohan',
+    hasBirdFlocks: true,
   },
   {
     id: 'alpine',
@@ -71,6 +79,7 @@ const CATALOGUE_PROFILES: readonly BiomeProfile[] = [
     objects: {},
     water: { lake: ['celduin', 'arnor'], river: ['ironHills', 'forlindon'], stream: ['forlindon'], sea: ['forlindon'] },
     references: ['Carn Dum'],
+    stream: 'AmbStream_WinterTundra',
   },
   {
     id: 'wasteland',
@@ -80,8 +89,9 @@ const CATALOGUE_PROFILES: readonly BiomeProfile[] = [
     weather: 0,
     ground: {},
     objects: {},
-    water: { lake: ['moat', 'marsh'], river: ['moat', 'mordor'], stream: ['mordor'], sea: ['moat'] },
+    water: { lake: ['moat', 'marsh'], river: ['moat', 'mordor'], stream: ['mordor'], sea: ['mordor'] },
     references: ['Udun', 'Black Gate', 'Dol Guldur'],
+    stream: 'AmbStream_Desert1',
   },
   {
     id: 'snow',
@@ -93,6 +103,7 @@ const CATALOGUE_PROFILES: readonly BiomeProfile[] = [
     objects: {},
     water: { lake: ['celduin', 'arnor'], river: ['ironHills', 'forlindon'], stream: ['forlindon'], sea: ['forlindon'] },
     references: ['Withered Heath', 'Grey Mountains', 'Arnor'],
+    stream: 'AmbStream_WinterTundra',
   },
 ];
 
@@ -114,11 +125,13 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
     },
     objects: {
       tree: /^(TreeNew01|PTree10_Large|PTree09_Med|TreeDalbergia3|TreeDiospyros$|TreeHeaven|TreeFall12)$/i,
-      undergrowth: /^(OptBushLG0[78]|OptGrass10|EttenmoorsShrub01|GladdenFieldsShrub01)$/i,
+      undergrowth: /^(OptBushLG0[78]|OptGrass10|EttenmoorsShrub01|GladdenFieldsShrub01|OptBushLG01|OptGrass0[57]|PTGrass14)$/i,
       rock: /^EdorasRock/i,
     },
     water: { lake: ['argonath', 'celduin', 'pond'], river: ['gapOfRohan', 'blueRiver', 'gondor'], stream: ['gondor', 'celduin'], sea: ['gondorSea'] },
     references: ['Rohan', 'Gap of Rohan'],
+    stream: 'AmbStream_PlainsOfRohan',
+    hasBirdFlocks: true,
   },
   {
     id: 'ithilien',
@@ -135,12 +148,14 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
       rock: /^(RockIthilien|RocksType3)/i,
     },
     objects: {
-      tree: /^(TreeEvergreen03|PTree09_Med|PTree10_Large|TreeEvergreen03d)$/i,
-      undergrowth: /^(OptGrass0[89]|OptBush0[13]|GladdenFieldsShrub0[12]|OptBushLG0[46]|OptFieldBush03)$/i,
-      rock: /^DarkRockGrey(02|07)$/i,
+      tree: /^(TreeEvergreen03|PTree09_Med|PTree10_Large|TreeEvergreen03d|TreeEvergreen01|TreeDalbergia3)$/i,
+      undergrowth: /^(OptGrass0[89]|OptBush0[13]|GladdenFieldsShrub0[12]|OptBushLG0[46]|OptFieldBush03|OptBush02|OldForestShrub09)$/i,
+      rock: /^DarkRockGrey(02|07|18)$/i,
     },
     water: { lake: ['pond', 'celduin'], river: ['brook', 'blueRiver'], stream: ['fangorn', 'gondor'], sea: ['gondorSea'] },
     references: ['Ithilien', 'Osgiliath'],
+    stream: 'AmbStream_IthilienForest',
+    hasBirdFlocks: true,
   },
   {
     id: 'mordor',
@@ -166,8 +181,9 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
       undergrowth: /^(MinasMorgulShrub0[12]|GladdenFieldsShrub03)$/i,
       rock: /^(MordorRockClump|MordorMoltenRock)/i,
     },
-    water: { lake: ['morgul', 'moat'], river: ['mordor', 'moat'], stream: ['mordor'], sea: ['moat'] },
+    water: { lake: ['morgul', 'moat'], river: ['mordor', 'moat'], stream: ['mordor'], sea: ['mordor'] },
     references: ['Mordor', 'Mount Doom', 'Udun'],
+    stream: 'AmbStream_Desert1',
   },
   {
     id: 'lorien',
@@ -186,11 +202,13 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
     },
     objects: {
       tree: /^TreeLothlorien/i,
-      undergrowth: /^(OptBushLG0[46]|OptBush03|OldForestShrub0[1278]|GladdenFieldsShrub0[12])$/i,
+      undergrowth: /^(OptBushLG0[46]|OptBush03|OldForestShrub0[1278]|GladdenFieldsShrub0[12]|OldForestShrub0[39]|PTGrass13)$/i,
       rock: /^(OldForestRock|DarkRockGrey16)/i,
     },
     water: { lake: ['pond', 'arnor'], river: ['brook', 'arnor'], stream: ['fangorn'], sea: ['forlindon'] },
     references: ['Lorien', 'Rivendell'],
+    stream: 'AmbStream_AmonHenForest1',
+    hasBirdFlocks: true,
   },
   {
     id: 'fangorn',
@@ -210,11 +228,13 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
     groundTypes: { grass: ['forestFloor', 'dirt', 'grass'] },
     objects: {
       tree: /^(TreeBanyan2|TreeF0[12]|PTree14_Life|PTree10_Large)$/i,
-      undergrowth: /^(EttenmoorsShrub02|ForlindonShrub01|Fern01|PBFangornRoot0[12])$/i,
-      rock: /^DarkRockGrey(02|07)$/i,
+      undergrowth: /^(EttenmoorsShrub02|ForlindonShrub01|Fern01|PBFangornRoot0[12]|OldForestShrub0[27])$/i,
+      rock: /^DarkRockGrey(02|07|18)$/i,
     },
     water: { lake: ['pond'], river: ['fangorn', 'brook'], stream: ['fangorn'], sea: ['forlindon'] },
     references: ['Fangorn'],
+    stream: 'AmbStream_IthilienForest',
+    hasBirdFlocks: true,
   },
   {
     id: 'mirkwood',
@@ -237,9 +257,11 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
       tree: /^(TreeMirkwood0[1-6]|TreeEvergreen03b)$/i,
       undergrowth: /^MirkwoodShrub0[12]$/i,
       rock: /^DarkRockGrey(02|08|09|17)$/i,
+      sound: /^Amb_(CreatureHowl1|CreatureLow1|CreatureWhistle1|CreatureBird1|BirdsOwl)$/i,
     },
     water: { lake: ['mirkwood'], river: ['mirkwoodRiver'], stream: ['fangorn'], sea: ['forlindon'] },
     references: ['Mirkwood'],
+    stream: 'AmbStream_Mirkwood',
   },
   {
     id: 'shire',
@@ -258,11 +280,13 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
     },
     objects: {
       tree: /^(TreeHopea|PTree11_Small|PTree10_Large|TreeDipter|TreeOldForest0[12]|TreeShire03)$/i,
-      undergrowth: /^(OptGrass0[23]|OptBushLG0[56]|ShrubShireHedge0[1-3]|GladdenFieldsShrub0[12]|PTFlower05)$/i,
-      rock: /^(RockGrey(02|17)|OldForestROck07)$/i,
+      undergrowth: /^(OptGrass0[23]|OptBushLG0[56]|ShrubShireHedge0[1-3]|GladdenFieldsShrub0[12]|PTFlower05|OptBushLG02|PTFlower(06|07|09|10)|OldForestShrub0[46])$/i,
+      rock: /^(RockGrey(02|17|22)|OldForestRock(02|07))$/i,
     },
     water: { lake: ['pond'], river: ['blueRiver', 'brook'], stream: ['gondor', 'celduin'], sea: ['gondorSea'] },
     references: ['Shire', 'Buckland'],
+    stream: 'AmbStream_EdorasGrasslands',
+    hasBirdFlocks: true,
   },
   {
     id: 'mistyMountains',
@@ -287,6 +311,7 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
     },
     water: { lake: ['celduin', 'arnor'], river: ['ironHills', 'forlindon'], stream: ['forlindon'], sea: ['forlindon'] },
     references: ['Redhorn Pass', 'High Pass'],
+    stream: 'AmbStream_WinterTundra',
   },
   {
     id: 'rhun',
@@ -305,11 +330,13 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
     },
     objects: {
       tree: /^(TreeEvergreen03d|PTree11_Small|TreeHopea|TreeDalbergia)$/i,
-      undergrowth: /^(EttenmoorsShrub0[23]|GladdenFieldsShrub0[12]|OptBushLG04)$/i,
-      rock: /^RockGrey(02|07|16|18)$/i,
+      undergrowth: /^(EttenmoorsShrub0[23]|GladdenFieldsShrub0[12]|OptBushLG04|OptGrass05|PTBush06)$/i,
+      rock: /^RockGrey(02|07|16|18|19)$/i,
     },
     water: { lake: ['celduin', 'argonath'], river: ['gondor', 'gapOfRohan'], stream: ['gondor'], sea: ['gondorSea'] },
     references: ['Rhun'],
+    stream: 'AmbStream_PlainsOfRohan',
+    hasBirdFlocks: true,
   },
   {
     id: 'harad',
@@ -330,10 +357,12 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
     objects: {
       tree: /^(TreeHarad0[1-3]|TreeEvergreen01b)$/i,
       undergrowth: /^(PTBush0[67]|OptGrass0[45]|PTGrass14)$/i,
-      rock: /^RockGrey(04|05|13|15|17)$/i,
+      rock: /^RockGrey(04|05|07|13|15|17|18)$/i,
+      sound: /^Amb_(CritterDesert[12]|BirdsDesert1|BirdsBuzzard|FlyBuzz1)$/i,
     },
     water: { lake: ['argonath', 'celduin'], river: ['gapOfRohan', 'gondor'], stream: ['gondor'], sea: ['gondorSea'] },
     references: ['Harad'],
+    stream: 'AmbStream_Desert1',
   },
   {
     id: 'deadMarshes',
@@ -357,9 +386,11 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
       deadTree: /^(TreeDead0[1257]|GenericDeadTree)$/i,
       undergrowth: /^(EttenmoorsShrub02|GladdenFieldsShrub02|MinasMorgulShrub02|Fern01|ForlindonShrub03)$/i,
       rock: /^DarkRockGrey(02|07|17|18)$/i,
+      sound: /^Amb_(SwampRonks1|CreatureLow1|BirdsCrowWeird|FlyBuzz1)$/i,
     },
-    water: { lake: ['marsh', 'moat'], river: ['moat', 'marsh'], stream: ['mordor'], sea: ['moat'] },
+    water: { lake: ['marsh', 'moat'], river: ['moat', 'marsh'], stream: ['mordor'], sea: ['mordor'] },
     references: ['Dead Marshes'],
+    stream: 'AmbStream_Mirkwood',
   },
   {
     id: 'angmar',
@@ -384,6 +415,7 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
     },
     water: { lake: ['celduin', 'arnor'], river: ['ironHills', 'forlindon'], stream: ['forlindon'], sea: ['forlindon'] },
     references: ['Angmar', 'Ettenmoors'],
+    stream: 'AmbStream_WinterTundra',
   },
   {
     id: 'dale',
@@ -405,10 +437,12 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
       tree: /^(TreeIronHills0[1-4]|TreeEvergreen02b|TreeDiospyros2)$/i,
       deadTree: /^TreeIronHillsDead0[12]$/i,
       undergrowth: /^(EttenmoorsShrub0[12]|OptBushLG0[36]|MirkwoodShrub01)$/i,
-      rock: /^(EdorasRock(02|07|19)|IronHillsRockyOutcropping0[34])$/i,
+      rock: /^(EdorasRock(02|07|19)|IronHillsRockyOutcropping0[34]|EdorasRock17)$/i,
     },
     water: { lake: ['celduin'], river: ['ironHills', 'blueRiver'], stream: ['celduin', 'forlindon'], sea: ['forlindon'] },
     references: ['Erebor', 'Iron Hills', 'Celduin'],
+    stream: 'AmbStream_AmonHenForest1',
+    hasBirdFlocks: true,
   },
   {
     id: 'dunland',
@@ -426,11 +460,13 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
     },
     objects: {
       tree: /^(TreeDiospyros2|TreeDalbergia2|TreeEvergreen03c|TreeBanyan3)$/i,
-      undergrowth: /^(MirkwoodShrub01|OldForestShrub08|OptBushLG04|PelBush03|OptGrass09)$/i,
-      rock: /^DarkRockGrey(02|05|13|17)$/i,
+      undergrowth: /^(MirkwoodShrub01|OldForestShrub08|OptBushLG04|PelBush03|OptGrass09|OptBushLG03|OptFieldBush01)$/i,
+      rock: /^DarkRockGrey(02|05|13|17|18|19)$/i,
     },
     water: { lake: ['celduin', 'pond'], river: ['blueRiver', 'arnor'], stream: ['celduin', 'gondor'], sea: ['gondorSea'] },
     references: ['Dunland', 'Carrock'],
+    stream: 'AmbStream_EdorasGrasslands',
+    hasBirdFlocks: true,
   },
   {
     id: 'forochel',
@@ -456,6 +492,7 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
     },
     water: { lake: ['celduin'], river: ['forlindon'], stream: ['forlindon'], sea: ['forlindon'] },
     references: ['Forodwaith'],
+    stream: 'AmbStream_WinterTundra',
   },
   {
     id: 'belfalas',
@@ -476,10 +513,12 @@ const REGION_PROFILES: readonly BiomeProfile[] = [
       tree: /^(TreeGmelina|TreeEvergreen03|TreeBanyan2|TreeDalbergia2|TreeDiospyros3|PTree09_Med)$/i,
       undergrowth: /^(EttenmoorsShrub01|MirkwoodShrub01|OptBushLG(04|06|10))$/i,
       rock: /^RockGrey18$/i,
-      sound: /^Amb_OceanWaves1$/i,
+      sound: /^Amb_(OceanWaves1|BirdsBeach|BirdsFalcon1|CricketsBed1|CricketSingleChirps1)$/i,
     },
-    water: { lake: ['pond', 'argonath'], river: ['gondor', 'blueRiver'], stream: ['gondor'], sea: ['gondorSea', 'argonath'] },
+    water: { lake: ['pond', 'argonath'], river: ['gondor', 'blueRiver'], stream: ['gondor'], sea: ['gondorSea', 'harlindonSea'] },
     references: ['Belfalas', 'Grey Havens', 'Harlindon'],
+    stream: 'AmbStream_EdorasGrasslands',
+    hasBirdFlocks: true,
   },
 ];
 

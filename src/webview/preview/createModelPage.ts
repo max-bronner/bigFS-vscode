@@ -12,13 +12,19 @@ import { chooseRelatedStep } from './chooseRelatedStep';
 import { createRelatedPicker } from './createRelatedPicker';
 import { createTexturePicker } from './createTexturePicker';
 import { createTextureList } from './createTextureList';
+import { createMaterialList } from './createMaterialList';
+import { createMaterialValues } from './createMaterialValues';
+import { createMeshProperties } from './createMeshProperties';
+import { createEmitterLayer } from './createEmitterLayer';
 import { createDetailPicker } from '../shared/viewer/createDetailPicker';
 import type { DetailLevel } from '../../game/objects/detailModels';
 import { listFileClips } from './listFileClips';
 import { listFileUses } from './listFileUses';
 import type { PreviewSettings } from '../shared/createPreviewSettings';
 import { MODEL_PAGE_SECTION, MODEL_PAGE_SETTINGS } from './previewPageSettings';
+import { listMapperArguments } from '../../formats/w3d/writeUvMapper';
 import type { FileUse, FromPreviewPage, ModelMessage, TextureSource } from './protocol';
+import { createActionMenu } from '../shared/createActionMenu';
 import { l10n } from '../../core/l10n';
 
 const OWN = '#own';
@@ -26,7 +32,7 @@ const PARTS_HINT =
   l10n.t('A .w3d alone knows only its own HIDDEN flags. The game hides more from the object\'s INI and scripts: use ▶ Preview object under Used in to see those.');
 const OBJECT_DEFINITION = /^(Object|ChildObject|ObjectReskin)\s/i;
 
-type SectionKey = 'uses' | 'related' | 'textures' | 'drawnTextures';
+type SectionKey = 'uses' | 'related' | 'textures' | 'drawnTextures' | 'materials' | 'meshProperties';
 
 const setSectionTitle = (section: HTMLDetailsElement, title: string) => {
   section.querySelector('summary')!.textContent = title;
@@ -55,7 +61,7 @@ export const createModelPage = (
   post: (
     message: Extract<
       FromPreviewPage,
-      { kind: 'animation' | 'reveal' | 'previewObject' | 'showModel' | 'editModel' | 'openTexture' | 'textureAction' }
+      { kind: 'animation' | 'reveal' | 'previewObject' | 'showModel' | 'editModel' | 'editMapper' | 'editMaterialValue' | 'openTexture' | 'textureAction' }
     >,
   ) => void,
 ): ModelPage => {
@@ -116,6 +122,62 @@ export const createModelPage = (
     onAction: (texture, action) =>
       post({ kind: 'textureAction', texture, action, file: message?.relatedFile ?? message?.shownOn }),
   });
+  const materialList = createMaterialList({
+    onPreview: () => viewer.refreshMaterials(),
+    onCommit: (material, stage, mapper) =>
+      post({
+        kind: 'editMapper',
+        container: material.container,
+        mesh: material.mesh,
+        material: material.material,
+        stage,
+        type: mapper.type,
+        values: Object.fromEntries(
+          listMapperArguments(mapper.type).map(([, field]) => [field, mapper[field] as number]),
+        ),
+      }),
+  });
+  const materialValues = createMaterialValues({
+    onPreview: () => viewer.refreshMaterials(),
+    onCommit: (material, field) =>
+      post({
+        kind: 'editMaterialValue',
+        container: material.container,
+        mesh: material.mesh,
+        table: material.table,
+        material: material.material,
+        name: field.name,
+        values: field.values,
+      }),
+  });
+  const meshProperties = createMeshProperties();
+  const showMaterialRows = (meshes: ModelMessage['meshes']): number => {
+    materialList.show(meshes);
+    materialValues.show(meshes);
+    for (const valueRow of [...materialValues.list.querySelectorAll<HTMLDetailsElement>(':scope > details')]) {
+      const motionRow = materialList.list.querySelector<HTMLDetailsElement>(`:scope > details[data-material="${valueRow.dataset.material}"]`);
+
+      if (motionRow) {
+        motionRow.querySelector('summary')!.after(...[...valueRow.children].slice(1));
+      } else {
+        materialList.list.append(valueRow);
+      }
+    }
+    materialValues.list.replaceChildren();
+    return materialList.list.childElementCount;
+  };
+  const listMaterials = (shown: ModelMessage) => {
+    const isOwn = !shown.relatedFile && !shown.shownOn;
+    const count = isOwn ? showMaterialRows(shown.meshes) : 0;
+
+    materialsSection.hidden = !count;
+    setSectionTitle(materialsSection, l10n.t('Materials ({0})', count));
+
+    const propertyCount = meshProperties.show(shown.meshes);
+
+    meshPropertiesSection.hidden = !propertyCount;
+    setSectionTitle(meshPropertiesSection, l10n.t('Mesh properties ({0})', propertyCount));
+  };
   const listDrawnTextures = (shown: ModelMessage) => {
     const textures = shown.drawnTextures ?? [];
 
@@ -166,6 +228,7 @@ export const createModelPage = (
     settings,
   });
 
+  const emitterLayer = createEmitterLayer(viewer);
   const addSection = (key: SectionKey, title: string, content: Node[]) => {
     const section = viewer.addSection(
       title,
@@ -192,22 +255,32 @@ export const createModelPage = (
   const texturesSection = addSection('textures', l10n.t('Texture sets'), [texturePicker.list]);
   const texturesListSection = addSection('drawnTextures', l10n.t('Textures'), [textureList.list]);
 
+  const materialsSection = addSection('materials', l10n.t('Materials'), [materialList.list]);
+
+  const meshPropertiesSection = addSection('meshProperties', l10n.t('Mesh properties'), [meshProperties.list]);
+
+  meshPropertiesSection.hidden = true;
+  materialsSection.hidden = true;
   relatedSection.hidden = true;
   texturesSection.hidden = true;
   texturesListSection.hidden = true;
-  viewer.side.prepend(usesSection, relatedSection, texturesSection, texturesListSection);
+  viewer.side.prepend(usesSection, relatedSection, texturesSection, texturesListSection, materialsSection, meshPropertiesSection);
   viewer.viewBar.prepend(detailPicker.select);
 
-  const editModel = element('button', l10n.t('Edit Model…'));
+  const editMenu = createActionMenu(l10n.t('Edit'), l10n.t('Edit this model or one of its textures in another program'), () => [
+    {
+      label: l10n.t('Model…'),
+      title: l10n.t('Edit this model, its skeleton, clips and textures in Blender or another 3D program; each save there comes back as an unsaved edit here, written into a mod you pick with Ctrl+S'),
+      onSelect: () => post({ kind: 'editModel' }),
+    },
+    {
+      label: l10n.t('Texture…'),
+      title: l10n.t('Pick one of this model\'s textures to edit in an image program, build or edit its normal map, or upscale; the model shows each saved change'),
+      onSelect: () => requestAnimationFrame(() => textureList.openPicker(editMenu.button)),
+    },
+  ]);
 
-  editModel.title = l10n.t('Edit this model, its skeleton, clips and textures in Blender or another 3D program; each save there comes back as an unsaved edit here, written into a mod you pick with Ctrl+S');
-  editModel.onclick = () => post({ kind: 'editModel' });
-  const editTexture = element('button', l10n.t('Edit Texture…'));
-
-  editTexture.title = l10n.t('Pick one of this model\'s textures to edit in an image program, build or edit its normal map, or upscale; the model shows each saved change');
-  editTexture.setAttribute('aria-haspopup', 'menu');
-  editTexture.onclick = () => textureList.openPicker(editTexture);
-  viewer.bar.append(editModel, editTexture);
+  viewer.bar.append(editMenu.element);
 
   return {
     show: (next) => {
@@ -233,9 +306,11 @@ export const createModelPage = (
         next.detail?.level ?? 'high',
       );
       viewer.setModel(next, true);
+      emitterLayer.show(next);
       related.show(next.relatedFile);
       listTextures();
       listDrawnTextures(next);
+      listMaterials(next);
       thisFile =
         next.animation && next.skeleton
           ? [{ id: OWN, label: l10n.t('{0} (this file)', next.animation.name) }]

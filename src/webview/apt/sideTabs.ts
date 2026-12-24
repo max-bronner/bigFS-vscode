@@ -44,3 +44,21 @@ byId('tab-details').parentElement!.addEventListener('keydown', (event) => {
     showSideTab(TABS[next[event.key]], true);
   }
 });
+
+export type LeftTab = 'layers' | 'assets';
+
+const LEFT: LeftTab[] = ['layers', 'assets'];
+
+export const setUpLeftTabs = (onShow: (name: LeftTab) => void): void => {
+  for (const name of LEFT) {
+    tabOfLeft(name).addEventListener('click', () => {
+      for (const each of LEFT) {
+        tabOfLeft(each).setAttribute('aria-selected', String(each === name));
+        byId(each).hidden = each !== name;
+      }
+      onShow(name);
+    });
+  }
+};
+
+const tabOfLeft = (name: LeftTab) => byId<HTMLButtonElement>(`tab-${name}`);

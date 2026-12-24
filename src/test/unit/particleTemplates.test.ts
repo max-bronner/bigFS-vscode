@@ -30,7 +30,7 @@ suite('Particle templates', () => {
       for (let frame = 0; frame < 5; frame++) {
         world.step();
       }
-      assert.ok(def.particleName?.endsWith('.tga'), template.label);
+      assert.ok(def.particleName?.endsWith(def.type === 'DRAWABLE' ? '.w3d' : '.tga'), template.label);
       assert.ok(world.liveParticles > 0, template.label);
     }
   });

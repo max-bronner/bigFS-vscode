@@ -2,14 +2,11 @@ import * as assert from 'assert';
 import {
   addChoices,
   bytesToFloats,
-  cssColour,
   floatsToBytes,
-  hexColour,
   summarizeItem,
   getItemTitle,
   matchesSearch,
   moveTarget,
-  parseHexColour,
 } from '../../webview/apt/blocks/blockModel';
 import {
   findErrorSpan,
@@ -74,14 +71,6 @@ suite('APT block model', () => {
   test('float colours become bytes and back', () => {
     assert.deepStrictEqual(floatsToBytes([0, 0.5, 1, 2]), [0, 128, 255, 255]);
     assert.deepStrictEqual(bytesToFloats([0, 255, 51, 300]), [0, 1, 0.2, 1]);
-    assert.strictEqual(cssColour(255, 0, 0, 128), 'rgba(255, 0, 0, 0.5)');
-  });
-
-  test('hex colours are read strictly', () => {
-    assert.strictEqual(hexColour(255, 0, 16), '#ff0010');
-    assert.deepStrictEqual(parseHexColour('#FF0010'), [255, 0, 16]);
-    assert.strictEqual(parseHexColour('ff0010'), undefined);
-    assert.strictEqual(parseHexColour('#fff'), undefined);
   });
 
   test('a picker search matches every word, in any order, ignoring case', () => {

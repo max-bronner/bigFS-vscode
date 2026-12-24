@@ -8,7 +8,10 @@ import {
   parseDat,
   writeDat,
 } from '../../formats/apt/aptGeometry';
-import type { DatLocation } from '../../formats/apt/aptGeometry';
+import {
+  listRemovalFiles,
+  writeBoxRu,
+} from '../../formats/apt/aptCharacterFiles';
 import type { FromPage } from '../../webview/apt/protocol';
 import { decodeWindows1252 } from '../../core/windows1252';
 import type { AptDocument } from './aptDocument';
@@ -22,7 +25,7 @@ export type RecordChange = <T>(
   change: () => Promise<T>,
 ) => Promise<T>;
 
-const applyEdit = async (
+export const applyEdit = async (
   document: AptDocument,
   edit: AptEdit,
 ): Promise<EditResult> => {
@@ -46,9 +49,7 @@ const applyEdit = async (
   ) {
     document.files.set(
       `${document.name}_geometry/${result.character}.ru`,
-      new TextEncoder().encode(
-        'c\ns s:255:255:255:255\nt 0:0:100:0:0:100\nt 100:0:100:100:0:100\n',
-      ),
+      writeBoxRu([0, 0, 100, 100]),
     );
   }
 
@@ -65,7 +66,46 @@ const applyEdit = async (
     }
   }
 
+  if (source?.type === 'image' && result.character !== undefined) {
+    await copyPicture(document, source.texture, result.character);
+  }
+
   return result;
+};
+
+const copyPicture = async (
+  document: AptDocument,
+  texture: number,
+  id: number,
+): Promise<void> => {
+  const datName = `${document.name}.dat`;
+  const datBytes = await document.readBeside(datName);
+  const dat = parseDat(datBytes ? decodeWindows1252(datBytes) : '');
+  const location = dat.get(texture);
+
+  if (!location) {
+    applyAptEdit(document.image, document.constFile.movieOffset, {
+      kind: 'character',
+      id,
+      change: { field: 'texture', value: texture },
+    });
+    return;
+  }
+
+  if (location.kind === 'standalone') {
+    const pixels = await document.readBeside(
+      getTexturePath(document.name, texture, location),
+    );
+
+    if (pixels) {
+      document.files.set(getTexturePath(document.name, id, location), pixels);
+    }
+  }
+  dat.set(id, location);
+  document.files.set(
+    datName,
+    Uint8Array.from(writeDat(dat), (c) => c.charCodeAt(0)),
+  );
 };
 
 export const editDocument = (
@@ -138,67 +178,43 @@ export const removeCharacter = async (
   document: AptDocument,
   id: number,
 ): Promise<void> => {
-  const { movie } = await document.build();
-  const references = findReferencesTo(
-    movie,
-    movie.spriteFrames,
-    movie.shapes,
-    id,
-  );
-  const character = movie.characters[id];
-
-  if (references.length) {
-    throw new Error(
-      `#${id} is still used: ${references.slice(0, 5).join('; ')}${references.length > 5 ? '…' : ''}`,
-    );
-  }
-
   await record(document, l10n.t('remove character'), async () => {
+    const { movie } = await document.build();
+    const references = findReferencesTo(
+      movie,
+      movie.spriteFrames,
+      movie.shapes,
+      id,
+    );
+    const character = movie.characters[id];
+
+    if (references.length) {
+      throw new Error(
+        l10n.t(
+          '#{0} is still used: {1}',
+          id,
+          `${references.slice(0, 5).join('; ')}${references.length > 5 ? '…' : ''}`,
+        ),
+      );
+    }
+
     applyAptEdit(document.image, document.constFile.movieOffset, {
       kind: 'removeCharacter',
       id,
     });
 
-    if (character?.type === 'shape') {
-      document.files.set(
-        `${document.name}_geometry/${character.geometry}.ru`,
-        new Uint8Array(),
-      );
-    } else if (character?.type === 'image') {
-      const datName = `${document.name}.dat`;
-      const datBytes = await document.readBeside(datName);
-      const dat = datBytes
-        ? parseDat(decodeWindows1252(datBytes))
-        : new Map<number, DatLocation>();
-      const location = dat.get(character.texture);
-      const stillUsed = movie.characters.some(
-        (other) =>
-          other.type === 'image' &&
-          other.id !== id &&
-          other.texture === character.texture,
-      );
+    if (character) {
+      const datBytes =
+        character.type === 'image'
+          ? await document.readBeside(`${document.name}.dat`)
+          : undefined;
 
-      if (location && !stillUsed) {
-        const path = getTexturePath(
-          document.name,
-          character.texture,
-          location,
-        );
-        const shared = [...dat].some(
-          ([other, place]) =>
-            other !== character.texture &&
-            getTexturePath(document.name, other, place) === path,
-        );
-
-        dat.delete(character.texture);
-        document.files.set(
-          datName,
-          Uint8Array.from(writeDat(dat), (c) => c.charCodeAt(0)),
-        );
-        if (!shared) {
-          document.files.set(path, new Uint8Array());
-        }
-      }
+      listRemovalFiles(
+        document.name,
+        character,
+        movie.characters,
+        parseDat(datBytes ? decodeWindows1252(datBytes) : ''),
+      ).forEach((bytes, path) => document.files.set(path, bytes));
     }
   });
 };

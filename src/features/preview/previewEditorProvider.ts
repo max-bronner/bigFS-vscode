@@ -28,6 +28,11 @@ import { Vp6Movie } from '../../formats/vp6/container';
 import type { EntryLocator } from '../../services/entryLocator';
 import type { TextureRegions } from './createTextureRegions';
 import type { FindRelatedModels } from './createRelatedModelSearch';
+import { readW3dChunkTree, writeW3dChunkTree } from '../../formats/w3d/w3dChunkTree';
+import { createUvMapper } from '../../formats/w3d/w3dUvMapper';
+import { setW3dUvMapper } from '../../formats/w3d/writeUvMapper';
+import { setW3dMaterialValue } from '../../formats/w3d/writeMaterialValue';
+import type { VertexMaterialValue } from '../../formats/w3d/writeMaterialValue';
 import { readW3dHeader } from '../../formats/w3d/readW3dHeader';
 import { findDetailFiles } from '../../game/objects/detailModels';
 import type { TextureLayers } from '../../formats/w3d/w3dTextureSwaps';
@@ -268,6 +273,9 @@ export const renderHtml = (
   .side-row > span:first-child { flex: 0 0 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis; }
   .side-row > .where { flex: 1 1 0; min-width: 0; margin-left: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: inherit; opacity: 0.7; }
   .side-more { margin: 2px 0 0 6px; }
+  .mapper-stage { margin: 4px 0 8px 12px; }
+  .mapper-stage select { width: 100%; box-sizing: border-box; margin: 2px 0; }
+  .mapper-stage .edges { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; align-items: center; }
   .texture-row { display: flex; align-items: stretch; }
   .texture-open { display: flex; flex: 1 1 auto; min-width: 0; gap: 6px; align-items: center; padding: 2px 4px; text-align: left; color: inherit; background: none; }
   .texture-open:hover:not(:disabled), .texture-more:hover { background: var(--vscode-list-hoverBackground); }
@@ -309,10 +317,7 @@ export const renderHtml = (
 `,
     body: `${settingsBlock}
 <header id="toolbar" hidden>
-  <button id="fit" aria-pressed="true" title="${vscode.l10n.t('Fit to window')}">${vscode.l10n.t('Fit')}</button>
-  <button id="actual" aria-pressed="false" title="${vscode.l10n.t('Actual size')}">1:1</button>
-  <button id="zoom-out" title="${vscode.l10n.t('Zoom out')}">−</button>
-  <button id="zoom-in" title="${vscode.l10n.t('Zoom in')}">+</button>
+  <span id="zoom"></span>
   <select id="channels" title="${vscode.l10n.t('Channels')}">
     <option value="rgba">RGBA</option>
     <option value="rgb">RGB</option>
@@ -324,9 +329,7 @@ export const renderHtml = (
     <option value="white">${vscode.l10n.t('White')}</option>
   </select>
   <select id="level" title="${vscode.l10n.t('Mip level')}"></select>
-  <button id="edit-image" title="${vscode.l10n.t('Edit this image in Photoshop, GIMP, Paint.NET, Krita, Affinity Photo or another program; each save there comes back as an unsaved edit here, written with Ctrl+S')}">${vscode.l10n.t('Edit Image…')}</button>
-  <button id="normal-map" title="${vscode.l10n.t('Build a normal map from this texture, or edit it as one, and see it live in the open model previews and map 3D views')}">${vscode.l10n.t('Normal Map…')}</button>
-  <button id="upscale" title="${vscode.l10n.t('Upscale this texture to two or four times its size with Lanczos3 or xBRZ, sharpened if you like, compared before and after')}">${vscode.l10n.t('Upscale…')}</button>
+  <span id="edit"></span>
   <button id="popout" title="${vscode.l10n.t('Open this editor in its own window, with more room for the texture and what uses it')}">${vscode.l10n.t('Pop out')}</button>
   <span class="status" id="status"></span>
 </header>
@@ -454,6 +457,63 @@ export class PreviewEditorProvider
       undo: () => document.undo(step),
       redo: () => document.redo(step),
     });
+  }
+
+  private async editMapper(
+    document: PreviewDocument,
+    received: Extract<FromPreviewPage, { kind: 'editMapper' }>,
+  ): Promise<void> {
+    const read = await this.readOwn(document);
+    const tree = readW3dChunkTree(isEarWrapped(read) ? decompressEar(read) : read);
+    const changed =
+      !('error' in tree) &&
+      setW3dUvMapper(
+        tree.chunks,
+        { container: received.container, mesh: received.mesh, material: received.material, stage: received.stage === 1 ? 1 : 0 },
+        createUvMapper(received.type, received.values),
+      );
+
+    if (!changed) {
+      void vscode.window.showErrorMessage(
+        vscode.l10n.t('{0} has no material {1} on mesh {2} to change', getFileName(document.uri), received.material, received.mesh),
+      );
+      return;
+    }
+    await this.apply(
+      document.uri,
+      [{ uri: document.uri, content: writeW3dChunkTree(changed) }],
+      vscode.l10n.t('Change texture mapper'),
+    );
+  }
+
+  private async editMaterialValue(
+    document: PreviewDocument,
+    received: Extract<FromPreviewPage, { kind: 'editMaterialValue' }>,
+  ): Promise<void> {
+    const read = await this.readOwn(document);
+    const tree = readW3dChunkTree(isEarWrapped(read) ? decompressEar(read) : read);
+    const target = { container: received.container, mesh: received.mesh, material: received.material };
+    const changed =
+      !('error' in tree) &&
+      setW3dMaterialValue(
+        tree.chunks,
+        received.table === 'vertex'
+          ? { ...target, table: 'vertex', name: received.name as VertexMaterialValue }
+          : { ...target, table: 'fx', name: received.name },
+        received.values,
+      );
+
+    if (!changed) {
+      void vscode.window.showErrorMessage(
+        vscode.l10n.t('{0} has no value {1} on material {2} of mesh {3} to change', getFileName(document.uri), received.name, received.material, received.mesh),
+      );
+      return;
+    }
+    await this.apply(
+      document.uri,
+      [{ uri: document.uri, content: writeW3dChunkTree(changed) }],
+      vscode.l10n.t('Change material value'),
+    );
   }
 
   public async save(model: vscode.Uri): Promise<boolean> {
@@ -941,6 +1001,10 @@ export class PreviewEditorProvider
           });
         } else if (received.kind === 'upscale') {
           await vscode.commands.executeCommand('bigfs.upscaleTextures', document.uri);
+        } else if (received.kind === 'editMapper') {
+          await this.editMapper(document, received);
+        } else if (received.kind === 'editMaterialValue') {
+          await this.editMaterialValue(document, received);
         } else if (received.kind === 'editModel') {
           await vscode.commands.executeCommand('bigfs.editModel', document.uri);
         } else if (received.kind === 'saveCursorFrame' && Number.isInteger(received.index)) {

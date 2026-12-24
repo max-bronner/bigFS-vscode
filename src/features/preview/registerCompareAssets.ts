@@ -71,6 +71,7 @@ export const renderCompareHtml = (
   .compare-view .viewer-side { width: 240px; }
   .compare-tools { flex: none; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border); }
   .compare-tools select[hidden] { display: none; }
+  .compare-tools.is-following > :not(.compare-status) { visibility: hidden; }
   .compare-status { margin-left: auto; opacity: 0.8; }
   .compare-area { flex: 1; min-height: 0; overflow: auto; padding: 12px; cursor: grab; }
   .stage { display: inline-block; line-height: 0; position: relative; }

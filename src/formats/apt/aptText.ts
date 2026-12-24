@@ -11,6 +11,11 @@ export const getTextKey = (text: string): string | undefined => {
   return plain.startsWith('$') && plain.length > 1 ? plain : undefined;
 };
 
+export const getTextLabel = (key: string): string => (key.includes(':') ? key.slice(1) : `APT:${key.slice(1)}`);
+
+export const isTextKeyMissing = (key: string, find: (label: string) => string | undefined): boolean =>
+  find(`APT:${key.slice(1)}`) === undefined && find(key.slice(1)) === undefined;
+
 export const resolveAptText = (
   text: string,
   find: (label: string) => string | undefined,

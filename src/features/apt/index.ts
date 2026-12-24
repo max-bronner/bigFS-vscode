@@ -8,7 +8,7 @@ import { registerRuRegionLens } from './ruRegionLens';
 
 export const registerApt = (
   context: ExtensionContext,
-  { tools, locator, archives, gameLanguage, iniIndex, iniDocuments }: Services,
+  { tools, locator, archives, gameView, gameLanguage, iniIndex, iniDocuments }: Services,
 ): void => {
   const editor = AptEditorProvider.register(
     tools,
@@ -18,6 +18,8 @@ export const registerApt = (
     {
       gameLanguage,
       index: iniIndex,
+      archives,
+      gameView,
       documents: iniDocuments,
       state: context.workspaceState,
       settings: createPreviewSettingsStore(context.globalState, 'apt'),
@@ -29,5 +31,5 @@ export const registerApt = (
     registerAptTextLanguage(),
     registerRuRegionLens(),
   );
-  registerAptCommands(context, editor, archives);
+  registerAptCommands(context, editor, archives, { index: iniIndex, gameLanguage });
 };

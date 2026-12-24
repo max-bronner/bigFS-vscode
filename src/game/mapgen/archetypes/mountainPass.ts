@@ -27,7 +27,7 @@ export const MOUNTAIN_PASS: Archetype = {
   routes: { entrances: [1, 2], defaultEntrances: 1, chokes: 'narrow' },
   rims: { weights: { cliff: 3, brokenCliff: 2, steepBank: 2 } },
   mountains: 'high',
-  water: { crossings: 1, crossingKind: 'mixed', ponds: [1, 2], pondLayer: 0, streams: 4 },
+  water: { crossings: 1, crossingKind: 'mixed', ponds: [1, 2], pondLayer: 0, streams: 4, chances: { river: { none: 0.54, narrow: 0.31, wide: 0.15 }, forms: { gorge: 4, brook: 2, winding: 1, braided: 2 }, confluence: 0.25, lake: 0.35, lakeForms: { tarn: 5, chain: 2, large: 1.5, isle: 1 }, secondLake: 0.3 } },
   forests: { level: 'sparse', denseWoods: 0 },
   biomes: ['mistyMountains', 'alpine', 'dunland', 'dale', 'angmar', 'rohan'],
   trails: 0.45,

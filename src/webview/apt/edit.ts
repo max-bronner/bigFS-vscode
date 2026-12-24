@@ -1,5 +1,8 @@
 import type { Matrix2, Rect } from '../../formats/apt/aptMovie';
 import { send } from './send';
+import { absoluteOf, moveEdit, placementOf } from './placement';
+import { getEditableSelection, isLocked, isOnTimeline, notifyPick } from './selection';
+import { state } from './state';
 import type { Instance } from './instance';
 import {
   IDENTITY,
@@ -20,14 +23,15 @@ import {
   render,
   getSceneLeaves,
   addTool,
+  findInstanceAt,
   getStageExtent,
   view,
 } from './stage';
-import { state } from './state';
 
 const HANDLE = 5;
 const KNOB_OFFSET = 22;
 const SNAP = 6;
+const DRAG_START = 3;
 
 type Mode =
   | { kind: 'move' }
@@ -51,33 +55,26 @@ interface Drag {
 }
 
 let drag: Drag | undefined;
+let group: Group | undefined;
 let guides: { x?: number; y?: number } = {};
 
-const placementOf = (instance: Instance): Affine => [
-  ...instance.matrix,
-  ...instance.translate,
-];
-
-export const absoluteOf = (instance: Instance): Affine => {
-  let matrix = IDENTITY;
-
-  for (let at: Instance | undefined = instance; at?.parent; at = at.parent) {
-    matrix = multiply(placementOf(at), matrix);
-  }
-  return matrix;
-};
+interface Group {
+  start: [number, number];
+  items: { instance: Instance; placement: Affine }[];
+  parent: Affine;
+  box: Rect;
+  lines: { xs: number[]; ys: number[] };
+  by: [number, number];
+}
 
 const handlesShown = (instance: Instance | undefined): instance is Instance =>
   isEditable(instance) &&
+  instance.path !== state.entered &&
   !(view.wireframe && instance.character?.type === 'shape');
 
 export const isEditable = (
   instance: Instance | undefined,
-): instance is Instance =>
-  !!instance?.parent &&
-  instance.parent.movie === state.movie &&
-  ['sprite', 'movie'].includes(instance.parent.character?.type ?? '') &&
-  instance.matrixItem !== undefined;
+): instance is Instance => isOnTimeline(instance) && !isLocked(instance.path);
 
 const ownBox = (instance: Instance): Rect | undefined => {
   const back = invert(absoluteOf(instance));
@@ -165,7 +162,7 @@ const modeAt = (point: [number, number]): Mode | undefined => {
     : undefined;
 };
 
-const snapLines = (instance: Instance): { xs: number[]; ys: number[] } => {
+const snapLines = (instance: Instance, moved: ReadonlySet<Instance> = new Set([instance])): { xs: number[]; ys: number[] } => {
   const xs: number[] = [];
   const ys: number[] = [];
   const add = ([l, t, r, b]: Rect) => {
@@ -174,7 +171,7 @@ const snapLines = (instance: Instance): { xs: number[]; ys: number[] } => {
   };
 
   for (const sibling of instance.parent?.children.values() ?? []) {
-    const box = sibling !== instance ? measureInstanceBox(sibling) : undefined;
+    const box = moved.has(sibling) ? undefined : measureInstanceBox(sibling);
 
     if (box) {
       add(box);
@@ -232,12 +229,20 @@ export const commit = (instance: Instance, matrix: Affine): void => {
 };
 
 export const nudge = (dx: number, dy: number): boolean => {
-  const instance = getInspectedInstance();
+  const selected = getEditableSelection(currentPlayer());
 
-  if (!isEditable(instance)) {
+  if (!selected.length) {
     return false;
   }
+  if (selected.length > 1) {
+    send({
+      kind: 'batch',
+      edits: selected.map((instance) => moveEdit(instance, dx, dy, IDENTITY)),
+    });
+    return true;
+  }
 
+  const [instance] = selected;
   const placement = placementOf(instance);
 
   commit(instance, [
@@ -245,6 +250,64 @@ export const nudge = (dx: number, dy: number): boolean => {
     placement[4] + dx,
     placement[5] + dy,
   ]);
+  return true;
+};
+
+const moveGroup = (point: [number, number], event: MouseEvent) => {
+  const { start, items, parent, box, lines } = group!;
+  let dx = point[0] - start[0];
+  let dy = point[1] - start[1];
+
+  guides = {};
+  if (event.shiftKey) {
+    if (Math.abs(dx) > Math.abs(dy)) {
+      dy = 0;
+    } else {
+      dx = 0;
+    }
+  }
+  if (!event.altKey) {
+    const snapped = snap([box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy], lines);
+
+    dx += snapped.x?.by ?? 0;
+    dy += snapped.y?.by ?? 0;
+    guides = { x: snapped.x?.at, y: snapped.y?.at };
+  }
+  group!.by = [dx, dy];
+
+  const inParent = invert(parent);
+  const [ox, oy] = apply(inParent, [0, 0]);
+  const [px, py] = apply(inParent, [dx, dy]);
+
+  for (const { instance, placement } of items) {
+    setPlacement(instance, [...(placement.slice(0, 4) as Matrix2), placement[4] + px - ox, placement[5] + py - oy]);
+  }
+  render();
+};
+
+const startGroup = (point: [number, number], event: MouseEvent): boolean => {
+  const selected = getEditableSelection(currentPlayer());
+
+  if (selected.length < 2 || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey) {
+    return false;
+  }
+
+  const boxes = selected.map(measureInstanceBox);
+  const isOn = boxes.some((box) => box && point[0] >= box[0] && point[0] <= box[2] && point[1] >= box[1] && point[1] <= box[3]);
+  const whole = union(boxes.filter((box) => !!box));
+
+  if (!isOn || !whole) {
+    return false;
+  }
+  play(false);
+  group = {
+    start: point,
+    items: selected.map((instance) => ({ instance, placement: placementOf(instance) })),
+    parent: absoluteOf(selected[0].parent!),
+    box: whole,
+    lines: snapLines(selected[0], new Set(selected)),
+    by: [0, 0],
+  };
   return true;
 };
 
@@ -351,12 +414,50 @@ const box = (
   ctx.stroke();
 };
 
+const drawGuides = (ctx: CanvasRenderingContext2D, pixel: number) => {
+  const extent = getStageExtent();
+
+  if (!extent) {
+    return;
+  }
+  ctx.save();
+  ctx.lineWidth = pixel;
+  ctx.strokeStyle = 'rgba(255,0,200,0.9)';
+  ctx.setLineDash([4 * pixel, 3 * pixel]);
+  ctx.beginPath();
+  if (guides.x !== undefined) {
+    ctx.moveTo(guides.x, extent[1] - 1000);
+    ctx.lineTo(guides.x, extent[3] + 1000);
+  }
+  if (guides.y !== undefined) {
+    ctx.moveTo(extent[0] - 1000, guides.y);
+    ctx.lineTo(extent[2] + 1000, guides.y);
+  }
+  ctx.stroke();
+  ctx.restore();
+};
+
 addTool({
   down(point, event) {
-    const mode = modeAt(point);
-    const instance = getInspectedInstance();
+    if (getEditableSelection(currentPlayer()).length > 1) {
+      return startGroup(point, event);
+    }
 
-    if (!mode || !instance || event.button !== 0) {
+    let mode = modeAt(point);
+    let instance = getInspectedInstance();
+
+    if (!mode && event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      const hit = findInstanceAt(point);
+
+      if (isEditable(hit) && hit !== instance) {
+        state.inspected = hit.path;
+        notifyPick();
+        instance = hit;
+        mode = { kind: 'move' };
+      }
+    }
+
+    if (!mode || !instance || event.button !== 0 || (mode.kind === 'move' && (event.shiftKey || event.ctrlKey || event.metaKey))) {
       return false;
     }
     if (view.playing) {
@@ -375,13 +476,27 @@ addTool({
     return true;
   },
   move(point, event) {
+    if (group) {
+      moveGroup(point, event);
+      return true;
+    }
     if (!drag) {
       return false;
+    }
+    if (!drag.moved && Math.hypot(point[0] - drag.start[0], point[1] - drag.start[1]) < DRAG_START * getPixelSize()) {
+      return true;
     }
     update(point, event);
     return true;
   },
   up() {
+    if (group && (group.by[0] || group.by[1])) {
+      const { items, by, parent } = group;
+
+      items.forEach(({ instance, placement }) => setPlacement(instance, placement));
+      send({ kind: 'batch', edits: items.map(({ instance }) => moveEdit(instance, ...by, parent)) });
+    }
+    group = undefined;
     if (drag?.moved) {
       commit(drag.instance, placementOf(drag.instance));
     }
@@ -389,9 +504,11 @@ addTool({
     guides = {};
   },
   draw(ctx, pixel) {
+    const several = getEditableSelection(currentPlayer()).length > 1;
     const instance = getInspectedInstance();
-    const own = handlesShown(instance) ? ownBox(instance) : undefined;
+    const own = !several && handlesShown(instance) ? ownBox(instance) : undefined;
 
+    drawGuides(ctx, pixel);
     if (!instance || !own) {
       return;
     }
@@ -399,8 +516,6 @@ addTool({
     const matrix = absoluteOf(instance);
     const knob = knobOf(instance, own);
     const top = apply(matrix, [(own[0] + own[2]) / 2, own[1]]);
-    const extent = getStageExtent();
-
     ctx.setLineDash([]);
     ctx.lineWidth = pixel;
     ctx.strokeStyle = 'rgba(30,140,255,1)';
@@ -437,23 +552,12 @@ addTool({
     ctx.beginPath();
     ctx.arc(origin[0], origin[1], 2.5 * pixel, 0, Math.PI * 2);
     ctx.stroke();
-
-    if (extent) {
-      ctx.strokeStyle = 'rgba(255,0,200,0.9)';
-      ctx.setLineDash([4 * pixel, 3 * pixel]);
-      ctx.beginPath();
-      if (guides.x !== undefined) {
-        ctx.moveTo(guides.x, extent[1] - 1000);
-        ctx.lineTo(guides.x, extent[3] + 1000);
-      }
-      if (guides.y !== undefined) {
-        ctx.moveTo(extent[0] - 1000, guides.y);
-        ctx.lineTo(extent[2] + 1000, guides.y);
-      }
-      ctx.stroke();
-    }
   },
   cursor(point) {
+    if (getEditableSelection(currentPlayer()).length > 1) {
+      return undefined;
+    }
+
     const mode = drag?.mode ?? modeAt(point);
 
     return !mode

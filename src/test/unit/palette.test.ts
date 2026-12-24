@@ -1,9 +1,9 @@
 import * as assert from 'assert';
-import { orderPaletteEntries, rankPaletteEntry } from '../../webview/objectGraph/palette';
+import { orderPaletteEntries, rankPaletteEntry } from '../../webview/shared/plane/palette';
 
 const rank = (label: string, query: string, detail = '') => rankPaletteEntry({ label, detail }, query);
 
-suite('Graph palette', () => {
+suite('Plane palette', () => {
   test('a whole word matched ranks above a word that only starts with the search', () => {
     const labels = ['Health and damage', 'Heal over time', 'Self heal', 'Unhealthy', 'Spawns'];
     const ranked = labels

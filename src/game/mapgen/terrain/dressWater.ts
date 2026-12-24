@@ -1,10 +1,13 @@
 import type { PlannedObject } from '../../../formats/map/mapBuilder';
+import { isDressedStretch } from '../dressedStretches';
 import type { WorldPoint } from '../layoutAnchors';
 import { createRandom, type Random } from '../noise';
-import { WATER_BELOW_BANK } from './carveWater';
+import { getRiverSurface } from './carveWater';
 import { CIVILIAN_OWNER } from '../world/objectSets';
 import type { PlanGrid } from '../plan/planGrid';
+import { STATION_STEP } from '../plan/planWaterCourses';
 import type { TerraceWater } from '../plan/planWaterLayers';
+import type { Spring } from './flowStreams';
 
 const TEMPLATES = {
   foam: 'WaterRippleSpawn',
@@ -14,6 +17,11 @@ const TEMPLATES = {
   pebbles: ['RockGrey16', 'RockGrey05', 'RockGrey20', 'RockGrey19'],
   stones: ['RockGrey19', 'RockGrey05', 'RockGrey16', 'RockGrey17'],
   shoreStones: ['RockGrey02', 'RockGrey17', 'RockGrey16', 'RockGrey07'],
+  eddyRocks: ['RockGrey18', 'RockGrey08', 'RockGrey02', 'RockGrey13', 'RockGrey16', 'RockGrey17'],
+  eddyShrubs: ['EttenmoorsShrub03', 'EttenmoorsShrub03', 'EttenmoorsShrub02', 'GladdenFieldsShrub02', 'GladdenFieldsShrub01'],
+  deadWood: ['TreeDead01', 'TreeLog'],
+  springRocks: ['RockGrey13', 'RockGrey08', 'RockGrey01', 'RockGrey18'],
+  creekSound: 'Amb_WaterCreek2Loop',
 } as const;
 
 const BOULDERS: readonly { template: string; height: number }[] = [
@@ -42,7 +50,25 @@ const BEND_FOAMS = 1;
 const STONE_GAP: [number, number] = [380, 650];
 const GROUP_STONES: [number, number] = [2, 4];
 
-const SHORE_GAP: [number, number] = [260, 480];
+const FORD_CLUMP = [2, 2] as const;
+const SHORE_CLUMP = [1, 1] as const;
+
+const SHORE_GAP: [number, number] = [340, 640];
+const MARSH_GAP: [number, number] = [85, 180];
+const MARSH_STONES = 0.15;
+
+const EDDY_GAP: [number, number] = [70, 145];
+const DEAD_WOOD_SHARE = 0.09;
+const EDDY_SINK: [number, number] = [-7, -3];
+const SHRUB_SINK = -3;
+
+const BARE_SHARE = 0.75;
+const BARE_EDDY_SHARE = 0.4;
+
+const CREEK_STEP = 420;
+
+const SPRING_ROCKS: [number, number] = [6, 9];
+const SPRING_SCALES: [number, number] = [0.6, 1.25];
 
 const BRIDGE_ROOM = 150;
 const FORD_ROOM = 60;
@@ -58,7 +84,8 @@ export interface WaterDressingInput {
   water: TerraceWater;
   levels: readonly number[];
   heights: Float32Array;
-  shores: readonly { points: readonly WorldPoint[]; surface: number }[];
+  shores: readonly { points: readonly WorldPoint[]; surface: number; isMarsh?: boolean }[];
+  springs?: readonly Spring[];
   seed: number;
 }
 
@@ -88,10 +115,10 @@ export const dressWater = (input: WaterDressingInput): PlannedObject[] => {
     return rise > 0 && rise < MOST_BANK;
   };
   const foam = (point: WorldPoint, flow: number, body: number) => place(TEMPLATES.foam, point, flow + Math.PI + (random.next() - 0.5) * 0.35, undefined, toSurface(point, body));
-  const clump = (centre: WorldPoint, body: number, flow: number | undefined) => {
-    const reeds = 2 + Math.floor(random.next() * 3);
+  const clump = (centre: WorldPoint, body: number, flow: number | undefined, [fewest, tufts]: readonly [number, number] = FORD_CLUMP) => {
+    const reeds = fewest + Math.floor(random.next() * 3);
 
-    for (let at = 0; at < reeds + 2; at++) {
+    for (let at = 0; at < reeds + tufts; at++) {
       const angle = random.next() * Math.PI * 2;
       const reach = at < reeds ? 14 : 20;
       const point: WorldPoint = [centre[0] + Math.cos(angle) * reach * random.next(), centre[1] + Math.sin(angle) * reach * random.next()];
@@ -109,6 +136,8 @@ export const dressWater = (input: WaterDressingInput): PlannedObject[] => {
     bridges.every((other) => Math.hypot(other[0] - point[0], other[1] - point[1]) > BRIDGE_ROOM) &&
     fordReach.every(({ point: other, reach }) => Math.hypot(other[0] - point[0], other[1] - point[1]) > reach);
 
+  const isLeftBare = (point: WorldPoint, share = BARE_SHARE) => !isDressedStretch(point, input.seed) && random.next() < share;
+
   for (const ford of water.fords) {
     const course = water.courses[ford.course];
     const station = course?.stations[ford.station];
@@ -116,7 +145,7 @@ export const dressWater = (input: WaterDressingInput): PlannedObject[] => {
     if (!station) {
       continue;
     }
-    const body = levels[water.layers[ford.course][ford.station]] - WATER_BELOW_BANK - 1;
+    const body = getRiverSurface(levels, water, water.layers[ford.course][ford.station]) - 1;
     const across = station.normal;
     const along: [number, number] = [across[1], -across[0]];
     const flow = Math.atan2(along[1], along[0]);
@@ -162,7 +191,7 @@ export const dressWater = (input: WaterDressingInput): PlannedObject[] => {
   water.courses.forEach((course, index) => {
     const { stations } = course;
     const layers = water.layers[index];
-    const bodyAt = (station: number) => levels[layers[station]] - WATER_BELOW_BANK - 1;
+    const bodyAt = (station: number) => getRiverSurface(levels, water, layers[station]) - 1;
     const flowAt = (station: number) => {
       const a = stations[Math.max(0, station - 1)].point;
       const b = stations[Math.min(stations.length - 1, station + 1)].point;
@@ -236,42 +265,92 @@ export const dressWater = (input: WaterDressingInput): PlannedObject[] => {
         }
       }
     }
-    const isOuterBank = (station: number, side: number) => {
-      const turn = flowAt(Math.min(stations.length - 1, station + BEND_REACH)) - flowAt(Math.max(0, station - BEND_REACH));
-
-      return Math.sign(Math.atan2(Math.sin(turn), Math.cos(turn))) === -side;
-    };
     let side = random.next() < 0.5 ? -1 : 1;
 
-    for (let along = within(SHORE_GAP, random.next()) * 0.5; along < stations.length * 40; along += within(SHORE_GAP, random.next())) {
-      const station = Math.round(along / 40);
+    for (let along = within(EDDY_GAP, random.next()); along < stations.length * STATION_STEP; along += within(EDDY_GAP, random.next())) {
+      const station = Math.round(along / STATION_STEP);
 
-      if (station <= 0 || station >= stations.length - 1 || isNearFall(station, 2, 2)) {
+      if (station <= 0 || station >= stations.length - 1 || isNearFall(station, 2, 1)) {
         continue;
       }
-      side = random.next() < 0.7 ? -side : side;
+      side = random.next() < 0.75 ? -side : side;
       const { point, normal, halfWidth } = stations[station];
+
+      if (water.courses.some((other, each) => each !== index && other.stations.some((near) => Math.hypot(near.point[0] - point[0], near.point[1] - point[1]) < near.halfWidth + halfWidth))) {
+        continue;
+      }
       const body = bodyAt(station);
       const flow = flowAt(station);
-      const edge = (inset: number): WorldPoint => [point[0] + normal[0] * side * (halfWidth - inset), point[1] + normal[1] * side * (halfWidth - inset)];
-      const stone = [edge(-6), edge(0), edge(6)].find((each) => isClear(each) && Math.abs(groundAt(each) - body) < MOST_BANK);
-      const reedsAt = [edge(16), edge(10), edge(22)].find((each) => isWet(each, body));
-      const tuftAt = [edge(-22), edge(-30)].find((each) => isBank(each, body));
+      const at = (across: number, ahead: number): WorldPoint => [
+        point[0] + normal[0] * side * halfWidth * across + Math.cos(flow) * ahead,
+        point[1] + normal[1] * side * halfWidth * across + Math.sin(flow) * ahead,
+      ];
+      const edge = 0.84 + random.next() * 0.2;
+      const past = (random.next() - 0.5) * STATION_STEP;
+      const anchor = at(edge, past);
 
-      if (!stone || !reedsAt) {
+      if (!isClear(anchor) || isLeftBare(anchor, BARE_EDDY_SHARE) || Math.abs(groundAt(anchor) - body) > MOST_BANK) {
         continue;
       }
-      place(pick(TEMPLATES.shoreStones, random), stone, undefined, scaleOf([0.6, 1]));
-      clump(reedsAt, body, isBend(station) && isOuterBank(station, side) ? flow : undefined);
-      if (tuftAt) {
-        place(pick(TEMPLATES.tufts, random), tuftAt, undefined, scaleOf([0.8, 1.2]));
+      if (random.next() < DEAD_WOOD_SHARE) {
+        place(pick(TEMPLATES.deadWood, random), anchor, undefined, undefined, Math.round(within(EDDY_SINK, random.next())));
+      } else {
+        place(pick(TEMPLATES.eddyRocks, random), anchor, undefined, scaleOf(isStream ? [0.4, 0.75] : [0.6, 1.1]), Math.round(within(EDDY_SINK, random.next()) * (isStream ? 0.5 : 1)));
+      }
+      for (let shrubs = isDressedStretch(anchor, input.seed) ? Math.floor(random.next() * 3.4) : 0; shrubs > 0; shrubs--) {
+        const shrub: WorldPoint = [anchor[0] + (random.next() - 0.5) * 36, anchor[1] + (random.next() - 0.5) * 36];
+
+        if (Math.abs(groundAt(shrub) - body) < MOST_BANK) {
+          place(pick(TEMPLATES.eddyShrubs, random), shrub, undefined, scaleOf([0.8, 1.15]), SHRUB_SINK);
+        }
+      }
+      for (let foams = random.next() < 0.5 ? 2 : 1, each = 0; each < foams; each++) {
+        const head = at(Math.max(0.1, edge - (10 + random.next() * 18) / halfWidth), past + 2 + each * 10 + random.next() * 10);
+
+        if (isWet(head, body)) {
+          foam(head, flow, body);
+        }
+      }
+    }
+    if (isStream) {
+      for (let along = CREEK_STEP / 2; along < stations.length * STATION_STEP; along += CREEK_STEP) {
+        place(TEMPLATES.creekSound, stations[Math.floor(along / STATION_STEP)].point);
       }
     }
   });
 
-  for (const { points, surface } of input.shores) {
+  for (const { centre, radius, level, flow } of input.springs ?? []) {
+    const body = getRiverSurface(levels, water, level);
+    const at = (turn: number, reach: number): WorldPoint => [centre[0] + Math.cos(flow + turn) * reach, centre[1] + Math.sin(flow + turn) * reach];
+    const rocks = Math.round(within(SPRING_ROCKS, random.next()));
+
+    for (let each = 0; each < rocks; each++) {
+      const turn = Math.PI * (0.45 + (1.1 * (each + random.next() * 0.6)) / rocks);
+      const back = Math.max(0, -Math.cos(turn));
+
+      place(pick(TEMPLATES.springRocks, random), at(turn, radius * (0.92 + random.next() * 0.25)), undefined, Math.round((within(SPRING_SCALES, back) + (random.next() - 0.5) * 0.2) * 100) / 100, -3);
+    }
+    for (const turn of [-1.15, 1.15]) {
+      const reeds = [0.8, 0.65, 0.95].map((share) => at(turn, radius * share)).find((point) => isWet(point, body));
+
+      if (reeds) {
+        clump(reeds, body, undefined, SHORE_CLUMP);
+      }
+    }
+    for (const turn of [Math.PI, 2.5, -2.5]) {
+      const head = at(turn, radius * 0.5);
+
+      if (isWet(head, body)) {
+        foam(head, flow, body);
+      }
+    }
+    place(TEMPLATES.creekSound, centre);
+  }
+
+  for (const { points, surface, isMarsh } of input.shores) {
+    const gap = isMarsh ? MARSH_GAP : SHORE_GAP;
     const body = surface;
-    let carried = within(SHORE_GAP, random.next()) * 0.5;
+    let carried = within(gap, random.next()) * 0.5;
 
     for (let at = 1; at < points.length; at++) {
       const [a, b] = [points[at - 1], points[at]];
@@ -281,18 +360,20 @@ export const dressWater = (input: WaterDressingInput): PlannedObject[] => {
       if (carried > 0 || !length) {
         continue;
       }
-      carried = within(SHORE_GAP, random.next());
+      carried = within(gap, random.next());
       const inward: [number, number] = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length];
       const edge = (inset: number): WorldPoint => [b[0] + inward[0] * inset, b[1] + inward[1] * inset];
       const stone = [edge(0), edge(-6), edge(6)].find((each) => isClear(each) && Math.abs(groundAt(each) - body) < MOST_BANK);
       const reedsAt = [edge(18), edge(12), edge(26)].find((each) => isWet(each, body));
       const tuftAt = [edge(-20), edge(-28)].find((each) => isBank(each, body));
 
-      if (!stone || !reedsAt) {
+      if (!stone || !reedsAt || (!isMarsh && isLeftBare(stone))) {
         continue;
       }
-      place(pick(TEMPLATES.shoreStones, random), stone, undefined, scaleOf([0.6, 1]));
-      clump(reedsAt, body, undefined);
+      if (!isMarsh || random.next() < MARSH_STONES) {
+        place(pick(TEMPLATES.shoreStones, random), stone, undefined, scaleOf([0.6, 1]));
+      }
+      clump(reedsAt, body, undefined, SHORE_CLUMP);
       if (tuftAt) {
         place(pick(TEMPLATES.tufts, random), tuftAt, undefined, scaleOf([0.8, 1.2]));
       }

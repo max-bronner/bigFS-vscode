@@ -50,16 +50,12 @@ const renderCallsAfter = (
     ? [document.createTextNode(`${title} `), ...joinCalls(list, '; ', options)]
     : [];
 
-export const SCRIPT_PATH_ATTRIBUTE = 'data-script-path';
-
 const renderNodes = (
   nodes: readonly ScriptTreeNode[],
   parent: HTMLElement,
   options: ScriptTreeOptions,
-  path: readonly number[],
 ): void => {
-  for (const [place, node] of nodes.entries()) {
-    const nodePath = [...path, place].join('/');
+  for (const node of nodes) {
     const box = element('input');
 
     box.type = 'checkbox';
@@ -70,8 +66,6 @@ const renderNodes = (
     if (node.kind === 'group') {
       const group = element('details', undefined, 'script');
       const summary = element('summary');
-
-      group.setAttribute(SCRIPT_PATH_ATTRIBUTE, nodePath);
       summary.append(
         box,
         document.createTextNode(
@@ -79,13 +73,11 @@ const renderNodes = (
         ),
       );
       group.append(summary);
-      renderNodes(node.children as ScriptTreeNode[], group, options, [...path, place]);
+      renderNodes(node.children as ScriptTreeNode[], group, options);
       parent.append(group);
     } else {
       const item = element('div', undefined, 'script');
       const label = element('label');
-
-      item.setAttribute(SCRIPT_PATH_ATTRIBUTE, nodePath);
       label.append(box, document.createTextNode(describeScript(node)));
       if (node.comment) {
         label.title = node.comment;
@@ -142,27 +134,8 @@ export const createScriptTree = (
         describePlayerList(list, sides?.[slot], slot, sides !== undefined),
       ),
     );
-    renderNodes(list, player, options, [slot]);
+    renderNodes(list, player, options);
     scripts.append(player);
   });
   return scripts;
-};
-
-export const revealScriptPath = (tree: HTMLElement, path: readonly number[]): boolean => {
-  const target = tree.querySelector<HTMLElement>(`[${SCRIPT_PATH_ATTRIBUTE}="${path.join('/')}"]`);
-
-  if (!target) {
-    return false;
-  }
-  for (let around = target.parentElement; around; around = around.parentElement) {
-    if (around instanceof HTMLDetailsElement) {
-      around.open = true;
-    }
-  }
-  tree.querySelectorAll('.revealed').forEach((other) => other.classList.remove('revealed'));
-  target.classList.add('revealed');
-  target.tabIndex = -1;
-  target.scrollIntoView({ block: 'center' });
-  target.focus({ preventScroll: true });
-  return true;
 };

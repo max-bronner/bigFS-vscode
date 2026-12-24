@@ -16,6 +16,8 @@ import {
   placePart,
   toTranslation,
 } from '../../game/objects/placeComposedParts';
+import { createPointLight } from '../../game/objects/lightDraw';
+import type { PointLight } from '../../game/objects/lightDraw';
 import { getHeightPlane } from '../../game/objects/objectShadows';
 import type { Matrix4, PlacedModel } from '../../game/objects/placeComposedParts';
 import { getPlacedBonePoint } from '../../game/objects/placeComposedParts';
@@ -227,6 +229,21 @@ const toLocalDirection = (inverse: Matrix4, [x, y, z]: Vec3): Vec3 => {
   return local.map((axis) => axis / length) as Vec3;
 };
 
+const localLight = createPointLight();
+
+const getLocalLight = (inverse: Matrix4): PointLight | undefined => {
+  const light = viewer.getPointLight();
+
+  if (!light?.radius) {
+    return undefined;
+  }
+  localLight.position = toLocalPoint(inverse, light.position);
+  localLight.diffuse = light.diffuse;
+  localLight.ambient = light.ambient;
+  localLight.radius = light.radius;
+  return localLight;
+};
+
 const toLocalPoint = (inverse: Matrix4, [x, y, z]: Vec3): Vec3 => [
   inverse[0] * x + inverse[4] * y + inverse[8] * z + inverse[12],
   inverse[1] * x + inverse[5] * y + inverse[9] * z + inverse[13],
@@ -395,6 +412,7 @@ const drawParts = ({ matrix, basis }: ViewerCamera) => {
     });
     renderer.draw(multiplyMatrices(Array.from(matrix), at), {
       light: toLocalDirection(inverse, light),
+      pointLight: getLocalLight(inverse),
       showBones: false,
       ...viewer.getDrawLook(),
       isFloor: part.isFloor,

@@ -23,6 +23,8 @@ import type { DictEntryView } from './protocol';
 import { state } from './state';
 import { announce } from './statusRegion';
 import { l10n } from '../../core/l10n';
+import { formatHexColour, readHexColour } from '../../core/rgbaColour';
+import { createColourPicker } from '../shared/createColourPicker';
 
 export interface PlayersSectionHost {
   armStart(player: number): void;
@@ -184,24 +186,25 @@ const createStartRow = (player: number, host: PlayersSectionHost): HTMLDivElemen
 };
 
 const createColourRow = (side: readonly DictEntryView[], index: number, name: string): HTMLDivElement => {
-  const picker = element('input');
   const colour = readPlayerColour(side);
   const previous = readValue(side, 'playerColor');
+  const picker = createColourPicker({
+    value: readHexColour(colour ?? '#808080')!,
+    label: l10n.t('Colour of {0}', name),
+    shouldCommitOnClose: true,
+    onChange: (picked) =>
+      sendEdit({
+        kind: 'property',
+        owner: { side: index },
+        key: 'playerColor',
+        value: { type: 'int', value: toPlayerColour(formatHexColour(picked, false).toLowerCase(), previous?.type === 'int' ? previous.value : undefined) },
+        label: l10n.t('Set colour of {0}', name),
+      }),
+  });
 
-  picker.type = 'color';
-  picker.value = colour ?? '#808080';
-  picker.disabled = state.readOnly;
-  picker.setAttribute('aria-label', l10n.t('Colour of {0}', name));
-  picker.onchange = () =>
-    sendEdit({
-      kind: 'property',
-      owner: { side: index },
-      key: 'playerColor',
-      value: { type: 'int', value: toPlayerColour(picker.value, previous?.type === 'int' ? previous.value : undefined) },
-      label: l10n.t('Set colour of {0}', name),
-    });
+  picker.element.disabled = state.readOnly;
 
-  const controls: HTMLElement[] = [picker];
+  const controls: HTMLElement[] = [picker.element];
 
   if (colour) {
     const clear = createButton(l10n.t('None'), l10n.t('Takes {0}\'s colour away, so the game picks one', name), () =>

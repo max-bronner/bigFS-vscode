@@ -3,6 +3,7 @@ import type { MapEnvironment } from '../../formats/map/mapEnvironment';
 import type { MapLight, MapLighting } from '../../formats/map/mapFile';
 import { element } from '../shared/element';
 import { l10n } from '../../core/l10n';
+import { createColourPicker } from '../shared/createColourPicker';
 
 const TIMES_OF_DAY = [l10n.t('Morning'), l10n.t('Afternoon'), l10n.t('Evening'), l10n.t('Night')];
 
@@ -126,8 +127,34 @@ export const createLightEditor = (lights: readonly MapLight[][], isReadOnly: boo
       for (const field of ['ambient', 'color', 'direction'] as const) {
         const row = element('div', undefined, 'light');
         const values = light[field].slice();
+        const sendValues = () =>
+          send({
+            kind: 'light',
+            config,
+            light: editedLight,
+            field,
+            value: values as [number, number, number],
+            label: l10n.t('Set {0} {1} {2}', time, LIGHT_NAMES[editedLight].toLowerCase(), field === 'color' ? 'colour' : field),
+          });
 
         row.append(element('label', field));
+        if (field !== 'direction') {
+          const picker = createColourPicker({
+            value: { red: values[0], green: values[1], blue: values[2], alpha: 1 },
+            label: `${time} · ${LIGHT_NAMES[editedLight]} · ${field === 'ambient' ? l10n.t('Ambient') : l10n.t('Colour')}`,
+            scale: 1,
+            shouldCommitOnClose: true,
+            onChange: (colour) => {
+              values.splice(0, 3, colour.red, colour.green, colour.blue);
+              sendValues();
+            },
+          });
+
+          picker.element.disabled = isReadOnly;
+          row.append(picker.element);
+        } else {
+          row.append(element('span'));
+        }
         values.forEach((value, index) => {
           const input = element('input');
 
@@ -143,14 +170,7 @@ export const createLightEditor = (lights: readonly MapLight[][], isReadOnly: boo
             }
             input.classList.remove('invalid');
             values[index] = number;
-            send({
-              kind: 'light',
-              config,
-              light: editedLight,
-              field,
-              value: values as [number, number, number],
-              label: l10n.t('Set {0} {1} {2}', time, LIGHT_NAMES[editedLight].toLowerCase(), field === 'color' ? 'colour' : field),
-            });
+            sendValues();
           };
           row.append(input);
         });

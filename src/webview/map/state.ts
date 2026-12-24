@@ -91,6 +91,7 @@ const EMPTY_MAP: MapView = {
   lights: undefined,
   teams: [],
   scripts: [],
+  cameras: [],
   triggerAreas: [],
   waypointLinks: [],
   sides: [],

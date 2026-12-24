@@ -26,7 +26,7 @@ export const FOREST_REALM: Archetype = {
   routes: { entrances: [2, 3], defaultEntrances: 2, chokes: 'normal' },
   rims: { weights: { woodedBank: 4, steepBank: 2, slopeBand: 1 }, dominant: 'woodedBank' },
   mountains: 'low',
-  water: { crossings: 2, crossingKind: 'fords', ponds: [2, 4], pondLayer: 0, streams: 3 },
+  water: { crossings: 2, crossingKind: 'fords', ponds: [2, 4], pondLayer: 0, streams: 3, chances: { river: { none: 0.52, narrow: 0.3, wide: 0.18 }, forms: { brook: 3, winding: 3, broad: 2, braided: 0.5 }, confluence: 0.35, lake: 0.36, lakeForms: { marsh: 3.5, large: 1, isle: 1.5, chain: 2, oxbow: 2 }, secondLake: 0.35 } },
   forests: { level: 'deep', denseWoods: 5 },
   biomes: ['woodland', 'fangorn', 'lorien', 'mirkwood', 'ithilien', 'shire'],
   trails: 0.5,

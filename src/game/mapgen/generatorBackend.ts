@@ -101,6 +101,7 @@ export interface GeneratedMap {
   bytes: Uint8Array;
   map: MapFile;
   report: string;
+  mapIni?: string;
 }
 
 export interface MapGeneratorBackend<S extends GeneratorBaseSettings, O> {

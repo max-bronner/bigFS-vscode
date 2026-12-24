@@ -1,11 +1,13 @@
-import type { FxListDef } from '../../formats/particles/particleIni';
+import type { FxListDef, FxListEntry, FxNugget } from '../../formats/particles/particleIni';
 import type { NumericField } from '../../formats/particles/particleValueEdits';
 import type { FxEffect } from '../../formats/particles/fxEffects';
 import { getEffectLength } from '../../formats/particles/fxEffects';
-import { STEP_HZ } from '../../formats/particles/particleSimulation';
+import { getNuggetDelayFrames, NUGGET_DELAY_FRAMES_PER_MS, STEP_HZ } from '../../formats/particles/particleSimulation';
+import { getNuggetDurationFrames, getPlannedFrames as getPlannedFramesOf } from '../shared/fxListTiming';
 import { pageSoundPlayer } from '../shared/pageSoundPlayer';
 import { $, library, post, state, world } from './page';
 import { l10n } from '../../core/l10n';
+import { readCanvasTheme, withAlpha } from '../shared/readCanvasTheme';
 
 const container = $('timeline');
 const ROW = 20;
@@ -17,7 +19,7 @@ let solo: number | undefined;
 let original: FxListDef | undefined;
 let canvas: HTMLCanvasElement | undefined;
 let drag:
-  | { nugget: number; startX: number; delays: [string, number][] }
+  | { startX: number; delays: [string, number][] }
   | undefined;
 
 const rootList = () =>
@@ -25,18 +27,12 @@ const rootList = () =>
     ? state.scene.fxLists[state.scene.root.name.toLowerCase()]
     : undefined;
 
-const delayFrames = (ms: number) => Math.ceil((ms * STEP_HZ) / 1000);
-
-const getDurationFrames = (system: string): number | undefined => {
-  const def = library.systems.get(system.toLowerCase());
-
-  if (!def) {
-    return undefined;
-  }
-  return def.systemLifetime > 0
-    ? def.systemLifetime + Math.max(def.lifetime.low, def.lifetime.high)
-    : Number.POSITIVE_INFINITY;
+const definitions = {
+  findSystem: (name: string) => library.systems.get(name.toLowerCase()),
+  findFxList: (name: string) => library.fxLists.get(name.toLowerCase()),
 };
+
+const getDurationFrames = (nugget: Pick<FxNugget, 'system' | 'systemLife'>) => getNuggetDurationFrames(nugget, definitions);
 
 const delayFields = (module: number): NumericField[] =>
   (state.scene?.fields ?? []).filter(
@@ -45,10 +41,16 @@ const delayFields = (module: number): NumericField[] =>
       field.keyword.toLowerCase() === 'initialdelay',
   );
 
+const isPlayed = (entry: FxListEntry) =>
+  solo !== undefined
+    ? entry.module === solo ||
+      (entry.kind !== 'particleSystem' && !(entry.kind === 'effect' && entry.effect.fxList))
+    : entry.kind !== 'particleSystem' || !muted.has(entry.module);
+
 const playedList = (list: FxListDef): FxListDef => ({
   ...list,
-  nuggets: list.nuggets.filter((_, index) =>
-    solo !== undefined ? index === solo : !muted.has(index),
+  entries: list.entries.map((entry) =>
+    isPlayed(entry) ? entry : { ...entry, isMuted: true },
   ),
 });
 
@@ -61,27 +63,7 @@ export const applyMuting = (): void => {
   }
 };
 
-const getPlannedFrames = (list: FxListDef): number => {
-  const ends = list.nuggets.map((nugget) => {
-    const end = getDurationFrames(nugget.system);
-
-    return delayFrames(nugget.initialDelay.high) + (end ?? 0);
-  });
-  const finite = [
-    ...ends.filter(Number.isFinite),
-    ...list.effects.map(
-      (effect) =>
-        delayFrames(effect.initialDelay.low) +
-        (getEffectLength(effect) / 1000) * STEP_HZ,
-    ),
-  ];
-
-  return Math.max(
-    STEP_HZ * 2,
-    ...finite,
-    ...(finite.length < ends.length ? [STEP_HZ * 4] : []),
-  );
-};
+const getPlannedFrames = (list: FxListDef) => getPlannedFramesOf(list, definitions);
 
 const getSpanFrames = (list: FxListDef): number =>
   Math.max(getPlannedFrames(list), world.frame + STEP_HZ / 2);
@@ -90,6 +72,94 @@ export const getTimelineSeconds = (): number | undefined =>
   original && getPlannedFrames(original) / STEP_HZ;
 
 export const listEffects = (): readonly FxEffect[] => original?.effects ?? [];
+
+const drawNuggetRow = (
+  ctx: CanvasRenderingContext2D,
+  nugget: FxNugget,
+  off: boolean,
+  x: (frame: number) => number,
+  top: number,
+  width: number,
+  alive: Map<string, number>,
+): void => {
+  const start = getNuggetDelayFrames(nugget.initialDelay.low);
+  const late = getNuggetDelayFrames(nugget.initialDelay.high);
+  const length = getDurationFrames(nugget);
+  const live = alive.get(nugget.system.toLowerCase()) ?? 0;
+  const theme = readCanvasTheme();
+
+  ctx.fillStyle = off ? theme.muted : theme.foreground;
+  ctx.fillText(
+    (nugget.count > 1 ? `${nugget.count}× ` : '') + nugget.system,
+    4,
+    top + ROW / 2,
+    LABEL - 8,
+  );
+  if (length === undefined) {
+    ctx.fillStyle = theme.error;
+    ctx.fillText(l10n.t('not found'), x(start) + 2, top + ROW / 2);
+    return;
+  }
+  ctx.fillStyle = off ? theme.faint : live ? theme.yellow : withAlpha(theme.yellow, 0.45);
+  ctx.fillRect(x(start), top + 4, x(late + length) - x(start), ROW - 8);
+  if (late > start) {
+    ctx.fillStyle = withAlpha(theme.background, 0.45);
+    ctx.fillRect(x(start), top + 4, x(late) - x(start), ROW - 8);
+  }
+  if (!Number.isFinite(length)) {
+    ctx.fillStyle = theme.background;
+    ctx.fillText('→', width - PAD - 12, top + ROW / 2);
+  }
+};
+
+const drawSoundRow = (
+  ctx: CanvasRenderingContext2D,
+  name: string,
+  at: number,
+  top: number,
+): void => {
+  const theme = readCanvasTheme();
+
+  ctx.fillStyle = theme.green;
+  ctx.fillText('▶', 4, top + ROW / 2);
+  ctx.fillStyle = theme.foreground;
+  ctx.fillText(name, 4 + PLAY_ZONE, top + ROW / 2, LABEL - 8 - PLAY_ZONE);
+  ctx.fillStyle = theme.green;
+  ctx.fillRect(at, top + 4, 2, ROW - 8);
+};
+
+const drawEffectRow = (
+  ctx: CanvasRenderingContext2D,
+  effect: FxEffect,
+  x: (frame: number) => number,
+  top: number,
+  width: number,
+): void => {
+  const approximated = !!effect.approximation;
+  const played = approximated || !!effect.fxList;
+  const at = x(effect.delayFrames);
+  const length = (getEffectLength(effect) / 1000) * STEP_HZ;
+  const theme = readCanvasTheme();
+
+  ctx.fillStyle = played ? theme.foreground : theme.muted;
+  ctx.fillText(
+    played ? effect.slot : l10n.t('{0} (not previewed)', effect.slot),
+    4,
+    top + ROW / 2,
+    LABEL - 8,
+  );
+  ctx.fillStyle = approximated ? theme.blue : theme.muted;
+  ctx.fillRect(
+    at,
+    top + 4,
+    length ? x(effect.delayFrames + length) - at : 2,
+    ROW - 8,
+  );
+  if (effect.detail) {
+    ctx.fillStyle = theme.foreground;
+    ctx.fillText(effect.detail, at + 6, top + ROW / 2, width - at - PAD - 6);
+  }
+};
 
 export const drawTimeline = (): void => {
   const list = original;
@@ -100,7 +170,7 @@ export const drawTimeline = (): void => {
 
   const ratio = window.devicePixelRatio || 1;
   const width = canvas.clientWidth;
-  const rows = list.nuggets.length + list.sounds.length + list.effects.length;
+  const rows = list.entries.length;
   const height = PAD * 2 + Math.max(1, rows) * ROW + 12;
 
   if (canvas.width !== width * ratio || canvas.height !== height * ratio) {
@@ -115,13 +185,15 @@ export const drawTimeline = (): void => {
     LABEL + (Math.min(frame, frames) / frames) * (width - LABEL - PAD);
 
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const theme = readCanvasTheme();
+
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = 'rgba(24, 24, 24, 0.9)';
+  ctx.fillStyle = theme.background;
   ctx.fillRect(0, 0, width, height);
   ctx.font = '11px sans-serif';
   ctx.textBaseline = 'middle';
 
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.fillStyle = theme.muted;
   for (let second = 0; second * STEP_HZ <= frames; second++) {
     const at = x(second * STEP_HZ);
 
@@ -137,82 +209,15 @@ export const drawTimeline = (): void => {
     alive.set(key, (alive.get(key) ?? 0) + system.particles.length);
   }
 
-  list.nuggets.forEach((nugget, index) => {
+  list.entries.forEach((entry, index) => {
     const top = PAD + index * ROW;
-    const off = solo !== undefined ? index !== solo : muted.has(index);
-    const start = delayFrames(nugget.initialDelay.low);
-    const late = delayFrames(nugget.initialDelay.high);
-    const length = getDurationFrames(nugget.system);
-    const live = alive.get(nugget.system.toLowerCase()) ?? 0;
 
-    ctx.fillStyle = off ? 'rgba(255,255,255,0.35)' : '#ddd';
-    ctx.fillText(
-      (nugget.count > 1 ? `${nugget.count}× ` : '') + nugget.system,
-      4,
-      top + ROW / 2,
-      LABEL - 8,
-    );
-    if (length === undefined) {
-      ctx.fillStyle = '#f66';
-      ctx.fillText(l10n.t('not found'), x(start) + 2, top + ROW / 2);
-      return;
-    }
-    ctx.fillStyle = off
-      ? 'rgba(120,120,120,0.4)'
-      : live
-        ? 'rgba(255, 204, 51, 0.9)'
-        : 'rgba(255, 204, 51, 0.45)';
-    ctx.fillRect(x(start), top + 4, x(late + length) - x(start), ROW - 8);
-    if (late > start) {
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.fillRect(x(start), top + 4, x(late) - x(start), ROW - 8);
-    }
-    if (!Number.isFinite(length)) {
-      ctx.fillStyle = '#000';
-      ctx.fillText('→', width - PAD - 12, top + ROW / 2);
-    }
-  });
-  list.sounds.forEach((sound, index) => {
-    const top = PAD + (list.nuggets.length + index) * ROW;
-    const at = x(delayFrames(sound.initialDelay.low));
-
-    ctx.fillStyle = '#8f8';
-    ctx.fillText('▶', 4, top + ROW / 2);
-    ctx.fillStyle = '#ddd';
-    ctx.fillText(
-      sound.name,
-      4 + PLAY_ZONE,
-      top + ROW / 2,
-      LABEL - 8 - PLAY_ZONE,
-    );
-    ctx.fillStyle = 'rgba(136, 255, 136, 0.9)';
-    ctx.fillRect(at, top + 4, 2, ROW - 8);
-  });
-  list.effects.forEach((effect, index) => {
-    const top = PAD + (list.nuggets.length + list.sounds.length + index) * ROW;
-    const approximated = !!effect.approximation;
-    const at = x(delayFrames(effect.initialDelay.low));
-    const length = (getEffectLength(effect) / 1000) * STEP_HZ;
-
-    ctx.fillStyle = approximated ? '#ddd' : 'rgba(255,255,255,0.35)';
-    ctx.fillText(
-      approximated ? effect.slot : l10n.t('{0} (not previewed)', effect.slot),
-      4,
-      top + ROW / 2,
-      LABEL - 8,
-    );
-    ctx.fillStyle = approximated
-      ? 'rgba(102, 187, 255, 0.7)'
-      : 'rgba(255,255,255,0.35)';
-    ctx.fillRect(
-      at,
-      top + 4,
-      length ? x(delayFrames(effect.initialDelay.low) + length) - at : 2,
-      ROW - 8,
-    );
-    if (effect.detail) {
-      ctx.fillStyle = 'rgba(255,255,255,0.8)';
-      ctx.fillText(effect.detail, at + 6, top + ROW / 2, width - at - PAD - 6);
+    if (entry.kind === 'sound') {
+      drawSoundRow(ctx, entry.sound.name, x(0), top);
+    } else if (entry.kind === 'effect') {
+      drawEffectRow(ctx, entry.effect, x, top, width);
+    } else {
+      drawNuggetRow(ctx, entry.nugget, !isPlayed(entry), x, top, width, alive);
     }
   });
 
@@ -220,26 +225,12 @@ export const drawTimeline = (): void => {
 
   const head = x(world.frame);
 
-  ctx.fillStyle = '#4af';
+  ctx.fillStyle = theme.accent;
   ctx.fillRect(head, PAD - 2, 2, rows * ROW + 4);
 };
 
-const rowAt = (y: number) => {
-  const index = Math.floor((y - PAD) / ROW);
-
-  return original && index >= 0 && index < original.nuggets.length
-    ? index
-    : undefined;
-};
-
-const soundAt = (y: number) => {
-  const index =
-    Math.floor((y - PAD) / ROW) - (original ? original.nuggets.length : 0);
-
-  return original && index >= 0 && index < original.sounds.length
-    ? index
-    : undefined;
-};
+const entryAt = (y: number): FxListEntry | undefined =>
+  original?.entries[Math.floor((y - PAD) / ROW)];
 
 let clearButton: HTMLButtonElement | undefined;
 let soundsBox: HTMLInputElement | undefined;
@@ -259,10 +250,8 @@ const playDueSounds = (list: FxListDef): void => {
   if (world.frame < soundFrame) {
     soundFrame = -1;
   }
-  for (const sound of list.sounds) {
-    const due = delayFrames(sound.initialDelay.low);
-
-    if (due > soundFrame && due <= world.frame) {
+  if (soundFrame < 0 && world.frame >= 0) {
+    for (const sound of list.sounds) {
       pageSoundPlayer.request(sound.name, post);
     }
   }
@@ -324,38 +313,37 @@ export const renderTimeline = (restart: () => void): void => {
 
   view.addEventListener('pointerdown', (event) => {
     const box = view.getBoundingClientRect();
-    const sound = soundAt(event.clientY - box.top);
+    const entry = entryAt(event.clientY - box.top);
 
-    if (sound !== undefined) {
+    if (entry?.kind === 'sound') {
       if (event.clientX - box.left < LABEL) {
-        pageSoundPlayer.press(original!.sounds[sound].name, event, post);
+        pageSoundPlayer.press(entry.sound.name, event, post);
       }
       return;
     }
-
-    const index = rowAt(event.clientY - box.top);
-
-    if (index === undefined) {
+    if (entry?.kind !== 'particleSystem') {
       return;
     }
+
+    const module = entry.module;
+
     if (event.clientX - box.left < LABEL) {
       if (event.shiftKey) {
-        solo = solo === index ? undefined : index;
-      } else if (!muted.delete(index)) {
-        muted.add(index);
+        solo = solo === module ? undefined : module;
+      } else if (!muted.delete(module)) {
+        muted.add(module);
       }
       replay();
       return;
     }
 
-    const delays = delayFields(original!.nuggets[index].module);
+    const delays = delayFields(module);
 
     if (!delays.length) {
       return;
     }
     view.setPointerCapture(event.pointerId);
     drag = {
-      nugget: index,
       startX: event.clientX,
       delays: delays.map((field) => [
         field.id,
@@ -371,8 +359,7 @@ export const renderTimeline = (restart: () => void): void => {
     const width = view.clientWidth - LABEL - PAD;
     const ms =
       ((event.clientX - drag.startX) / width) *
-      (getSpanFrames(original) / STEP_HZ) *
-      1000;
+      (getSpanFrames(original) / NUGGET_DELAY_FRAMES_PER_MS);
 
     for (const [id, value] of drag.delays) {
       const next = Math.max(0, Math.round((value + ms) / 10) * 10);

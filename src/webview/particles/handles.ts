@@ -1,15 +1,11 @@
 import type { NumericField } from '../../formats/particles/particleValueEdits';
 import type { ParticleDef, Vec3 } from '../../formats/particles/particleDef';
 import { $, library, post, state, viewer, world } from './page';
-import { l10n } from '../../core/l10n';
+import { dragHandle, listShapeHandles, projectPoint } from '../shared/volumeHandles';
+import type { VolumeHandle } from '../shared/volumeHandles';
 
-interface Handle {
-  at: Vec3;
-  axis?: Vec3;
-  factor?: number;
+interface Handle extends VolumeHandle {
   ids: string[];
-  values: number[];
-  label: string;
 }
 
 const { canvas } = viewer;
@@ -18,7 +14,7 @@ const RADIUS = 6;
 
 const fieldsOf = () => state.scene?.fields ?? [];
 
-const volumeField = (names: string[], part = ''): NumericField | undefined =>
+const volumeField = (names: readonly string[], part = ''): NumericField | undefined =>
   fieldsOf().find(
     (field) =>
       names.some(
@@ -31,109 +27,24 @@ const volumeField = (names: string[], part = ''): NumericField | undefined =>
 const valueOf = (field: NumericField) =>
   state.scene?.values[field.id] ?? field.value;
 
-const scalar = (
-  names: string[],
-  at: (value: number) => Vec3,
-  axis: Vec3,
-  label: string,
-  factor = 1,
-): Handle[] => {
-  const field = volumeField(names);
+const listHandles = (def: ParticleDef): Handle[] =>
+  listShapeHandles(def.volume).flatMap((handle) => {
+    const fields =
+      handle.format === 'number'
+        ? [volumeField(handle.names)]
+        : handle.kind === 'point'
+          ? ['X', 'Y', 'Z'].map((part) => volumeField(handle.names, part))
+          : [volumeField(handle.names, 'XYZ'[handle.part])];
 
-  return field
-    ? [
-        {
-          at: at(valueOf(field)),
-          axis,
-          factor,
-          ids: [field.id],
-          values: [valueOf(field)],
-          label,
-        },
-      ]
-    : [];
-};
-
-const point = (names: string[], label: string): Handle[] => {
-  const parts = ['X', 'Y', 'Z'].map((part) => volumeField(names, part));
-
-  if (!parts.every(Boolean)) {
-    return [];
-  }
-
-  const values = parts.map((field) => valueOf(field!));
-
-  return [
-    {
-      at: values as Vec3,
-      ids: parts.map((field) => field!.id),
-      values,
-      label,
-    },
-  ];
-};
-
-const listHandles = (def: ParticleDef): Handle[] => {
-  const volume = def.volume;
-
-  switch (volume.type) {
-    case 'sphere':
-      return scalar(
-        ['Radius', 'VolSphereRadius'],
-        (r) => [r, 0, 0],
-        [1, 0, 0],
-        'radius',
-      );
-    case 'cylinder': {
-      const [ox, oy, oz] = volume.offset;
-
-      return [
-        ...scalar(
-          ['Radius', 'VolCylinderRadius'],
-          (r) => [ox + r, oy, oz],
-          [1, 0, 0],
-          'radius',
-        ),
-        ...scalar(
-          ['Length', 'VolCylinderLength'],
-          (length) => [ox, oy, oz + length / 2],
-          [0, 0, 1],
-          'length',
-          2,
-        ),
-      ];
-    }
-    case 'box':
-      return (['X', 'Y', 'Z'] as const).flatMap((part, axis) => {
-        const field = volumeField(['HalfSize', 'VolBoxHalfSize'], part);
-
-        if (!field) {
-          return [];
-        }
-
-        const direction: Vec3 = [0, 0, 0];
-
-        direction[axis] = 1;
-        return [
-          {
-            at: direction.map((each) => each * valueOf(field)) as Vec3,
-            axis: direction,
-            factor: 1,
-            ids: [field.id],
-            values: [valueOf(field)],
-            label: l10n.t('half {0}', part),
-          },
-        ];
-      });
-    case 'line':
-      return [
-        ...point(['StartPoint', 'VolLineStart'], 'start'),
-        ...point(['EndPoint', 'VolLineEnd'], 'end'),
-      ];
-    default:
+    if (!fields.every(Boolean)) {
       return [];
-  }
-};
+    }
+
+    const written = fields.map((field) => valueOf(field!));
+    const values = handle.kind === 'size' && handle.format === 'coord' ? handle.values.map((value, part) => (part === handle.part ? written[0] : value)) : written;
+
+    return [{ ...handle, values, ids: fields.map((field) => field!.id) }];
+  });
 
 const findTarget = () => {
   const name =
@@ -146,23 +57,7 @@ const findTarget = () => {
   return def && system ? { def, origin: system.origin } : undefined;
 };
 
-const project = (
-  matrix: Float32Array,
-  p: Vec3,
-): [number, number] | undefined => {
-  const x = matrix[0] * p[0] + matrix[4] * p[1] + matrix[8] * p[2] + matrix[12];
-  const y = matrix[1] * p[0] + matrix[5] * p[1] + matrix[9] * p[2] + matrix[13];
-  const w =
-    matrix[3] * p[0] + matrix[7] * p[1] + matrix[11] * p[2] + matrix[15];
-
-  if (w <= 0.001) {
-    return undefined;
-  }
-  return [
-    ((x / w + 1) / 2) * canvas.clientWidth,
-    ((1 - y / w) / 2) * canvas.clientHeight,
-  ];
-};
+const project = (matrix: Float32Array, p: Vec3) => projectPoint(matrix, p, canvas.clientWidth, canvas.clientHeight);
 
 const add = (a: Vec3, b: Vec3, scale = 1): Vec3 => [
   a[0] + b[0] * scale,
@@ -214,10 +109,10 @@ export const drawHandles = (): void => {
     if (!at) {
       continue;
     }
-    ctx.fillStyle = drag?.handle.label === handle.label ? '#fff' : '#ffcc33';
+    ctx.fillStyle = drag?.handle.id === handle.id ? '#fff' : '#ffcc33';
     ctx.strokeStyle = '#000';
     ctx.beginPath();
-    if (handle.axis) {
+    if (handle.kind === 'size') {
       ctx.rect(
         at[0] - RADIUS / 1.4,
         at[1] - RADIUS / 1.4,
@@ -236,7 +131,7 @@ export const drawHandles = (): void => {
 
 const send = (handle: Handle, values: number[]) =>
   handle.ids.forEach((id, index) => {
-    const value = Math.round(values[index] * 100) / 100;
+    const value = handle.kind === 'size' && handle.format === 'coord' ? values[handle.part] : values[index];
 
     if (state.scene) {
       state.scene.values[id] = value;
@@ -319,11 +214,8 @@ export const attachHandles = (): void => {
       if (handle.axis) {
         const [ax, ay] = drag.along;
         const length = ax * ax + ay * ay;
-        const moved = length > 1e-6 ? (dx * ax + dy * ay) / length : 0;
 
-        send(handle, [
-          Math.max(0, handle.values[0] + moved * (handle.factor ?? 1)),
-        ]);
+        send(handle, dragHandle(handle, length > 1e-6 ? (dx * ax + dy * ay) / length : 0));
       } else {
         const offset = add(
           add([0, 0, 0], drag.right!, dx * drag.perPixel!),
@@ -331,10 +223,7 @@ export const attachHandles = (): void => {
           -dy * drag.perPixel!,
         );
 
-        send(
-          handle,
-          handle.values.map((value, axis) => value + offset[axis]),
-        );
+        send(handle, dragHandle(handle, offset));
       }
     },
     { capture: true },

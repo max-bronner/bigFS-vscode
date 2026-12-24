@@ -19,7 +19,7 @@ import type { TileLayout } from '../../../game/terrain/tileLayout';
 import type { HeightsView, TerrainView } from '../protocol';
 import { createBandRuler } from './bandRuler';
 import type { BandRuler } from './bandRuler';
-import { getFootprint, joinRects } from './brushCore';
+import { copyRect, getFootprint, growRect, joinRects } from './brushCore';
 import type { BrushFootprint, BrushSettings, CellRect } from './brushCore';
 import type { BrushPoint, BrushStrokeTarget, StrokeWait } from './brushEngine';
 import { planClassAdds } from './classWidths';
@@ -73,21 +73,12 @@ interface PaintPass {
   layout: TileLayout;
 }
 
-const growRect = (rect: CellRect, width: number, height: number): CellRect => {
-  const x0 = Math.max(rect.x - 1, 0);
-  const y0 = Math.max(rect.y - 1, 0);
-  const x1 = Math.min(rect.x + rect.width, width - 1);
-  const y1 = Math.min(rect.y + rect.height, height - 1);
-
-  return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
-};
-
 const paintCells = (pass: PaintPass, rect: CellRect, pick: (x: number, y: number) => CellPick): CellRect => {
   const { cells, width, height, ranks } = pass;
-  const ring = growRect(rect, width, height);
+  const ring = growRect(rect, 1, width, height);
   const painted = new Uint8Array(rect.width * rect.height);
 
-  pass.keepBefore(growRect(ring, width, height));
+  pass.keepBefore(growRect(ring, 1, width, height));
 
   const dabBefore = pass.reader && (['tiles', 'blends', 'extraBlends'] as const).map((field) => copyRect(cells[field], width, ring));
 
@@ -297,17 +288,6 @@ export interface TexturePaint extends BrushStrokeTarget {
   readonly ruler: BandRuler | undefined;
   dabAtPointer(at: BrushPoint): void;
 }
-
-const copyRect = (values: ArrayLike<number>, width: number, rect: CellRect): number[] => {
-  const out = new Array<number>(rect.width * rect.height);
-
-  for (let row = 0; row < rect.height; row++) {
-    for (let column = 0; column < rect.width; column++) {
-      out[row * rect.width + column] = values[(rect.y + row) * width + rect.x + column];
-    }
-  }
-  return out;
-};
 
 const FIELDS = ['tiles', 'blends', 'extraBlends', 'cliffs'] as const;
 
@@ -545,7 +525,7 @@ export const createTexturePaint = (host: TexturePaintHost): TexturePaint => {
         return paint;
       });
     } catch {
-      changed = growRect(growRect(rect, heights.width, heights.height), heights.width, heights.height);
+      changed = growRect(rect, 2, heights.width, heights.height);
     }
     current.dirty = joinRects(current.dirty, changed);
     current.frameDirty = joinRects(current.frameDirty, changed);

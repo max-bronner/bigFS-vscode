@@ -1,6 +1,7 @@
 import { CELL_SIZE } from '../../../formats/map/mapGround';
 import { sampleSymmetricNoise, type LayoutAnchors, type WorldPoint } from '../layoutAnchors';
 import { getValueNoise } from '../noise';
+import { sweepChamfer } from '../sweepChamfer';
 
 const LATTICE_STEPS: [number, number] = [2, 8];
 
@@ -137,52 +138,8 @@ export const measureSignedDistance = (mask: Uint8Array, width: number, height: n
   return Float32Array.from(mask, (value, at) => (value ? inside[at] - 0.5 : 0.5 - outside[at]));
 };
 
-export const measureChamfer = (mask: Uint8Array, width: number, height: number, source: 0 | 1): Float32Array => {
-  const distance = Float32Array.from(mask, (value) => (value === source ? 0 : 1e9));
-  const relax = (at: number, other: number, step: number) => {
-    if (distance[other] + step < distance[at]) {
-      distance[at] = distance[other] + step;
-    }
-  };
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const at = y * width + x;
-
-      if (x > 0) {
-        relax(at, at - 1, 1);
-      }
-      if (y > 0) {
-        relax(at, at - width, 1);
-        if (x > 0) {
-          relax(at, at - width - 1, Math.SQRT2);
-        }
-        if (x < width - 1) {
-          relax(at, at - width + 1, Math.SQRT2);
-        }
-      }
-    }
-  }
-  for (let y = height - 1; y >= 0; y--) {
-    for (let x = width - 1; x >= 0; x--) {
-      const at = y * width + x;
-
-      if (x < width - 1) {
-        relax(at, at + 1, 1);
-      }
-      if (y < height - 1) {
-        relax(at, at + width, 1);
-        if (x < width - 1) {
-          relax(at, at + width + 1, Math.SQRT2);
-        }
-        if (x > 0) {
-          relax(at, at + width - 1, Math.SQRT2);
-        }
-      }
-    }
-  }
-  return distance;
-};
+export const measureChamfer = (mask: Uint8Array, width: number, height: number, source: 0 | 1): Float32Array =>
+  sweepChamfer(Float32Array.from(mask, (value) => (value === source ? 0 : 1e9)), width, height, Math.SQRT2);
 
 export const blurField = (field: Float32Array, width: number, height: number, radius: number): Float32Array => {
   let current = field;

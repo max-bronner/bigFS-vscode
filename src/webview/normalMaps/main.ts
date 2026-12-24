@@ -1,4 +1,6 @@
 import { l10n } from '../../core/l10n';
+import { createActionMenu } from '../shared/createActionMenu';
+import { createZoomControl } from '../shared/createZoomControl';
 import type { RgbaImage } from '../../formats/texture/textureTools';
 import type { TextureModel } from '../../formats/w3d/textureModelIndex';
 import type { Vec3 } from '../../formats/w3d/w3dPose';
@@ -11,7 +13,7 @@ import { element } from '../shared/element';
 import { getVsCodeApi } from '../shared/vscodeApi';
 import { createLightDial } from './createLightDial';
 import { createModelView } from './createModelView';
-import { createTextureView } from './createTextureView';
+import { MAX_ZOOM, MIN_ZOOM, createTextureView } from './createTextureView';
 import type { TextureViewMode } from './createTextureView';
 import type { FromNormalMapPage, NormalMapOpenMessage, ToNormalMapPage } from './protocol';
 
@@ -27,10 +29,17 @@ const controls = document.getElementById('controls')!;
 const status = document.getElementById('status')!;
 
 let light: Vec3 = [-0.45, 0.55, 0.7];
-const zoomShown = element('span', undefined, 'zoom');
 const textureView = createTextureView({
   onLightMoved: (moved) => setLight(moved),
-  onZoomed: (percent) => (zoomShown.textContent = `${percent}%`),
+  onZoomed: () => zoom.refresh(),
+});
+const zoom = createZoomControl({
+  getScale: () => textureView.getZoom(),
+  setScale: (scale, around) => textureView.zoomTo(scale, around),
+  fit: () => textureView.zoomTo('fit'),
+  isFitted: () => textureView.isFitted(),
+  min: MIN_ZOOM,
+  max: MAX_ZOOM,
 });
 const modelView = createModelView((moved) => setLight(moved));
 const dial = createLightDial((moved) => setLight(moved));
@@ -216,24 +225,8 @@ const buildControls = (message: NormalMapOpenMessage) => {
 };
 
 const buildHeader = (message: NormalMapOpenMessage) => {
-  const live = element('input');
-  const save = element('button', l10n.t('Save to Mod…'), 'save');
-  const reset = element('button', l10n.t('Reset'));
   const unused = describeUnused(message);
-
-  live.type = 'checkbox';
-  live.checked = isLive;
-  live.onchange = () => {
-    isLive = live.checked;
-    sendLive();
-  };
-  save.onclick = () => {
-    if (result) {
-      save.disabled = true;
-      vscode.postMessage({ kind: 'save', image: result });
-    }
-  };
-  reset.onclick = () => {
+  const reset = () => {
     settings = { ...DEFAULT_NORMAL_MAP_SETTINGS };
     edit = { ...KEEP_NORMAL_MAP };
     detail = { ...DEFAULT_NORMAL_MAP_SETTINGS, broadShare: 0, strength: 2 };
@@ -241,15 +234,36 @@ const buildHeader = (message: NormalMapOpenMessage) => {
     update();
   };
 
-  const liveLabel = element('label', undefined, 'live');
+  const target = describeTarget(message);
+  const heading = element('h3', message.mode === 'create' ? l10n.t('Normal map from {0}', message.name) : l10n.t('Edit normal map {0}', message.name));
+  const about = element('span', 'ⓘ', 'about');
   const actions = element('div', undefined, 'actions');
   const title = element('div', undefined, 'title');
+  const viewMenu = createActionMenu(l10n.t('View'), l10n.t('What the editor shows besides itself'), () => [
+    {
+      label: l10n.t('Show in open previews'),
+      title: l10n.t('Draw the unsaved result in every open model preview, object preview and map 3D view that uses this texture'),
+      isChecked: isLive,
+      keepsOpen: true,
+      onSelect: () => {
+        isLive = !isLive;
+        sendLive();
+      },
+    },
+  ]);
+  const saveMenu = createActionMenu(l10n.t('Save'), l10n.t('Save the result into a mod, or start over'), () => [
+    { label: l10n.t('Save to Mod…'), isDisabled: !result, onSelect: () => result && vscode.postMessage({ kind: 'save', image: result }) },
+    { label: l10n.t('Reset settings'), isSeparated: true, onSelect: reset },
+  ]);
 
-  liveLabel.title = l10n.t('Draw the unsaved result in every open model preview, object preview and map 3D view that uses this texture');
-  liveLabel.append(live, element('span', l10n.t('Show in open previews')));
-  actions.append(liveLabel, reset, save);
-  title.append(element('h3', message.mode === 'create' ? l10n.t('Normal map from {0}', message.name) : l10n.t('Edit normal map {0}', message.name)), actions);
-  header.replaceChildren(title, element('p', describeTarget(message), 'target'), ...(unused ? [element('p', unused, 'warning')] : []));
+  about.title = target;
+  about.setAttribute('aria-label', target);
+  about.tabIndex = 0;
+  heading.append(' ', about);
+  saveMenu.button.classList.add('save');
+  actions.append(viewMenu.element, saveMenu.element);
+  title.append(heading, actions);
+  header.replaceChildren(title, ...(unused ? [element('p', unused, 'warning')] : []));
 };
 
 const describeModelUse = ({ file, isTexture, isNormalMap, normalMaps }: TextureModel): string =>
@@ -304,7 +318,6 @@ const viewButtons = new Map<ViewMode, HTMLButtonElement>();
 const compareButton = element('button', l10n.t('Compare'));
 const tileButton = element('button', l10n.t('Tile 2×2'));
 const panelButton = element('button', l10n.t('Controls'));
-const zoomButtons = element('span', undefined, 'group');
 
 const showView = (next: ViewMode) => {
   view = next;
@@ -313,7 +326,7 @@ const showView = (next: ViewMode) => {
   modelView.element.hidden = next !== 'model';
   dial.element.hidden = next !== 'lit' && next !== 'model';
   compareButton.disabled = next === 'texture' || next === 'model';
-  for (const each of [tileButton, zoomButtons]) {
+  for (const each of [tileButton, zoom.element]) {
     each.hidden = next === 'model';
   }
   modelChoice.parentElement!.hidden = next !== 'model';
@@ -362,17 +375,6 @@ const buildToolbar = () => {
   };
   compareButton.setAttribute('aria-pressed', 'false');
 
-  const fit = element('button', l10n.t('Fit'));
-  const actual = element('button', '100%');
-  const double = element('button', '200%');
-
-  fit.title = l10n.t('Fit the image to the view (double-click it, too)');
-  fit.onclick = () => textureView.zoomTo('fit');
-  actual.onclick = () => textureView.zoomTo(1);
-  double.onclick = () => textureView.zoomTo(2);
-  zoomButtons.append(fit, actual, double, zoomShown);
-  zoomButtons.title = l10n.t('Scroll on the view to zoom, drag to pan');
-
   let isTiled = false;
 
   tileButton.title = l10n.t('Repeat the texture 2×2 to show its seams');
@@ -394,7 +396,7 @@ const buildToolbar = () => {
     controls.hidden = !isOpen;
     panelButton.setAttribute('aria-pressed', String(isOpen));
   };
-  toolbar.replaceChildren(views, compareButton, zoomButtons, tileButton, modelGroup, panelButton);
+  toolbar.replaceChildren(views, compareButton, zoom.element, tileButton, modelGroup, panelButton);
 };
 
 window.addEventListener('keydown', (event) => {

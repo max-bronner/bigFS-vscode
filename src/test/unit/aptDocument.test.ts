@@ -88,6 +88,7 @@ const createVscode = () => {
           delete: () => undefined,
           dispose: () => undefined,
         }),
+        registerCodeLensProvider: subscribe,
       },
       commands: { registerCommand: subscribe },
       window: { registerCustomEditorProvider: subscribe },
@@ -178,7 +179,7 @@ const createFixture = (
     textView: require('../../features/apt/aptTextView') as typeof import('../../features/apt/aptTextView'),
     /* eslint-enable @typescript-eslint/no-require-imports */
   }));
-  const locator = { read: async () => undefined };
+  const locator = { read: async () => undefined, readGamePath: async () => undefined };
   const tools = {
     use: () => async (bytes: Uint8Array) => ({
       levels: [{ width: 1, height: 1, pixels: bytes }],
@@ -257,6 +258,50 @@ suite('APT document', () => {
     assert.ok(await isLater());
   });
 
+  const openSlowPicture = async () => {
+    const fixture = createFixture();
+    const { provider, document } = await openInEditor(fixture);
+    const source = await document.addTexture(1, 1, Uint8Array.of(10, 20, 30, 255));
+    const read = document.readBeside.bind(document);
+    const steps: vscode.CustomDocumentEditEvent<AptDocument>[] = [];
+
+    document.readBeside = async (path) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return read(path);
+    };
+    provider.onDidChangeCustomDocument((step) => steps.push(step as vscode.CustomDocumentEditEvent<AptDocument>));
+
+    const duplicate = () => provider.edit(document, { kind: 'duplicateCharacter', id: source });
+
+    return { fixture, provider, document, steps, duplicate };
+  };
+
+  test('overlapping edits run one after the other, and a save waits for them', async () => {
+    const { fixture, provider, document, duplicate } = await openSlowPicture();
+    const edits = [duplicate(), duplicate()];
+
+    await provider.saveCustomDocument(document);
+
+    const dat = new TextDecoder().decode(fixture.files.get('file:/mod/Menu.dat'));
+
+    for (const { character } of await Promise.all(edits)) {
+      assert.match(dat, new RegExp(`^${character}=`, 'm'));
+    }
+  });
+
+  test('an undo waits for the edit that is running', async () => {
+    const { document, steps, duplicate } = await openSlowPicture();
+    const readDat = () => new TextDecoder().decode(document.files.get('Menu.dat'));
+    const before = readDat();
+
+    await duplicate();
+
+    const running = duplicate();
+
+    await Promise.all([steps[0].undo(), running]);
+    assert.strictEqual(readDat(), before);
+  });
+
   test('Save As is refused, as the files beside a movie are named after it', async () => {
     const fixture = createFixture();
     const { provider, document } = await openInEditor(fixture);
@@ -269,6 +314,43 @@ suite('APT document', () => {
       'file:/mod/Menu.apt',
       'file:/mod/Menu.const',
     ]);
+  });
+
+  test('a shape added in the text view is saved with its geometry', async () => {
+    for (const isOpen of [false, true]) {
+      const fixture = createFixture();
+      const editor = isOpen ? await openInEditor(fixture) : undefined;
+
+      if (!editor) {
+        await openInEditor(fixture).then(({ close }) => close());
+      }
+
+      const view = fixture.providers.get(fixture.modules.textView.TEXT_SCHEME)!;
+      const uri = fixture.modules.textView.getTextUri(Uri.parse(MOVIE) as unknown as vscode.Uri);
+      const text = new TextDecoder().decode(await view.readFile(uri));
+      const id = text.match(/^character /gm)!.length;
+
+      await view.writeFile(
+        uri,
+        new TextEncoder().encode(`${text}character ${id} shape bounds=0,0,4,4 geometry=${id}\n`),
+        { create: false, overwrite: true },
+      );
+      assert.ok(fixture.files.has(`file:/mod/Menu_geometry/${id}.ru`), isOpen ? 'open' : 'closed');
+    }
+  });
+
+  test('a duplicated image has its own .dat line and texture', async () => {
+    const fixture = createFixture();
+    const { provider, document } = await openInEditor(fixture);
+    const source = await document.addTexture(1, 1, Uint8Array.of(10, 20, 30, 255));
+    const { character } = await provider.edit(document, { kind: 'duplicateCharacter', id: source });
+    const dat = new TextDecoder().decode(await document.readBeside('Menu.dat'));
+
+    assert.match(dat, new RegExp(`^${character}=0 0 1 1`, 'm'));
+    assert.deepStrictEqual(
+      await document.readBeside(`art/textures/apt_menu_${character}.tga`),
+      await document.readBeside(`art/textures/apt_menu_${source}.tga`),
+    );
   });
 
   test('a texture added again after an undo is drawn from its new bytes', async () => {

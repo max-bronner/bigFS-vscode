@@ -445,6 +445,35 @@ suite('W3D materials', () => {
     assert.strictEqual(scene.meshes[0].draws?.[0].texture, 0);
   });
 
+  test('a pass whose shader has texturing off draws its vertex colour alone, however many textures it names', async () => {
+    const drawn = async (texturing: number) => {
+      const scene = await buildW3dScene(
+        buildMesh(0, 'BODY', buildChunk(0x029, shaderBytes({ texturing })), textureTable('A.tga'), pass([0], [0])),
+        async (name) => (name === 'A.tga' ? tgaOf(1) : undefined),
+        createToolRegistry(),
+      );
+
+      return scene.meshes[0].draws?.[0];
+    };
+    const off = await drawn(0);
+    const on = await drawn(1);
+
+    assert.deepStrictEqual([off?.texture, off?.textured, off?.surface.untextured], [undefined, false, true]);
+    assert.deepStrictEqual([on?.texture, on?.textured, on?.surface.untextured], [0, true, false]);
+  });
+
+  test('a texturing-off pass keeps the texture name in the parsed draw, so a file exchange does not lose it', () => {
+    const mesh = parseMesh(
+      buildChunk(0x029, shaderBytes({ texturing: 0, primaryGradient: 5 })),
+      textureTable('A.tga'),
+      pass([0], [0]),
+    );
+
+    assert.strictEqual(mesh.draws[0].texture?.name, 'A.tga');
+    assert.strictEqual(mesh.draws[0].surface.untextured, true);
+    assert.strictEqual(mesh.draws[0].surface.modulate2x, false);
+  });
+
   test("a bump stage's height map becomes slopes, luminance rounded down in EA's fixed point", () => {
     const grey = (value: number) => [value, value, value, 255];
     const { pixels } = buildBumpOffsets({

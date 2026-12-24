@@ -110,6 +110,7 @@ export const sendWaterAssets = async (
   map: MapFile,
   sources: TerrainTextureSources,
   post: (message: unknown) => unknown,
+  sent: ReadonlySet<string> = new Set(),
 ): Promise<void> => {
   const problems: string[] = [];
   let water: ReturnType<typeof parseWaterIni> | undefined;
@@ -157,7 +158,13 @@ export const sendWaterAssets = async (
 
   post(settings);
 
-  await sendNamedTextures(listNamedTextures(map, materials, settings.sets.map((set) => set.texture)), sources, post);
+  const named = listNamedTextures(map, materials, settings.sets.map((set) => set.texture));
+
+  await sendNamedTextures(
+    named.filter((name) => !sent.has(name.toLowerCase())),
+    sources,
+    post,
+  );
 };
 
 export const sendNamedTextures = async (

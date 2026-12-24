@@ -6,6 +6,10 @@ import type { RegionGraph } from './planRegions';
 
 export const BASE_LAYER_HEIGHT = 100;
 
+const SEA_FLOOR = 40;
+
+export const getBaseHeight = ({ seaDrop }: Pick<ResolvedSettings, 'seaDrop'>): number => Math.max(BASE_LAYER_HEIGHT, seaDrop + SEA_FLOOR);
+
 const DEPTH_BANDS_FROM = 0.45;
 
 const SPAN_DEPTH = 0.4;
@@ -35,7 +39,7 @@ const resolvePick = (pick: LayerPick, top: number, depth: number, bands?: [numbe
 export const planLayers = (graph: RegionGraph, roles: RolePlan, settings: ResolvedSettings, seed: number): LayerPlan => {
   const { regions, images } = graph;
   const top = Math.max(0, settings.layers - 1);
-  const heights = Array.from({ length: settings.layers }, (_, at) => BASE_LAYER_HEIGHT + at * settings.layerStep);
+  const heights = Array.from({ length: settings.layers }, (_, at) => getBaseHeight(settings) + at * settings.layerStep);
   const { byRole, depthBands } = settings.archetype.layers;
   const layers: (number | undefined)[] = regions.map((_, region) => {
     const role = roles.roles[region];
