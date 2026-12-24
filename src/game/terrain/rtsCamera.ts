@@ -1,3 +1,5 @@
+import { cross, normalize } from '../../core/vec3';
+import { composeViewProjection } from '../../core/composeViewProjection';
 import type { Vec3 } from './terrainLighting';
 
 export const MIN_PITCH = 0.3;
@@ -51,17 +53,6 @@ export interface RtsCameraState {
 
 export type GroundHeight = (x: number, y: number) => number;
 
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-const normalize = (v: Vec3): Vec3 => {
-  const length = Math.hypot(v[0], v[1], v[2]);
-
-  return length > 0 ? [v[0] / length, v[1] / length, v[2] / length] : [0, 0, 0];
-};
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
 
 export const createRtsCamera = (): RtsCameraState => ({
@@ -107,34 +98,17 @@ export const getTacticalFovY = (width: number, height: number): number | undefin
     : undefined;
 
 export const getViewProjection = (camera: RtsCameraState, aspect: number): Float32Array => {
-  const eye = getEye(camera);
-  const z = getTowardsEye(camera);
-  const x = normalize(cross([0, 0, 1], z));
-  const y = cross(z, x);
   const [near, far] = getClipRange(camera);
-  const f = 1 / Math.tan(camera.fovY / 2);
-  const view = [
-    x[0], y[0], z[0], 0,
-    x[1], y[1], z[1], 0,
-    x[2], y[2], z[2], 0,
-    -dot(x, eye), -dot(y, eye), -dot(z, eye), 1,
-  ];
-  const projection = [
-    f / aspect, 0, 0, 0,
-    0, f, 0, 0,
-    0, 0, (far + near) / (near - far), -1,
-    0, 0, (2 * far * near) / (near - far), 0,
-  ];
-  const out = new Float32Array(16);
 
-  for (let column = 0; column < 4; column++) {
-    for (let row = 0; row < 4; row++) {
-      for (let k = 0; k < 4; k++) {
-        out[column * 4 + row] += projection[k * 4 + row] * view[column * 4 + k];
-      }
-    }
-  }
-  return out;
+  return composeViewProjection({
+    eye: getEye(camera),
+    towardsEye: getTowardsEye(camera),
+    up: [0, 0, 1],
+    focalLength: 1 / Math.tan(camera.fovY / 2),
+    aspect,
+    near,
+    far,
+  });
 };
 
 export const getPointerRay = (camera: RtsCameraState, x: number, y: number, aspect: number): Ray => {

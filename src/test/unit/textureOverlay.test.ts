@@ -1,17 +1,19 @@
 import * as assert from 'assert';
-import { MIN_FIT_SCALE, getFitScale } from '../../webview/preview/getFitScale';
+import { MAX_FIT_SCALE, MIN_FIT_SCALE, getFitScale } from '../../webview/preview/getFitScale';
 import {
   MAX_BITMAP_SIDE,
   getOverlayWindow,
 } from '../../webview/preview/getOverlayWindow';
 
 suite('Texture fit and region overlay', () => {
-  test('fit keeps a texture whole in the room it has, in both directions', () => {
+  test('fit keeps a texture whole in the room it has, in both directions, enlarging a small one by whole steps', () => {
     const texture = { width: 1024, height: 512 };
 
     assert.strictEqual(getFitScale({ width: 512, height: 900 }, texture), 0.5);
     assert.strictEqual(getFitScale({ width: 2000, height: 128 }, texture), 0.25);
-    assert.strictEqual(getFitScale({ width: 4000, height: 4000 }, texture), 1);
+    assert.strictEqual(getFitScale({ width: 1500, height: 900 }, texture), 1);
+    assert.strictEqual(getFitScale({ width: 4000, height: 4000 }, texture), 3);
+    assert.strictEqual(getFitScale({ width: 600, height: 600 }, { width: 32, height: 32 }), MAX_FIT_SCALE);
     assert.strictEqual(
       getFitScale({ width: 0, height: 0 }, texture),
       MIN_FIT_SCALE,

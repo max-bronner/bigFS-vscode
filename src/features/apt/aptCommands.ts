@@ -12,6 +12,7 @@ import type { ScriptSite } from './aptDocumentEdits';
 import type { AptEditorProvider } from './aptEditorProvider';
 import { deleteMovie, renameMovie } from './aptMovieFiles';
 import type { MovieHost } from './aptMovieFiles';
+import type { AptGameServices } from './aptMovieImports';
 import { checkAptWorkspace } from './aptWorkspaceCheck';
 
 type Target = CommandTarget;
@@ -163,6 +164,7 @@ export const registerAptCommands = (
   context: vscode.ExtensionContext,
   editor: AptEditorProvider,
   archiveModel: ArchiveModel,
+  game: Pick<AptGameServices, 'index' | 'gameLanguage'>,
 ): void => {
   const movieHost: MovieHost = {
     archiveModel,
@@ -178,6 +180,7 @@ export const registerAptCommands = (
   };
 
   context.subscriptions.push(
+    registerCommand('bigfs.aptFind', () => editor.openFind()),
     registerCommand(
       'bigfs.newAptMovie',
       async (target: Target, options?: NewMovieOptions) => {
@@ -194,6 +197,7 @@ export const registerAptCommands = (
     registerCommand('bigfs.checkAptMovies', () =>
       checkAptWorkspace(archiveModel, editor.problems, (key) =>
         editor.findDocument(key),
+        game,
       ),
     ),
     registerCommand(

@@ -99,20 +99,33 @@ export interface ValueEdit {
   text: string;
 }
 
+const formatToken = (definition: IniDefinition, field: NumericField, value: number) => {
+  const token = definition.lines.find((line) => line.line === field.line)!.values[field.token];
+  const prefix = /^[A-Za-z]:/.exec(token.text)?.[0] ?? '';
+  const suffix = token.text.endsWith('%') ? '%' : '';
+
+  return { token, text: prefix + formatIniNumber(value, field.integer) + suffix };
+};
+
 export const prunePendingValues = (
   definition: IniDefinition,
   values: Map<string, number>,
 ): number => {
-  const written = new Map(
-    findNumericFields(definition).map((field) => [field.id, field.value]),
-  );
+  const fields = new Map(findNumericFields(definition).map((field) => [field.id, field]));
   let gone = 0;
 
   for (const [id, value] of [...values]) {
-    if (!written.has(id)) {
+    const field = fields.get(id);
+
+    if (!field) {
       gone += 1;
+      values.delete(id);
+      continue;
     }
-    if (written.get(id) === value || !written.has(id)) {
+
+    const { token, text } = formatToken(definition, field, value);
+
+    if (field.value === value || token.text === text) {
       values.delete(id);
     }
   }
@@ -130,19 +143,9 @@ export const computeValueEdits = (
       return [];
     }
 
-    const token = definition.lines.find((line) => line.line === field.line)!
-      .values[field.token];
-    const prefix = /^[A-Za-z]:/.exec(token.text)?.[0] ?? '';
-    const suffix = token.text.endsWith('%') ? '%' : '';
+    const { token, text } = formatToken(definition, field, value);
 
-    return [
-      {
-        line: field.line,
-        start: token.start,
-        end: token.end,
-        text: prefix + formatIniNumber(value, field.integer) + suffix,
-      },
-    ];
+    return [{ line: field.line, start: token.start, end: token.end, text }];
   });
 
 export const applyValueEdits = (text: string, edits: ValueEdit[]): string => {

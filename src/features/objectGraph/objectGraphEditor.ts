@@ -36,8 +36,8 @@ import { getGamePath } from '../../services/archives/findFileVersions';
 import { listInheritedModuleTags } from '../../services/ini/effectiveObject';
 import { createObjectGraphLayoutStore, readGraphLayoutState } from './objectGraphLayoutStore';
 import { OBJECT_GRAPH_STYLE } from './objectGraphStyle';
-import { copyDefinitionIntoMod, countDefinitionUses } from './copyDefinitionIntoMod';
-import type { CopyOutcome, CopyRequest } from './copyDefinitionIntoMod';
+import { copyDefinitionIntoMod, countDefinitionUses } from '../../services/definitions/copyDefinitionIntoMod';
+import type { CopyOutcome, CopyRequest } from '../../services/definitions/copyDefinitionIntoMod';
 import { planMacroEdit } from '../../game/objects/overviewEdits';
 import type { OverviewFacts } from '../../game/objects/objectFacts';
 import { addAbilityRecipe } from './addAbilityRecipe';
@@ -47,24 +47,25 @@ import { describeGraphPlace } from '../../services/ini/describeGraphPlace';
 import { readObjectGraph } from '../../services/ini/readObjectGraph';
 import type { ObjectGraphLookups } from '../../services/ini/readObjectGraph';
 import { readModView } from './modView';
-import { ownNodeFile } from './ownFile';
+import { ownNodeFile } from './graphNodeEdits';
 import { dropUnusedArchive } from '../../services/archives/askWriteTarget';
-import { askWriteTarget } from './writeTarget';
+import { askWriteTarget } from '../../services/definitions/writeTarget';
 import { createWriteTargetStore, resolveWriteTarget } from '../../services/archives/writeTargets';
 import type { ModTarget } from '../../services/archives/modTargets';
-import { createDefinition, findDefinitionKeyword } from './createDefinition';
-import type { CreateRequest } from './createDefinition';
+import { createDefinition, findDefinitionKeyword } from '../../services/definitions/createDefinition';
+import type { CreateRequest } from '../../services/definitions/createDefinition';
 import {
-  deleteDefinition,
+  deleteNode,
+  getNodeDefinition,
   duplicateNode,
-  listReferencePlaces,
   moveModule,
   pasteIntoGraph,
   readNodeText,
   renameNode,
   writeChildModule,
-} from './graphClipboard';
-import type { GraphTextServices } from './graphClipboard';
+} from './graphNodeEdits';
+import { listReferencePlaces } from '../../services/definitions/definitionEdits';
+import type { DefinitionEditServices } from '../../services/definitions/definitionEdits';
 
 const REFRESH_DELAY = 300;
 const KEPT_DRAWINGS = 4;
@@ -160,7 +161,7 @@ const createObjectGraphEditor = (
   let factsRead: { key: string; facts: OverviewFacts } | undefined;
   const parses = createParseCache(documents);
   const targets = createWriteTargetStore(context.workspaceState);
-  const services: GraphTextServices = { archives, gameView, index, parses, documents, targets };
+  const services: DefinitionEditServices = { archives, gameView, index, parses, documents, targets };
   let copied: { text: string; uri: vscode.Uri } | undefined;
 
   const hasDrawingChanged = () =>
@@ -863,8 +864,10 @@ const createObjectGraphEditor = (
         const node = shown?.graph.nodes.find((each) => each.id === message.node);
 
         if (target && node) {
+          const seen = node.kind === 'definition' || node.kind === 'object' ? getNodeDefinition(shown!, node) : undefined;
+
           await index.syncOpenDocuments();
-          await panel.post({ kind: 'references', node: node.id, places: await listReferencePlaces(services, node, viewUri ?? target.uri) });
+          await panel.post({ kind: 'references', node: node.id, places: seen ? await listReferencePlaces(services, seen, viewUri ?? target.uri) : [] });
         }
         return;
       }
@@ -872,7 +875,7 @@ const createObjectGraphEditor = (
         if (typeof message.revision === 'number' && isText(message.node)) {
           const request = { node: message.node as string };
 
-          await runOnDrawing(message.revision, (seen) => deleteDefinition(services, seen, request), vscode.l10n.t('Nothing was deleted'));
+          await runOnDrawing(message.revision, (seen) => deleteNode(services, seen, request), vscode.l10n.t('Nothing was deleted'));
         }
         return;
       case 'rename':

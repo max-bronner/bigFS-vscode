@@ -32,6 +32,8 @@ suite('APT editor layout', () => {
     const tabs = [...page.matchAll(/role="tab" id="([^"]+)" aria-controls="([^"]+)"/g)].map((match) => [match[1], match[2]]);
 
     assert.deepStrictEqual(tabs, [
+      ['tab-layers', 'layers'],
+      ['tab-assets', 'assets'],
       ['tab-details', 'details'],
       ['tab-inspector', 'inspect'],
       ['tab-engine', 'engine'],

@@ -6,6 +6,8 @@ import type { FoundModelProgram } from '../../node/findModelPrograms';
 import { registerCommand } from '../../platform/commands';
 import { onDidChangeSetting, settings } from '../../platform/settings';
 import type { Services } from '../../services/createServices';
+import type { ConverterValues } from '../../core/converterDialog';
+import { convertModels } from './convertModels';
 import { editModel } from './editModel';
 import type { EditModelTestRun } from './editModel';
 import { STOP_MODEL_WATCH_COMMAND, stopModelWatch } from './openModelIn3dProgram';
@@ -33,5 +35,8 @@ export const registerModelBridge = (context: ExtensionContext, services: Service
       editModel(context, services, target, findPrograms, isTest ? testRun : undefined),
     ),
     registerCommand(STOP_MODEL_WATCH_COMMAND, stopModelWatch),
+    registerCommand('bigfs.convertModel', (target?: unknown, selection?: unknown, values?: ConverterValues) =>
+      convertModels(context.extensionUri, services.archives, target, selection, values),
+    ),
   );
 };

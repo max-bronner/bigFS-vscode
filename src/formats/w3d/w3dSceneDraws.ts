@@ -12,7 +12,7 @@ import type { PlayerColour } from "./w3dHouseColour";
 import type { W3dTexture } from "./w3dMaterialChunks";
 import type { W3dMaterialDraw } from "./w3dMaterialTypes";
 import type { W3dMesh } from "./w3dTools";
-import { UV_MAPPER } from "./w3dUvMapper";
+import { UV_MAPPER, isUvMapperAnimated } from "./w3dUvMapper";
 import type { W3dUvMapper } from "./w3dUvMapper";
 
 export interface SceneDraw
@@ -143,10 +143,7 @@ const isEnvironmentMapper = (mapper: W3dUvMapper | undefined): boolean =>
   ].some((type) => type === mapper.type);
 
 const isMovingMapper = (mapper: W3dUvMapper | undefined): boolean =>
-  !!mapper &&
-  [UV_MAPPER.LINEAR_OFFSET, UV_MAPPER.SINE_LINEAR_OFFSET, UV_MAPPER.ROTATE, UV_MAPPER.GRID].some(
-    (type) => type === mapper.type,
-  );
+  !!mapper && mapper.type !== UV_MAPPER.BUMP_ENVIRONMENT && isUvMapperAnimated(mapper);
 
 const getMapperUse = (mapper: W3dUvMapper | undefined): DrawnTextureUse | undefined =>
   isEnvironmentMapper(mapper) ? "environment" : isMovingMapper(mapper) ? "moving" : undefined;
@@ -245,12 +242,27 @@ const loadHouseColours = async (meshes: readonly W3dMesh[], loadFile: LoadFile) 
   return parseHouseColours(bytes ? new TextDecoder("windows-1252").decode(bytes) : "");
 };
 
+const dropUntexturedTextures = (meshes: readonly W3dMesh[]): readonly W3dMesh[] =>
+  meshes.map((mesh) =>
+    mesh.draws.some((draw) => draw.surface.untextured)
+      ? {
+          ...mesh,
+          draws: mesh.draws.map((draw) =>
+            draw.surface.untextured
+              ? { ...draw, texture: undefined, detailTexture: undefined }
+              : draw,
+          ),
+        }
+      : mesh,
+  );
+
 export const loadSceneDraws = async (
-  meshes: readonly W3dMesh[],
+  allMeshes: readonly W3dMesh[],
   loadFile: LoadFile,
   tools: ToolBox,
   decodePng?: DecodePng,
 ): Promise<SceneDraws> => {
+  const meshes = dropUntexturedTextures(allMeshes);
   const houseColours = await loadHouseColours(meshes, loadFile);
   const getMaskUse = ({ texture, surface }: W3dMaterialDraw): TextureUse | undefined => {
     const mask =

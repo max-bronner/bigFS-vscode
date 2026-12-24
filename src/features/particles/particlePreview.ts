@@ -2,26 +2,27 @@ import { answerSoundRequest } from '../../platform/webview/answerSoundRequest';
 import * as vscode from 'vscode';
 import { readWorkspaceLines, readWorkspaceText } from '../../services/ini/workspaceText';
 import type { EntryLocator } from '../../services/entryLocator';
-import { applyValueEdits, findNumericFields, computeValueEdits, prunePendingValues } from '../../formats/particles/particleValueEdits';
+import { NO_PENDING_CHANGES, applyPendingChanges, countPendingChanges, listPendingFields, prunePendingChanges, reducePendingChanges } from '../../formats/particles/particlePendingChanges';
+import type { PendingChanges } from '../../formats/particles/particlePendingChanges';
 import { findParticleDefinitions } from '../../formats/particles/particleDefinitions';
-import { readFxList, readParticleDef } from '../../formats/particles/particleIni';
-import type { FxListDef } from '../../formats/particles/particleIni';
+import { readFxDefinition } from '../../formats/particles/particleIni';
 import type { IniDefinition } from '../../formats/particles/particleDefinitions';
-import type { ParticleDef } from '../../formats/particles/particleDef';
-import { computeKeyEdits } from '../../formats/particles/particleKeys';
-import type { ModelScene } from '../../formats/w3d/w3dScene';
-import { buildW3dScene } from '../../formats/w3d/w3dScene';
-import { decodePng } from '../../node/png';
-import { createToolRegistry } from '../../core/toolRegistry';
-import { duplicateDefinition } from '../../game/objects/duplicateDefinition';
+import { pickEffectModel } from '../../services/fx/pickEffectModel';
 import type { KeyKind, KeyValue } from '../../formats/particles/particleKeys';
 import { renderWebviewPage } from '../../platform/webview/webviewPage';
-import type { SageIniIndex } from '../../services/ini/sageIniIndex';
+import { createParseCache } from '../../services/ini/workspaceText';
+import type { DefinitionEditServices } from '../../services/definitions/definitionEdits';
+import type { CopyOutcome } from '../../services/definitions/copyDefinitionIntoMod';
+import { applyPreviewChanges, writePreviewVariant } from '../../services/fx/previewChanges';
 import { EffectLibrary } from '../../services/effectLibrary';
 import { createSingletonPanel } from '../../platform/webview/singletonPanel';
 import { createPreviewSettingsStore } from '../../platform/webview/createPreviewSettingsStore';
 import { DISCLOSURE_ROW_STYLE } from '../../platform/webview/disclosureRowStyle';
 import { registerCommand } from '../../platform/commands';
+import { createHistory } from '../../core/createHistory';
+import { createFxDraft } from '../../services/fx/fxDraft';
+import { saveFxDraft } from '../../services/fx/saveFxDraft';
+import { saveDocuments } from '../../platform/saveDocuments';
 import { describeError } from '../../core/errors';
 
 const findDefinitionAt = (
@@ -32,8 +33,22 @@ const findDefinitionAt = (
     (definition) => definition.startLine <= line && line <= definition.endLine,
   );
 
-const NOT_WRITTEN =
-  vscode.l10n.t('The file could not be changed, so nothing was written; the values are still previewed');
+const STALE_NOTICE =
+  vscode.l10n.t('The file changed as the values were written, so nothing was written; they are still previewed');
+
+type PendingOnOpen = 'apply' | 'keep';
+
+interface PreviewState {
+  pending: PendingChanges;
+  held?: HeldBlock;
+}
+
+interface HeldBlock {
+  lines: readonly string[];
+  over: readonly string[];
+}
+
+const cutBlock = (text: string, definition: IniDefinition) => text.split(/\r?\n/).slice(definition.startLine, definition.endLine + 1);
 
 interface FromParticlePage {
   kind?: string;
@@ -48,19 +63,24 @@ interface FromParticlePage {
   on?: boolean;
   name?: string;
   keys?: KeyValue[];
+  ids?: string[];
+  pending?: PendingOnOpen;
   settings?: unknown;
 }
 
 const createParticlePreview = (
   context: vscode.ExtensionContext,
-  index: SageIniIndex,
+  services: Omit<DefinitionEditServices, 'parses'>,
   locator: EntryLocator | undefined,
-  uri: vscode.Uri,
+  opened: vscode.Uri,
   name: string,
   onClose: () => void,
 ) => {
-  const values = new Map<string, number>();
-  const library = new EffectLibrary(index, locator, uri);
+  const { index } = services;
+  let uri = opened;
+  const history = createHistory<PreviewState>({ pending: NO_PENDING_CHANGES });
+  let knownBlock: string | undefined;
+  let library = new EffectLibrary(index, locator, uri);
   const scripts = vscode.Uri.joinPath(context.extensionUri, 'dist', 'webview');
   const settings = createPreviewSettingsStore(context.globalState, 'fx');
   let restartNext = true;
@@ -68,6 +88,7 @@ const createParticlePreview = (
   let updating: Promise<void> = Promise.resolve();
   let queued = false;
   let lastScene: Record<string, unknown> | undefined;
+  const sentTextures = new Map<string, string | null>();
   let lastStatus:
     | { frame: number; systems: number; particles: number }
     | undefined;
@@ -82,6 +103,7 @@ const createParticlePreview = (
       localResourceRoots: [scripts],
     },
     render: ({ webview }) => {
+      sentTextures.clear();
       webview.html = renderParticlePage(
         webview.cspSource,
         webview
@@ -101,8 +123,17 @@ const createParticlePreview = (
       receive(message).catch((error: unknown) =>
         panel.post({ kind: 'notice', message: describeError(error) }),
       ),
-    onDispose: onClose,
+    onDispose: () => {
+      if (countChanges()) {
+        void askOnClose().catch(() => onClose());
+      } else {
+        onClose();
+      }
+    },
   });
+
+  const countChanges = () => countPendingChanges(history.current.pending) + (history.current.held ? 1 : 0);
+  const writeServices = (): DefinitionEditServices => ({ ...services, parses: createParseCache(services.documents) });
 
   const restart = (): void => {
     restartNext = true;
@@ -130,21 +161,11 @@ const createParticlePreview = (
         break;
       }
       case 'ready':
+        sentTextures.clear();
         restart();
         break;
-      case 'set':
-        if (message.id && Number.isFinite(message.value)) {
-          values.set(message.id, Number(message.value));
-          update();
-        }
-        break;
-      case 'setMany':
-        for (const [id, value] of Object.entries(message.values ?? {})) {
-          if (Number.isFinite(value)) {
-            values.set(id, Number(value));
-          }
-        }
-        update();
+      case 'openInFxEditor':
+        await openInFxEditor(message.pending);
         break;
       case 'compare':
         comparing = !!message.on;
@@ -157,22 +178,26 @@ const createParticlePreview = (
       case 'variant':
         await saveVariant(message.name);
         break;
-      case 'reset':
-        values.clear();
-        update();
-        break;
       case 'keepSettings':
         await settings.keep(message.settings);
         break;
       case 'apply':
         await apply();
         break;
+      case 'set':
+      case 'setMany':
+      case 'reset':
+      case 'resetValues':
+      case 'resetKeys':
       case 'keys':
-        if (
-          (message.keyKind === 'Color' || message.keyKind === 'Alpha') &&
-          Array.isArray(message.keys)
-        ) {
-          await apply({ kind: message.keyKind, keys: message.keys });
+        await changePending(message);
+        break;
+      case 'undo':
+      case 'redo':
+        await readRootDefinition();
+        if (message.kind === 'undo' ? history.undo() : history.redo()) {
+          restartNext = false;
+          update();
         }
         break;
       case 'playSound':
@@ -191,58 +216,179 @@ const createParticlePreview = (
     }
   };
 
+  const findRoot = (text: string) => findParticleDefinitions(text).find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
+
   const readRootDefinition = async (): Promise<
     { definition: IniDefinition; text: string } | undefined
   > => {
     const text = await readWorkspaceText(uri);
-    const definition = findParticleDefinitions(text).find(
-      (candidate) => candidate.name.toLowerCase() === name.toLowerCase(),
-    );
+    const definition = findRoot(text);
 
-    return definition && { definition, text };
+    if (!definition) {
+      return undefined;
+    }
+
+    const block = cutBlock(text, definition).join('\n');
+
+    if (knownBlock !== undefined && knownBlock !== block && !countChanges()) {
+      history.reset({ pending: NO_PENDING_CHANGES });
+    }
+    knownBlock = block;
+
+    const held = history.current.held?.lines;
+
+    if (!held) {
+      return { definition, text };
+    }
+
+    const lines = text.split(/\r?\n/);
+
+    lines.splice(definition.startLine, definition.endLine - definition.startLine + 1, ...held);
+
+    const shown = lines.join('\n');
+
+    return { definition: findRoot(shown)!, text: shown };
   };
 
-  const apply = async (keys?: {
-    kind: KeyKind;
-    keys: KeyValue[];
-  }): Promise<void> => {
+  const changePending = async (message: FromParticlePage): Promise<void> => {
     const root = await readRootDefinition();
+    const { pending, held } = history.current;
+    const changed = root && reducePendingChanges(pending, message, root.text, root.definition.startLine);
 
-    if (!root || (!values.size && !keys)) {
+    if (!changed) {
       return;
     }
+    if (message.kind === 'reset') {
+      history.change({ pending: changed });
+    } else {
+      history.change({ pending: changed, held }, message.kind === 'set' ? `set ${message.id}` : message.kind === 'keys' ? `keys ${message.keyKind}` : undefined);
+    }
+    update();
+  };
 
-    const edit = new vscode.WorkspaceEdit();
-    const newline = /\r\n/.test(root.text) ? '\r\n' : '\n';
-    const rewritten = keys
-      ? computeKeyEdits(root.text, root.definition, keys.kind, keys.keys)
-      : [];
-    const replaced = new Set(
-      rewritten.flatMap((change) =>
-        Array.from({ length: change.remove }, (_, at) => change.line + at),
-      ),
+  const followWrite = (outcome: Extract<CopyOutcome, { kind: 'applied' }>): void => {
+    const written = vscode.Uri.parse(outcome.flash.uri);
+
+    if (written.toString() === uri.toString()) {
+      return;
+    }
+    uri = written;
+    library = new EffectLibrary(index, locator, uri);
+    void vscode.window.showInformationMessage(outcome.where ? `${outcome.text}: ${outcome.where}` : outcome.text);
+  };
+
+  const reportUnwritten = async (outcome: CopyOutcome): Promise<void> => {
+    if (outcome.kind === 'refused') {
+      await panel.post({ kind: 'notice', message: outcome.reason });
+    } else if (outcome.kind === 'stale') {
+      await panel.post({ kind: 'notice', message: STALE_NOTICE });
+    }
+  };
+
+  const apply = async (): Promise<boolean> => {
+    if (!countChanges()) {
+      return false;
+    }
+
+    const file = await readWorkspaceText(uri);
+    const definition = findRoot(file);
+    const root = await readRootDefinition();
+
+    if (!definition || !root) {
+      return false;
+    }
+
+    const before = cutBlock(file, definition);
+    const { pending, held } = history.current;
+    let outcome: CopyOutcome;
+
+    if (held && held.over.join('\n') !== before.join('\n')) {
+      await panel.post({ kind: 'notice', message: vscode.l10n.t('{0} changed in its file since the last save, so nothing was written; Reset all reads it again', name) });
+      return false;
+    }
+    if (held) {
+      const draft = createFxDraft();
+      const shown = applyPendingChanges(root.text, root.definition.startLine, pending)!;
+      const lines = cutBlock(shown.text, shown.definition);
+
+      draft.stage(uri.toString(), { startLine: definition.startLine, lines: before }, { line: definition.startLine, remove: before.length, insert: lines });
+      outcome = draft.count ? await saveFxDraft(writeServices(), draft, uri, true) : { kind: 'cancelled' };
+    } else {
+      outcome = await applyPreviewChanges(writeServices(), { uri, name }, pending, { isAsking: true });
+      if (outcome.kind === 'applied') {
+        await saveDocuments(outcome.edits);
+      }
+    }
+
+    if (outcome.kind !== 'applied') {
+      await reportUnwritten(outcome);
+      return false;
+    }
+    followWrite(outcome);
+    const written = await readWorkspaceText(uri);
+    const over = cutBlock(written, findRoot(written)!);
+
+    history.rewrite((state) => ({ ...state, held: { lines: state.held?.lines ?? before, over } }), { pending: NO_PENDING_CHANGES });
+    knownBlock = undefined;
+    update();
+    return true;
+  };
+
+  const askOnClose = async (): Promise<void> => {
+    const saveChoice = vscode.l10n.t('Save');
+    const discardChoice = vscode.l10n.t('Discard');
+    const picked = await vscode.window.showWarningMessage(
+      vscode.l10n.t('Save the changes to {0}?', name),
+      { modal: true, detail: vscode.l10n.t('Cancel opens the preview again with your changes.') },
+      saveChoice,
+      discardChoice,
     );
 
-    for (const change of rewritten) {
-      edit.replace(
-        uri,
-        new vscode.Range(change.line, 0, change.line + change.remove, 0),
-        change.insert.map((line) => line + newline).join(''),
-      );
+    if (picked === discardChoice || (picked === saveChoice && (await apply()))) {
+      onClose();
+      return;
     }
-    for (const change of computeValueEdits(root.definition, values).filter(
-      (each) => !replaced.has(each.line),
-    )) {
-      edit.replace(
-        uri,
-        new vscode.Range(change.line, change.start, change.line, change.end),
-        change.text,
-      );
+    panel.show({ preserveFocus: false });
+  };
+
+  const saveVariant = async (given?: string): Promise<void> => {
+    const outcome = await writePreviewVariant(writeServices(), { uri, name }, history.current.pending, { isAsking: given === undefined, name: given });
+
+    if (outcome.kind !== 'applied') {
+      await reportUnwritten(outcome);
+      return;
     }
-    if (await vscode.workspace.applyEdit(edit)) {
-      values.clear();
-    } else {
-      await panel.post({ kind: 'notice', message: NOT_WRITTEN });
+    history.change({ pending: NO_PENDING_CHANGES, held: history.current.held });
+    update();
+    void vscode.window.showInformationMessage(outcome.text);
+  };
+
+  const openInFxEditor = async (given?: PendingOnOpen): Promise<void> => {
+    const count = countChanges();
+
+    if (count) {
+      const applyFirst = vscode.l10n.t('Save and open');
+      const keep = vscode.l10n.t('Open without them');
+      const choice =
+        given ??
+        (await vscode.window
+          .showInformationMessage(
+            vscode.l10n.t('{0} changes in the preview are not saved. The FX Editor reads the file, so it opens without them.', count),
+            { modal: true, detail: vscode.l10n.t('Save them first, or open the editor and keep them previewed here until you save or reset them.') },
+            applyFirst,
+            keep,
+          )
+          .then((picked) => (picked === applyFirst ? 'apply' : picked === keep ? 'keep' : undefined)));
+
+      if (!choice || (choice === 'apply' && !(await apply()))) {
+        return;
+      }
+    }
+
+    const root = await readRootDefinition();
+
+    if (root) {
+      await vscode.commands.executeCommand('bigfs.editFx', uri, root.definition.name, root.definition.keyword === 'FXList' ? 'fxList' : 'particleSystem');
     }
   };
 
@@ -251,93 +397,11 @@ const createParticlePreview = (
       return;
     }
 
-    const names = await locator.findNames(
-      (name) => name.endsWith('.w3d') && !name.endsWith('_skl.w3d'),
-      '**/*.w3d',
-      uri,
-    );
-    const picked = await vscode.window.showQuickPick(
-      [
-        { label: vscode.l10n.t('No model'), name: undefined },
-        ...names.map((name) => ({ label: name, name })),
-      ],
-      { placeHolder: vscode.l10n.t('A model to show the effect on, at one of its bones') },
-    );
+    const model = await pickEffectModel(locator, uri);
 
-    if (!picked) {
-      return;
+    if (model !== 'cancelled') {
+      await panel.post({ kind: 'model', model });
     }
-
-    let model: { name: string; scene: ModelScene } | undefined;
-
-    if (picked.name) {
-      const bytes = await locator.read(picked.name, uri);
-
-      if (!bytes) {
-        throw new Error(vscode.l10n.t('{0} could not be read', picked.name));
-      }
-      model = {
-        name: picked.name,
-        scene: await buildW3dScene(
-          bytes,
-          (fileName) => locator!.read(fileName, uri),
-          createToolRegistry(),
-          decodePng,
-        ),
-      };
-    }
-    await panel.post({ kind: 'model', model });
-  };
-
-  const saveVariant = async (given?: string): Promise<void> => {
-    const root = await readRootDefinition();
-
-    if (!root) {
-      return;
-    }
-
-    const variantName =
-      given ??
-      (await vscode.window.showInputBox({
-        prompt: vscode.l10n.t('Name of the variant of {0}, with the values in the preview', name),
-        value: `${name}_Variant`,
-        validateInput: (value) =>
-          /^[A-Za-z0-9_]+$/.test(value)
-            ? undefined
-            : vscode.l10n.t('One word: letters, digits and _'),
-      }));
-
-    if (!variantName) {
-      return;
-    }
-
-    const lines = applyValueEdits(
-      root.text,
-      computeValueEdits(root.definition, values),
-    ).split(/\r?\n/);
-    const copy = duplicateDefinition(
-      lines,
-      root.definition.startLine,
-      root.definition.endLine,
-      variantName,
-    );
-    const document = await vscode.workspace.openTextDocument(uri);
-    const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
-    const edit = new vscode.WorkspaceEdit();
-
-    edit.insert(
-      uri,
-      document.lineAt(root.definition.endLine).range.end,
-      `${eol}${eol}${copy.lines.join(eol)}`,
-    );
-    if (!(await vscode.workspace.applyEdit(edit))) {
-      await panel.post({ kind: 'notice', message: NOT_WRITTEN });
-      return;
-    }
-    values.clear();
-    void vscode.window.showInformationMessage(
-      vscode.l10n.t('{0} written after {1}; {2} keeps its values', variantName, name, name),
-    );
   };
 
   const update = (): void => {
@@ -393,25 +457,25 @@ const createParticlePreview = (
       return;
     }
 
-    const gone = prunePendingValues(root.definition, values);
+    const { startLine } = root.definition;
+    const pruned = prunePendingChanges(root.text, startLine, history.current.pending);
+    const { gone } = pruned;
+    const pending = pruned.changes;
 
-    const text = comparing
-      ? root.text
-      : applyValueEdits(root.text, computeValueEdits(root.definition, values));
-    const definition = findParticleDefinitions(text).find(
-      (candidate) => candidate.startLine === root.definition.startLine,
-    )!;
-    const previewed = (
-      definition.keyword === 'FXList'
-        ? readFxList(definition)
-        : readParticleDef(definition)
-    ) as ParticleDef | FxListDef;
+    if (gone) {
+      history.rewrite((state) => state, { ...history.current, pending });
+    }
+
+    const { text, definition } = comparing ? root : applyPendingChanges(root.text, startLine, pending)!;
+    const previewed = readFxDefinition(definition);
     const { systems, fxLists, textures, notes } = await library.collect(
       [previewed],
       [],
       text,
     );
+    const unsent = Object.entries(textures).filter(([texture, source]) => sentTextures.get(texture) !== source);
 
+    unsent.forEach(([texture, source]) => sentTextures.set(texture, source));
     lastScene = {
       kind: 'scene',
       restart: restartNext,
@@ -422,11 +486,13 @@ const createParticlePreview = (
       },
       systems,
       fxLists,
-      textures,
+      textures: Object.fromEntries(unsent),
       notes,
-      fields: findNumericFields(root.definition),
-      values: Object.fromEntries(values),
+      fields: listPendingFields(root.text, startLine, pending),
+      values: Object.fromEntries(pending.values),
+      keys: Object.keys(pending.keys),
       comparing: comparing,
+      isRestored: !!history.current.held,
       budgets: await readParticleBudgets(),
     };
     await panel.post(lastScene);
@@ -471,7 +537,7 @@ const openParticlePreviews = new Map<string, ParticlePreview>();
 
 const showParticlePreview = (
   context: vscode.ExtensionContext,
-  index: SageIniIndex,
+  services: Omit<DefinitionEditServices, 'parses'>,
   locator: EntryLocator | undefined,
   uri: vscode.Uri,
   name: string,
@@ -479,7 +545,7 @@ const showParticlePreview = (
   const key = `${uri.toString()}#${name.toLowerCase()}`;
   const preview =
     openParticlePreviews.get(key) ??
-    createParticlePreview(context, index, locator, uri, name, () =>
+    createParticlePreview(context, services, locator, uri, name, () =>
       openParticlePreviews.delete(key),
     );
 
@@ -511,13 +577,24 @@ h3 { margin: 12px 0 4px; font-size: 11px; text-transform: uppercase; opacity: 0.
 button, select, input { font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); }
 button { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); padding: 2px 8px; cursor: pointer; }
 button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-.field { display: grid; grid-template-columns: 112px 1fr 64px; gap: 4px; align-items: center; margin: 2px 0; }
+.field { display: grid; grid-template-columns: 112px 1fr 64px 18px; gap: 4px; align-items: center; margin: 2px 0; }
 .field label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .field.changed label { color: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d); font-weight: 600; }
 .field input[type=number] { width: 60px; }
 #scaleSpace, #scaleTime, #varyAmount { width: 52px; }
 button.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .field input[type=range] { width: 100%; }
+.field.colour-field { grid-template-columns: 64px 1fr 44px 18px; }
+.field-reset { visibility: hidden; width: 18px; padding: 0; border: none; color: inherit; background: none; }
+.field-reset:hover { background: var(--vscode-toolbar-hoverBackground, #8883); }
+.field.changed .field-reset { visibility: visible; }
+#header .header-title { flex-wrap: nowrap; }
+#header .header-title > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spacer { flex: 1; }
+button:disabled { opacity: 0.5; cursor: default; }
+.colour-field > input[type=number] { width: 44px; box-sizing: border-box; }
+.colour-parts { display: flex; gap: 3px; align-items: center; min-width: 0; }
+.colour-parts input[type=number] { width: 0; flex: 1 1 0; min-width: 0; box-sizing: border-box; }
 #handles { position: absolute; inset: 0; pointer-events: none; cursor: default; }
 #flash { position: absolute; inset: 0; pointer-events: none; }
 #notes div { opacity: 0.8; margin: 2px 0; }
@@ -589,6 +666,7 @@ kbd { font-size: 10px; opacity: 0.7; }
 #context, #context > * { min-width: 0; }
 .preview-object .effect-only, .preview-effect .object-only { display: none !important; }
 #header { padding-bottom: 4px; }
+.about { opacity: 0.7; cursor: help; font-weight: normal; }
 .preview-effect #header { position: sticky; top: -8px; z-index: 1; margin-top: -8px; padding-top: 8px; background: var(--vscode-sideBar-background, #fff); border-bottom: 1px solid var(--vscode-panel-border); }
 #title { overflow-wrap: anywhere; }
 #objectSource { font-size: 11px; overflow-wrap: anywhere; }
@@ -615,16 +693,12 @@ kbd { font-size: 10px; opacity: 0.7; }
 <canvas id="handles"></canvas><div id="flash"></div><div id="hud"></div>
 <div id="context" class="${isObject ? 'preview-object' : 'preview-effect'}">
   <div id="header">
-    <div class="row"><strong id="title"></strong><span id="objectKind" class="muted object-only"></span></div>
+    <div class="row header-title"><strong id="title"></strong><span id="objectKind" class="muted object-only"></span><span class="spacer"></span><span id="openMenu"></span><span id="saveMenu" class="effect-only"></span></div>
     <div id="objectSource" class="muted object-only"></div>
-    <div class="row"><button id="openOnMap" title="${vscode.l10n.t('Open the playground map (bigfs.playground.map) with this placed near its centre')}">${vscode.l10n.t('Open on Map')}</button></div>
     <div class="row object-only">
-      <button id="revealDefinition" title="${vscode.l10n.t('Open the INI at the object\'s header')}" hidden>${vscode.l10n.t('Go to definition')}</button>
-      <button id="effectiveDefinition" title="${vscode.l10n.t('The object as the game builds it from its parent, read-only')}" hidden>${vscode.l10n.t('Effective definition')}</button>
       <button id="objectAppearanceReset" title="${vscode.l10n.t('Back to the object as it is created: no upgrade, no damage, normal weather')}">${vscode.l10n.t('Reset look')}</button>
     </div>
     <div id="lookChips" class="look-chips object-only" aria-label="${vscode.l10n.t('The look shown')}"></div>
-    <div class="row effect-only"><button id="apply" class="primary" disabled title="${vscode.l10n.t('Write the changed values into the block, as one edit')}">${vscode.l10n.t('Apply to INI')}</button><button id="reset" disabled title="${vscode.l10n.t('Forget the changed values')}">${vscode.l10n.t('Reset')}</button><span id="pendingCount" class="muted"></span></div>
   </div>
   <div id="notice"></div>
   <div id="objectLoading" class="muted object-only">${vscode.l10n.t('Loading the object…')}</div>
@@ -666,10 +740,14 @@ kbd { font-size: 10px; opacity: 0.7; }
     <div id="timeline"></div>
     <div id="curves"></div>
   </details>
-  <details class="viewer-section" open><summary>${vscode.l10n.t('Values')} <span class="muted section-hint">${vscode.l10n.t('preview only until applied')}</span></summary>
-  <div class="row" title="${vscode.l10n.t('Scales every length, speed and duration together, so the effect stays the same effect: previewed until applied')}">${vscode.l10n.t('Scale: size ×')} <input id="scaleSpace" type="number" value="1" step="0.1" min="0.05"> ${vscode.l10n.t('time ×')} <input id="scaleTime" type="number" value="1" step="0.1" min="0.05"> <button id="scale">${vscode.l10n.t('Scale')}</button></div>
-  <div class="row"><button id="compare" title="${vscode.l10n.t('Show the block as written, then with the values here, to compare (C)')}">${vscode.l10n.t('A/B: as written')}</button> <button id="vary" title="${vscode.l10n.t('Nudge every value up to the amount either way, to try variations')}">${vscode.l10n.t('Vary ±')}</button><input id="varyAmount" type="number" value="15" step="5" min="1">% <button id="variant" title="${vscode.l10n.t('Write the values here as a new system after this one; this one keeps its values')}">${vscode.l10n.t('Save as variant…')}</button></div>
+  <details class="viewer-section" open><summary>${vscode.l10n.t('Values')} <span class="muted section-hint">${vscode.l10n.t('preview only until saved')}</span></summary>
+  <div class="row"><span id="toolsMenu"></span></div>
+  <div id="tools" hidden>
+  <div class="row" title="${vscode.l10n.t('Scales every length, speed and duration together, so the effect stays the same effect: previewed until saved')}">${vscode.l10n.t('Scale: size ×')} <input id="scaleSpace" type="number" value="1" step="0.1" min="0.05"> ${vscode.l10n.t('time ×')} <input id="scaleTime" type="number" value="1" step="0.1" min="0.05"> <button id="scale">${vscode.l10n.t('Scale')}</button></div>
+  <div class="row"><button id="compare" title="${vscode.l10n.t('Show the block as written, then with the values here, to compare (C)')}">${vscode.l10n.t('A/B: as written')}</button> <button id="vary" title="${vscode.l10n.t('Nudge every value up to the amount either way, to try variations')}">${vscode.l10n.t('Vary ±')}</button><input id="varyAmount" type="number" value="15" step="5" min="1">%</div>
+  </div>
   <div id="fields"></div>
+  <div class="row muted">${vscode.l10n.t('Modules, nuggets and the systems it starts:')}<button id="editStructure" class="see-also">${vscode.l10n.t('edit them in the FX Editor')}</button></div>
   </details>
   </div>
 </div>
@@ -701,7 +779,7 @@ const createParticleLensProvider = (): vscode.CodeLensProvider => ({
 export const registerParticlePreview = (
   context: vscode.ExtensionContext,
   selector: vscode.DocumentSelector,
-  index: SageIniIndex,
+  services: Omit<DefinitionEditServices, 'parses'>,
   locator: EntryLocator | undefined,
 ): vscode.Disposable[] => [
   vscode.languages.registerCodeLensProvider(
@@ -730,7 +808,7 @@ export const registerParticlePreview = (
         uri = editor.document.uri;
         name = found.name;
       }
-      return showParticlePreview(context, index, locator, uri, name);
+      return showParticlePreview(context, services, locator, uri, name);
     },
   ),
 ];

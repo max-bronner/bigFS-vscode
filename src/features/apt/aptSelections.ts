@@ -1,28 +1,29 @@
-export class AptSelections {
-  private readonly waiting = new Map<string, number>();
-  private readonly drawn = new Map<string, (character: number) => Promise<void>>();
+import type { SymbolPlace } from '../../webview/apt/protocol';
 
-  public async request(movie: string, character: number): Promise<void> {
+type Select = (character: number, place?: SymbolPlace) => Promise<void>;
+
+export class AptSelections {
+  private readonly waiting = new Map<string, Parameters<Select>>();
+  private readonly drawn = new Map<string, Select>();
+
+  public async request(movie: string, ...selection: Parameters<Select>): Promise<void> {
     const select = this.drawn.get(movie);
 
     if (select) {
-      await select(character);
+      await select(...selection);
     } else {
-      this.waiting.set(movie, character);
+      this.waiting.set(movie, selection);
     }
   }
 
-  public async markDrawn(
-    movie: string,
-    select: (character: number) => Promise<void>,
-  ): Promise<void> {
+  public async markDrawn(movie: string, select: Select): Promise<void> {
     this.drawn.set(movie, select);
 
-    const character = this.waiting.get(movie);
+    const selection = this.waiting.get(movie);
 
-    if (character !== undefined) {
+    if (selection) {
       this.waiting.delete(movie);
-      await select(character);
+      await select(...selection);
     }
   }
 

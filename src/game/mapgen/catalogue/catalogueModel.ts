@@ -99,6 +99,7 @@ export interface TextureEntry extends CatalogueEntryBase {
   situations: TextureSituation[];
   family: string;
   colour?: readonly [number, number, number];
+  tones?: readonly [readonly [number, number, number], readonly [number, number, number]];
 }
 
 export interface ObjectEntry extends CatalogueEntryBase {

@@ -6,7 +6,7 @@ import { setGameText } from './gameText';
 import { movieArrived, storeTextures } from './movieLoads';
 import { byId, escapeHtml } from './dom';
 import { markSelected, onCharacterSelect, showList } from './characterList';
-import { attachMenu } from '../shared/popupMenu';
+import { attachMenu, openMenu } from '../shared/popupMenu';
 import type { MenuEntry } from '../shared/popupMenu';
 import { getSideTab, showSideTab } from './sideTabs';
 import { showScript } from './blocks/scriptBlock';
@@ -17,14 +17,45 @@ import { scriptSaved } from './blocks/scriptBlock';
 import { installBlockStyles } from './blocks/blockStyles';
 import type { FromPage, ToPage } from './protocol';
 import { showAtlas } from './atlas';
+import { showDrawing } from './drawingPanel';
 import './gadgets';
 import { mappedImagesArrived } from './mappedSurfaces';
 import { renderObjectArrived } from './view3dSurface';
 import { suggestionsArrived } from './suggestingInput';
 import { showIntegrity } from './integrity';
 import { nudge } from './edit';
+import { absoluteOf } from './placement';
+import { apply, invert } from './scene';
 import './geometry';
+import {
+  copySelection,
+  cutSelection,
+  deleteSelection,
+  duplicateSelection,
+  itemMenu,
+  onSelectionChange,
+  pasteItems,
+} from './itemCommands';
+import { attachItemKeys } from './itemKeys';
+import './stageSelection';
+import { findTargetTimeline, onStagePick, setSelection } from './selection';
+import { pathChain } from './focus';
+import { isTimeline } from './instance';
+import { openAddFromMovie } from './addFromMovieDialog';
+import { openAddImage } from './addImageDialog';
+import { closeDialog, isDialogOpen } from './dialog';
+import { cancelPlacement } from './placeTool';
+import { placeExisting } from './placeExisting';
 import { findFreeDepth, showInspector, updateInspector } from './inspector';
+import { refreshContextBar, showContextBar } from './contextBar';
+import { openFind, onFindCharacter, scriptTextsArrived } from './findPalette';
+import { movieExportsArrived, movieListArrived } from './importPicker';
+import { showLayers } from './layersPanel';
+import { showSymbolPlace } from './symbolUses';
+import { enterPath, goBack, setNavigationHost } from './navigation';
+import { closePicker, isPickerOpen } from './picker';
+import { setUpLeftTabs } from './sideTabs';
+import { forgetUsedBy, onUsedBy, usedByArrived } from './usedBy';
 import { markPlayhead, setOnion, showTimeline } from './timelinePanel';
 import {
   currentPlayer,
@@ -33,6 +64,7 @@ import {
   playFrom,
   pointAt,
   remeasure,
+  onStageEnter,
   render,
   restart,
   setInspectorView,
@@ -53,8 +85,11 @@ const toolbarSettings = createPreviewSettings(readKeptSettings(), (settings) =>
 
 const showPanels = () => {
   showInspector();
+  showDrawing();
   showAtlas();
   showTimeline();
+  showContextBar();
+  showLayers();
 };
 
 const frameInput = byId<HTMLInputElement>('frame');
@@ -78,8 +113,13 @@ onEngineRestart(() => {
 });
 
 const select = (id: number) => {
+  cancelPlacement();
   state.selected = id;
   state.frame = 0;
+  state.entered = undefined;
+  state.showUses = false;
+  state.hidden.clear();
+  state.locked.clear();
   restart();
   showPlayFrom();
   showPanels();
@@ -181,27 +221,23 @@ stage.addEventListener('dragover', (event) => {
 });
 stage.addEventListener('drop', (event) => {
   const id = Number(event.dataTransfer?.getData('application/x-apt-character'));
-  const root = currentPlayer().root;
+  const target = findTargetTimeline(currentPlayer());
 
   event.preventDefault();
-  if (
-    !Number.isInteger(id) ||
-    root.movie !== state.movie ||
-    !['sprite', 'movie'].includes(root.character?.type ?? '')
-  ) {
+  if (!Number.isInteger(id) || !target) {
     return;
   }
 
-  const depth = findFreeDepth(root);
+  const depth = findFreeDepth(target);
 
-  state.inspected = `/${depth}`;
+  state.inspected = `${target.path}/${depth}`;
   send({
     kind: 'placeObject',
-    timeline: root.id,
-    frame: root.frame,
+    timeline: target.id,
+    frame: target.frame,
     depth,
     character: id,
-    translate: pointAt(event),
+    translate: apply(invert(absoluteOf(target)), pointAt(event)),
   });
 });
 
@@ -266,6 +302,11 @@ const overlayEntries = (): MenuEntry[] => [
 ];
 
 attachMenu(overlaysButton, overlayEntries);
+attachMenu(byId<HTMLButtonElement>('add'), () => [
+  { label: l10n.t('Image…'), title: l10n.t('A picture file, or a part of a texture, drawn on the stage'), run: openAddImage },
+  { label: l10n.t('From another movie…'), title: l10n.t('Any character of another movie, imported and placed'), run: openAddFromMovie },
+  { label: l10n.t('Character of this movie…'), title: l10n.t('Place one this movie has'), run: () => placeExisting() },
+]);
 
 const applyToolbar = () => {
   const toolbar = toolbarSettings.values;
@@ -285,7 +326,42 @@ setInspectorView(() => {
 }, () => {
   updateInspector();
   markPlayhead();
+  showContextBar();
+  showLayers();
 });
+setNavigationHost({
+  refresh: () => {
+    if (state.inspected !== undefined && getSideTab() === 'details') {
+      showSideTab('inspector');
+    }
+    showPanels();
+  },
+  showCharacter: (id) => {
+    select(id);
+    showList();
+  },
+  inspectMode: () => view.interact && toggle('interact'),
+});
+onStageEnter(enterPath);
+onSelectionChange(showPanels);
+onStagePick(() => {
+  if (state.inspected !== undefined && getSideTab() === 'details') {
+    showSideTab('inspector');
+  }
+  showPanels();
+  render();
+});
+onFindCharacter((id) => {
+  select(id);
+  showList();
+});
+onUsedBy(() => {
+  refreshContextBar();
+  showInspector();
+  showDetails();
+});
+setUpLeftTabs((name) => (name === 'layers' ? showLayers() : showList()));
+byId('find').onclick = () => openFind();
 window.addEventListener('resize', () => state.movie && render());
 window.addEventListener(GO_TO_FRAME, (event) => {
   play(false);
@@ -293,16 +369,63 @@ window.addEventListener(GO_TO_FRAME, (event) => {
   showTimeline();
 });
 
+const keepNestedFrames = (): (() => void) => {
+  const paths = [state.entered, state.inspected].flatMap((path) => (path ? pathChain(path).slice(1, -1) : []));
+  const all = [...new Set(state.entered ? [...paths, state.entered] : paths)];
+  const frames = all.flatMap((path) => {
+    const instance = state.movie ? currentPlayer().find(path) : undefined;
+
+    return instance && isTimeline(instance) && instance.frame ? [{ path, frame: instance.frame }] : [];
+  });
+
+  return () => {
+    for (const { path, frame } of frames.sort((a, b) => a.path.length - b.path.length)) {
+      const instance = currentPlayer().find(path);
+
+      if (instance && frame < instance.frames.length) {
+        currentPlayer().goTo(instance, frame, false);
+      }
+    }
+  };
+};
+
+attachItemKeys(document, {
+  isWorking: () => !!state.movie && !view.interact && !isPickerOpen() && !isDialogOpen(),
+  selectedText: () => window.getSelection()?.toString() ?? '',
+  copy: copySelection,
+  cut: cutSelection,
+  paste: pasteItems,
+  delete: deleteSelection,
+  duplicate: duplicateSelection,
+  openMenu: (event) => openMenu(itemMenu(), { x: event.clientX, y: event.clientY }, stage),
+});
+
 document.addEventListener('keydown', (event) => {
   const target = event.target as HTMLElement;
 
+  if (event.defaultPrevented) {
+    return;
+  }
+  if (state.movie && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'p') {
+    event.preventDefault();
+    openFind();
+    return;
+  }
+  if (event.key === 'Escape' && state.movie && !isPickerOpen() && !isDialogOpen() && !['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) && !target.closest('#details, .bk-popup, .menu')) {
+    event.preventDefault();
+    goBack();
+    return;
+  }
+
   if (
     !state.movie ||
+    isPickerOpen() ||
+    isDialogOpen() ||
     event.ctrlKey ||
     event.metaKey ||
     event.altKey ||
     ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
-    target.closest('#details, .bk-popup, .menu')
+    target.closest('#details, #layers, .bk-popup, .menu')
   ) {
     return;
   }
@@ -337,6 +460,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPage>) => {
   switch (data.kind) {
     case 'movie': {
       const isFirst = !state.movie;
+      const restoreNested = keepNestedFrames();
 
       state.movie = data.movie;
       setGameText(data.texts);
@@ -358,19 +482,60 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPage>) => {
 
       const inspected = state.inspected;
 
+      forgetUsedBy();
+      closePicker();
+      closeDialog();
+      cancelPlacement();
       restart();
       state.inspected = inspected;
       goToFrame(state.frame);
+      restoreNested();
       showPlayFrom();
       showPanels();
       showList();
       showDetails();
       render();
+      refreshContextBar();
       if (isFirst) {
         play(true);
       }
       break;
     }
+    case 'selectDepths': {
+      const target = findTargetTimeline(currentPlayer());
+
+      if (target) {
+        setSelection(data.depths.map((depth) => `${target.path}/${depth}`));
+        showSideTab('inspector');
+        showPanels();
+        render();
+      }
+      break;
+    }
+    case 'clipboard':
+      state.clipboard = { items: data.items, script: data.script };
+      if (state.movie) {
+        showDetails();
+        showInspector();
+      }
+      break;
+    case 'movieList':
+      movieListArrived(data.names);
+      break;
+    case 'movieExports':
+      movieExportsArrived(data.name, data.exports);
+      break;
+    case 'usedBy':
+      usedByArrived(data.movie, data.name, data.importers);
+      break;
+    case 'scriptTexts':
+      scriptTextsArrived(data.blocks);
+      break;
+    case 'find':
+      if (state.movie) {
+        openFind();
+      }
+      break;
     case 'movieLoaded':
       movieArrived(data);
       render();
@@ -386,7 +551,12 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPage>) => {
       break;
     case 'select':
       showList();
-      select(data.character);
+      if (data.place) {
+        select(0);
+        showSymbolPlace(data.place);
+      } else {
+        select(data.character);
+      }
       break;
     case 'progress': {
       const progress = byId('progress');

@@ -27,7 +27,7 @@ export const LAKE_BASIN: Archetype = {
   routes: { entrances: [2, 3], defaultEntrances: 2, chokes: 'normal' },
   rims: { weights: { steepBank: 3, slopeBand: 2, cliff: 2, woodedBank: 1 } },
   mountains: 'high',
-  water: { crossings: 2, crossingKind: 'fords', ponds: [0, 0], pondLayer: 1, streams: 4 },
+  water: { crossings: 2, crossingKind: 'fords', ponds: [0, 0], pondLayer: 1, streams: 4, chances: { river: { none: 0.5, narrow: 0.35, wide: 0.15 }, forms: { winding: 2, brook: 2, gorge: 1.5, broad: 1, braided: 1 }, confluence: 0, lake: 0 } },
   biomes: ['temperate', 'dale', 'snow', 'dunland', 'lorien'],
   trails: 0.25,
   references: ['Withered Heath', 'Evendim'],

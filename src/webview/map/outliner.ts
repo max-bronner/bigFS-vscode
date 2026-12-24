@@ -271,5 +271,3 @@ export const createOutliner = (tree: HTMLElement, filter: HTMLInputElement, host
     hasFocus: () => tree.contains(document.activeElement),
   };
 };
-
-export type Outliner = ReturnType<typeof createOutliner>;

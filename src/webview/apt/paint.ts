@@ -1,5 +1,6 @@
 import type { Character } from '../../formats/apt/aptMovie';
 import type { RuRun } from '../../formats/apt/aptGeometry';
+import { unpackArgb } from '../../formats/apt/aptColor';
 import { localise } from './gameText';
 import { UNRESOLVED, getLocalBounds, getImageTexture } from './scene';
 import type { Leaf } from './scene';
@@ -9,9 +10,8 @@ const clamp = (n: number): number => Math.max(0, Math.min(255, Math.round(n)));
 
 const rgba = ([r, g, b, a]: number[], color?: ColorTransform) => {
   const [mr, mg, mb] = color?.mult ?? [1, 1, 1];
-  const [ar, ag, ab] = color?.add ?? [0, 0, 0];
 
-  return `rgba(${clamp(r * mr + ar * 255)},${clamp(g * mg + ag * 255)},${clamp(b * mb + ab * 255)},${a / 255})`;
+  return `rgba(${clamp(r * mr)},${clamp(g * mg)},${clamp(b * mb)},${a / 255})`;
 };
 
 const tints = new WeakMap<HTMLCanvasElement, Map<string, HTMLCanvasElement>>();
@@ -19,9 +19,9 @@ const MAX_TINTS = 16;
 
 const tintTexture = (
   texture: HTMLCanvasElement,
-  { mult, add }: ColorTransform,
+  { mult }: ColorTransform,
 ): HTMLCanvasElement => {
-  const key = [...mult.slice(0, 3), ...add.slice(0, 3)].join(',');
+  const key = mult.slice(0, 3).join(',');
   let copies = tints.get(texture);
   const known = copies?.get(key);
 
@@ -43,9 +43,7 @@ const tintTexture = (
 
   for (let i = 0; i < data.length; i += 4) {
     for (let channel = 0; channel < 3; channel++) {
-      data[i + channel] = clamp(
-        data[i + channel] * mult[channel] + add[channel] * 255,
-      );
+      data[i + channel] = clamp(data[i + channel] * mult[channel]);
     }
   }
   ctx.putImageData(image, 0, 0);
@@ -273,7 +271,7 @@ export const paintLeaf = (ctx: CanvasRenderingContext2D, leaf: Leaf): void => {
       ctx.lineWidth = 1;
       ctx.strokeRect(left, top, right - left, bottom - top);
       ctx.fillStyle = rgba(
-        [(color >> 16) & 255, (color >> 8) & 255, color & 255, color >>> 24],
+        unpackArgb(color),
         leaf.color,
       );
       ctx.font = `${Math.max(1, character.fontHeight)}px ${getFontStack(font?.type === 'font' ? font.name : undefined)}`;

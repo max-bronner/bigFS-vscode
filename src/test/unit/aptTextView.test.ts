@@ -94,6 +94,18 @@ suite('APT text view', () => {
     }
   });
 
+  test('colours in the text are written to the words the game reads', () => {
+    const { offsets, save } = full();
+    const saved = save((text) =>
+      replaceOnce(text, 'color *255,128,64,128 +16,32,48,0 ratio', 'color *255,0,0,255 +0,0,255,0 ratio'),
+    );
+
+    assert.deepStrictEqual(saved.edits, [
+      { kind: 'placement', offset: offsets.place, change: { colorTransform: 0xffff0000, colorAdd: 0x000000ff } },
+    ]);
+    assert.strictEqual(new DataView(saved.apt.buffer, saved.apt.byteOffset).getUint32(offsets.place + 40, true), 0xffff0000);
+  });
+
   test('unknown characters and frame items keep their type through the text', () => {
     const { apt, constFile } = buildUnknownMovie();
     const text = printMovieFiles(apt, constFile);
@@ -130,8 +142,8 @@ suite('APT text view', () => {
     const saved = save((text) =>
       replaceOnce(
         text,
-        'place move depth=2 char=1 name="clip" at 5,6 color *64,128,255,128 +16,32,48,0 ratio=0.5 clip=4',
-        'place depth=3 char=1 name="clip" at 5,6 scale 2,2 color *64,128,255,128 +16,32,48,0 clip=4',
+        'place move depth=2 char=1 name="clip" at 5,6 color *255,128,64,128 +16,32,48,0 ratio=0.5 clip=4',
+        'place depth=3 char=1 name="clip" at 5,6 scale 2,2 color *255,128,64,128 +16,32,48,0 clip=4',
       ),
     );
 

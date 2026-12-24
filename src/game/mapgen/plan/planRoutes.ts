@@ -11,7 +11,9 @@ import { getEdgeKey, type RegionGraph } from './planRegions';
 import type { RimPlan } from './planRims';
 import { getRoomRadius, type TerraceGrid } from './layTerraces';
 import type { WaterCourse } from './planWaterCourses';
-import { getSegmentDistance, type Place, type Route } from './planLayoutGraph';
+import { getSegmentDistance } from '../../../core/getSegmentDistance';
+import { type Place, type Route } from './planLayoutGraph';
+import { findRegionWay } from './findRegionWay';
 
 export type RouteKind = 'expansion' | 'contested' | 'neighbour' | 'entrance' | 'access';
 
@@ -70,6 +72,7 @@ export const planRoutes = (
   settings: ResolvedSettings,
   seed: number,
   seas: readonly number[] = [],
+  drawnRoutes: readonly number[][] = [],
 ): RoutePlan => {
   const { regions, images } = graph;
   const count = regions.length;
@@ -88,45 +91,13 @@ export const planRoutes = (
 
     return length * layerFactor * narrow * (roles.roles[to] === 'water' ? WATER_COST : 1);
   };
-  const findWay = (from: number, isTarget: (region: number) => boolean, closed: ReadonlySet<number> = new Set()): number[] | undefined => {
-    const cost = new Float64Array(count).fill(Infinity);
-    const previous = new Int32Array(count).fill(-1);
-    const settled = new Uint8Array(count);
-
-    cost[from] = 0;
-    for (;;) {
-      let current = -1;
-
-      for (let at = 0; at < count; at++) {
-        if (!settled[at] && cost[at] < Infinity && (current < 0 || cost[at] < cost[current])) {
-          current = at;
-        }
-      }
-      if (current < 0) {
-        return undefined;
-      }
-      if (current !== from && isTarget(current)) {
-        const way: number[] = [];
-
-        for (let at = current; at >= 0; at = previous[at]) {
-          way.unshift(at);
-        }
-        return way;
-      }
-      settled[current] = 1;
-      for (const next of regions[current].neighbours) {
-        if (!isOpen(next) || closed.has(getEdgeKey(current, next)) || isPinched(current, next)) {
-          continue;
-        }
-        const total = cost[current] + stepCost(current, next);
-
-        if (total < cost[next]) {
-          cost[next] = total;
-          previous[next] = current;
-        }
-      }
-    }
-  };
+  const findWay = (from: number, isTarget: (region: number) => boolean, closed: ReadonlySet<number> = new Set()): number[] | undefined =>
+    findRegionWay(
+      regions,
+      from,
+      (region) => region !== from && isTarget(region),
+      (current, next) => (!isOpen(next) || closed.has(getEdgeKey(current, next)) || isPinched(current, next) ? Infinity : stepCost(current, next)),
+    );
   const imageCount = images[0]?.length ?? 1;
   const playerImages = roles.startRegions.map((region) => Array.from({ length: imageCount }, (_, image) => roles.startRegions.indexOf(images[region][image])));
   const leaders = roles.startRegions.map((_, player) => !playerImages.slice(0, player).some((each) => each.includes(player)));
@@ -192,6 +163,7 @@ export const planRoutes = (
     return groups;
   };
 
+  drawnRoutes.forEach((drawn) => addRoute({ kind: 'access', player: -1, regions: [...drawn] }));
   if (starts.length >= 1) {
     roles.startRegions.forEach((start, player) => {
       if (!leaders[player]) {

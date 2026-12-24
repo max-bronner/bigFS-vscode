@@ -1,3 +1,4 @@
+import { normalize } from '../../core/vec3';
 import type { ParticleDef } from '../../formats/particles/particleDef';
 import { ParticleWorld, STEP_HZ } from '../../formats/particles/particleSimulation';
 import type { Vec3 } from '../../formats/w3d/w3dPose';
@@ -75,10 +76,15 @@ export const selectShownParticles = (
     .map(({ at }) => at);
 };
 
-const normalize = (v: Vec3): Vec3 => {
-  const length = Math.hypot(...v) || 1;
+const LEAST_BEAT = 60;
 
-  return [v[0] / length, v[1] / length, v[2] / length];
+const keepsBeat = ({ burstDelay, initialDelay, systemLifetime }: Pick<ParticleDef, 'burstDelay' | 'initialDelay' | 'systemLifetime'>): boolean =>
+  burstDelay.low >= LEAST_BEAT && burstDelay.low === burstDelay.high && initialDelay.low === initialDelay.high && !(systemLifetime > 0);
+
+export const getJoinDelay = (def: Pick<ParticleDef, 'burstDelay' | 'initialDelay' | 'systemLifetime'>, frame: number): number => {
+  const beat = def.burstDelay.low;
+
+  return keepsBeat(def) ? (beat - (Math.max(0, Math.round(frame)) % beat)) % beat : 0;
 };
 
 const readBasis = (m: Float32Array, eye: Vec3): CameraBasis => ({
@@ -121,14 +127,17 @@ export const createObjectParticlePass = (host: ObjectParticleHost): ObjectPartic
       }
     }
     for (const at of shown) {
-      const { system, origin } = particles[at];
+      const { system, origin, turn } = particles[at];
       const id = running.get(keys[at]);
 
       if (id !== undefined) {
         world.setOrigin(id, origin);
+        world.setTurn(id, turn);
         continue;
       }
-      if (!host.findSystem(system)) {
+      const def = host.findSystem(system);
+
+      if (!def) {
         if (!requested.has(system.toLowerCase())) {
           missing.add(system);
         }
@@ -138,9 +147,10 @@ export const createObjectParticlePass = (host: ObjectParticleHost): ObjectPartic
         continue;
       }
 
-      const started = world.spawn(system, origin);
+      const started = world.spawn(system, origin, getJoinDelay(def, frame.seconds * STEP_HZ));
 
       if (started !== undefined) {
+        world.setTurn(started, turn);
         running.set(keys[at], started);
       }
     }
@@ -169,6 +179,15 @@ export const createObjectParticlePass = (host: ObjectParticleHost): ObjectPartic
       stats.stepMs = performance.now() - started;
       if (world.frame < due) {
         worldStart = clock - world.frame / STEP_HZ;
+        keys.forEach((key, at) => {
+          const id = running.get(key);
+          const def = id === undefined ? undefined : host.findSystem(listed[at].system);
+
+          if (def && keepsBeat(def)) {
+            world.stop(id!);
+            running.delete(key);
+          }
+        });
       }
       stats.systems = world.systems.length;
       stats.particles = world.liveParticles;

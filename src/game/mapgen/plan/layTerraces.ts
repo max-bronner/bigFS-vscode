@@ -1,6 +1,7 @@
 import { CELL_SIZE } from '../../../formats/map/mapGround';
 import type { FarmZone } from '../farmZones';
-import type { LayoutAnchors } from '../layoutAnchors';
+import type { LayoutAnchors, WorldPoint } from '../layoutAnchors';
+import { getValueNoise } from '../noise';
 import { measureChamfer, type PlanGrid } from './planGrid';
 import { NATURAL_SHARES, sampleNaturalField } from './naturalFields';
 import type { RolePlan } from './growRoles';
@@ -19,6 +20,10 @@ const FARM_MARGIN = 30;
 const ROOM_SHARE = 0.97;
 
 const RIVER_BANKS = 190;
+const GORGE_BANKS = 110;
+
+const LAKE_WANDER = 260;
+const LAKE_WANDER_SCALE = 330;
 
 const ROOM_WANDER = 220;
 const ROOM_WANDER_SCALE = 700;
@@ -51,6 +56,7 @@ export interface TerraceInput {
   seed: number;
   courses?: readonly WaterCourse[];
   courseLevels?: readonly (readonly number[])[];
+  lakes?: readonly { centre: WorldPoint; radius: number }[];
 }
 
 export const getPadRadius = (castleRadius: number, layerStep: number): number => castleRadius + PAD_MARGIN + layerStep / SLOPE_BAND_GRADIENT / 2;
@@ -71,17 +77,25 @@ export const layTerraces = (input: TerraceInput): TerraceGrid => {
     return (input.players > 0 && roles.starts.some(([sx, sy]) => Math.hypot(x - sx, y - sy) < room)) || farms.some((farm) => Math.hypot(x - farm.centre[0], y - farm.centre[1]) < farm.radius + FARM_MARGIN);
   };
 
+  const lowerBanks = (centre: WorldPoint, radius: number, isBank: (sample: number, distance: number) => boolean = () => true) =>
+    forEachInDisc(grid, centre, radius, (sample, distance) => {
+      if (isBank(sample, distance) && !wild[sample] && !isInRoom(sample)) {
+        banks[sample] = 1;
+        layers[sample] = 0;
+      }
+    });
+
   (input.courses ?? []).forEach((course, index) => {
     course.stations.forEach(({ point, halfWidth }, at) => {
       if (input.courseLevels?.[index][at] === toLevel(0)) {
-        forEachInDisc(grid, point, halfWidth + RIVER_BANKS, (sample) => {
-          if (!wild[sample] && !isInRoom(sample)) {
-            banks[sample] = 1;
-            layers[sample] = 0;
-          }
-        });
+        lowerBanks(point, halfWidth + (course.form === 'gorge' ? GORGE_BANKS : RIVER_BANKS));
       }
     });
+  });
+  (input.lakes ?? []).forEach(({ centre, radius }) => {
+    const least = radius + RIVER_BANKS * 0.7;
+
+    lowerBanks(centre, least + LAKE_WANDER, (sample, distance) => distance < least + LAKE_WANDER * getValueNoise(...grid.toWorld(sample % width, Math.floor(sample / width)), LAKE_WANDER_SCALE, input.seed ^ 0x1a6e));
   });
 
   if (input.players < 1) {

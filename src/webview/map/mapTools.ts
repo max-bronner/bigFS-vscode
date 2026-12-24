@@ -2,7 +2,7 @@ import { l10n } from '../../core/l10n';
 
 type MapViewKind = '2d' | '3d';
 
-export type MapToolId = 'create' | 'select' | 'waypoints' | 'areas' | 'water' | 'roads' | 'terrain' | 'scatter' | 'play';
+export type MapToolId = 'create' | 'select' | 'waypoints' | 'areas' | 'water' | 'roads' | 'terrain' | 'scatter' | 'scripts' | 'play';
 
 export interface MapTool {
   id: MapToolId;
@@ -79,6 +79,14 @@ export const MAP_TOOLS: readonly MapTool[] = [
     isBuilt: true,
   },
   {
+    id: 'scripts',
+    label: l10n.t('Scripts'),
+    key: '9',
+    help: l10n.t('read and check the map\'s scripts and see what they use on the map; / searches them'),
+    icon: '<path d="M6 2.5c-3 0-.5 5-3.5 5.5 3 .5.5 5.5 3.5 5.5M10 2.5c3 0 .5 5 3.5 5.5-3 .5-.5 5.5-3.5 5.5"/>',
+    isBuilt: true,
+  },
+  {
     id: 'play',
     label: l10n.t({ message: 'Play', comment: 'the playground tool' }),
     key: '8',
@@ -100,7 +108,7 @@ export const findToolByKey = (key: string): MapTool | undefined => MAP_TOOLS.fin
 export const isToolShown = (id: MapToolId, view: MapViewKind): boolean => id !== 'play' || view === '3d';
 
 export const isToolEnabled = (id: MapToolId, { view, readOnly }: ToolContext): boolean =>
-  getTool(id).isBuilt && isToolShown(id, view) && (!readOnly || id === 'select' || id === 'play');
+  getTool(id).isBuilt && isToolShown(id, view) && (!readOnly || id === 'select' || id === 'scripts' || id === 'play');
 
 export const formatToolTitle = (id: MapToolId, context: ToolContext): string => {
   const tool = getTool(id);
@@ -120,6 +128,7 @@ export const TOOL_HELP: readonly [string, string][] = MAP_TOOLS.map((tool) => [
   l10n.t('{0}: {1}{2}', tool.label, tool.help, tool.isBuilt ? '' : l10n.t(' (coming in a later version)')),
 ]);
 
-export const getToolTab = (id: MapToolId): 'objects' | 'playground' => (id === 'play' ? 'playground' : 'objects');
+export const getToolTab = (id: MapToolId): 'objects' | 'playground' | 'script' =>
+  id === 'play' ? 'playground' : id === 'scripts' ? 'script' : 'objects';
 
 export const fitToolToView = (id: MapToolId, view: MapViewKind): MapToolId => (isToolShown(id, view) ? id : 'select');

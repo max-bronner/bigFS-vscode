@@ -96,6 +96,7 @@ export const validateTerrain = (terrain: ShapedTerrain, rules: ValidationRules):
   const buildable = starts.map((start) => getBuildableShare(ground, rule, start.x, start.y, rules.castleRadius));
   const farms = starts.map((start) => countFarms(start, starts, ground, rule, rules.castleRadius, rules.farmRadius, rules.claimCellSize));
   const best = Math.max(0, ...buildable);
+  const isEven = graph.anchors.imageKind !== 'none';
 
   starts.forEach((start, at) => {
     if (buildable[at] < BUILDABLE_SPREAD * best || buildable[at] < BUILDABLE_SPREAD) {
@@ -108,7 +109,7 @@ export const validateTerrain = (terrain: ShapedTerrain, rules: ValidationRules):
   const target = getFarmTarget(terrain.settings.resources);
   const counted = farms.map((count) => Math.min(count, target));
 
-  if (counted.length >= 2 && Math.max(...counted) - Math.min(...counted) > MAX_FARM_SPREAD) {
+  if (isEven && counted.length >= 2 && Math.max(...counted) - Math.min(...counted) > MAX_FARM_SPREAD) {
     failures.push(l10n.t('The starts hold {0} to {1} of the {2} farms over {3}% asked for, more than {4} apart', Math.min(...counted), Math.max(...counted), target, FARM_SHARE * 100, MAX_FARM_SPREAD));
   }
 
@@ -149,7 +150,7 @@ export const validateTerrain = (terrain: ShapedTerrain, rules: ValidationRules):
     const mean = nearestOpponent.reduce((sum, value) => sum + value, 0) / nearestOpponent.length;
 
     distanceSpread = mean > 0 && Number.isFinite(mean) ? Math.sqrt(nearestOpponent.reduce((sum, value) => sum + (value - mean) ** 2, 0) / nearestOpponent.length) / mean : 0;
-    if (distanceSpread > MAX_DISTANCE_SPREAD) {
+    if (isEven && distanceSpread > MAX_DISTANCE_SPREAD) {
       failures.push(l10n.t('The walks to the nearest opponent vary by {0}%, more than {1}%', Math.round(distanceSpread * 100), MAX_DISTANCE_SPREAD * 100));
     }
   }

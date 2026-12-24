@@ -1,3 +1,4 @@
+import { multiplyMatrix4 } from '../../core/multiplyMatrix4';
 import type { StaticModel } from '../../formats/w3d/bakeStaticModel';
 import { createSceneReceiver } from '../../formats/w3d/w3dSceneTransfer';
 import type { ObjectModelMessage } from './protocol';
@@ -44,18 +45,7 @@ void main() {
   gl_FragColor = vec4(colour.rgb * light, 1.0);
 }`;
 
-const multiply = (a: readonly number[], b: readonly number[]): number[] => {
-  const out = new Array<number>(16).fill(0);
-
-  for (let column = 0; column < 4; column++) {
-    for (let row = 0; row < 4; row++) {
-      for (let k = 0; k < 4; k++) {
-        out[column * 4 + row] += a[k * 4 + row] * b[column * 4 + k];
-      }
-    }
-  }
-  return out;
-};
+const multiply = (a: readonly number[], b: readonly number[]): number[] => multiplyMatrix4(a, b, new Array<number>(16));
 
 export const getThumbnailMatrix = (bounds: StaticModel['bounds']): number[] => {
   const centre = bounds.min.map((value, axis) => (value + bounds.max[axis]) / 2);

@@ -17,7 +17,9 @@ export interface TextureView {
   setLabels(before: string, after: string): void;
   setComparing(isComparing: boolean): void;
   setTiled(isTiled: boolean): void;
-  zoomTo(zoom: 'fit' | number): void;
+  zoomTo(zoom: 'fit' | number, around?: { x: number; y: number }): void;
+  getZoom(): number;
+  isFitted(): boolean;
   setLight(light: Vec3): void;
 }
 
@@ -90,8 +92,8 @@ const MODES: Record<TextureViewMode, number> = { texture: 0, normalMap: 1, lit: 
 const GREY: RgbaImage = { width: 1, height: 1, pixels: Uint8Array.of(160, 160, 160, 255) };
 const FLAT: RgbaImage = { width: 1, height: 1, pixels: Uint8Array.of(128, 128, 255, 255) };
 const WHEEL_STEP = 1.15;
-const MIN_ZOOM = 1 / 64;
-const MAX_ZOOM = 64;
+export const MIN_ZOOM = 1 / 64;
+export const MAX_ZOOM = 64;
 const FIT_SHARE = 0.96;
 
 const compile = (gl: WebGLRenderingContext, type: number, source: string) => {
@@ -346,12 +348,18 @@ export const createTextureView = (events: TextureViewEvents): TextureView => {
       events.onZoomed(Math.round(getFitZoom() * 100));
       requestDraw();
     },
-    zoomTo: (next) => {
+    getZoom,
+    isFitted: () => zoom === 'fit',
+    zoomTo: (next, around) => {
       if (next === 'fit') {
         zoom = 'fit';
         centre = { x: getRepeat() / 2, y: getRepeat() / 2 };
         events.onZoomed(Math.round(getFitZoom() * 100));
         requestDraw();
+      } else if (around) {
+        const box = canvas.getBoundingClientRect();
+
+        setZoom(next, around.x - box.left, around.y - box.top);
       } else {
         setZoom(next);
       }

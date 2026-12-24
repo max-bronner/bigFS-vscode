@@ -1,3 +1,4 @@
+import { APRON_SINK } from '../../game/mapgen/terrain/dressFalls';
 import './provideRetailUsage';
 import * as assert from 'assert';
 import type { PlannedObject } from '../../formats/map/mapBuilder';
@@ -6,27 +7,18 @@ import { getShippedObjectSets } from '../../game/mapgen/world/objectSets';
 import { WOOD_FAIRNESS } from '../../game/mapgen/world/planForests';
 import type { BridgePlan } from '../../game/mapgen/plan/planBridges';
 import { checkBridgeLandings, findInnerBarriers, type GeneratedTerrain } from '../../game/mapgen/terrain/generateTerrain';
-import { meanderLine } from '../../game/mapgen/plan/planWater';
+import { windLine } from '../../game/mapgen/plan/shapeCourse';
 import { MESA_HEIGHTS } from '../../game/mapgen/terrain/raiseMountains';
 import { getPlan, getTerrain } from './generatorFixtures';
 
-const findFlow = (terrain: GeneratedTerrain, x: number, y: number) => {
-  let best = { flow: 0, distance: Infinity, halfWidth: 0 };
+const listFlows = (terrain: GeneratedTerrain, x: number, y: number): number[] =>
+  terrain.hydrology.terraceWater.courses.flatMap(({ stations }) =>
+    stations.flatMap(({ point }, at) => {
+      const [a, b] = [stations[Math.max(0, at - 1)].point, stations[Math.min(stations.length - 1, at + 1)].point];
 
-  for (const course of terrain.hydrology.terraceWater.courses) {
-    course.stations.forEach((station, at) => {
-      const distance = Math.hypot(station.point[0] - x, station.point[1] - y);
-
-      if (distance < best.distance) {
-        const a = course.stations[Math.max(0, at - 1)].point;
-        const b = course.stations[Math.min(course.stations.length - 1, at + 1)].point;
-
-        best = { flow: Math.atan2(b[1] - a[1], b[0] - a[0]), distance, halfWidth: station.halfWidth };
-      }
-    });
-  }
-  return best;
-};
+      return Math.hypot(point[0] - x, point[1] - y) < Math.max(100, stations[at].halfWidth + 60) ? [Math.atan2(b[1] - a[1], b[0] - a[0])] : [];
+    }),
+  );
 
 const turnBetween = (a: number, b: number) => Math.abs(((((a - b) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
 
@@ -60,20 +52,20 @@ suite('Map generator dressing: details grouped as the shipped maps group them', 
     const isAtHead = (object: PlannedObject, foam: PlannedObject) => {
       const distance = Math.hypot(object.x - foam.x, object.y - foam.y);
 
-      return (/^(RockGrey|DarkRockGrey|GladdenFieldsShrub|OptGrass)/.test(object.template) && distance <= 40) || (/^(WideWaterfall|WaterfallC)/.test(object.template) && distance <= 160);
+      return (/^(RockGrey|DarkRockGrey|GladdenFieldsShrub|EttenmoorsShrub|OptGrass|TreeDead|TreeLog)/.test(object.template) && distance <= 40) || (/^(WideWaterfall|WaterfallC)/.test(object.template) && distance <= 160);
     };
 
     assert.ok(foams.length >= 10, `${foams.length} foams`);
     for (const foam of foams) {
-      const { flow } = findFlow(terrain, foam.x, foam.y);
+      const turn = Math.min(...listFlows(terrain, foam.x, foam.y).map((flow) => turnBetween(foam.angle, flow + Math.PI)));
 
-      assert.ok(turnBetween(foam.angle, flow + Math.PI) < Math.PI / 3, `foam at ${foam.x}, ${foam.y} turned ${turnBetween(foam.angle, flow)} from the flow`);
+      assert.ok(turn < Math.PI / 3, `foam at ${foam.x}, ${foam.y} turned ${turn} from the flow`);
       assert.ok(objects.some((other) => other !== foam && isAtHead(other, foam)), `foam at ${foam.x}, ${foam.y} has nothing at its head`);
       assert.ok(foam.z !== undefined && foam.z > 0, `foam at ${foam.x}, ${foam.y} lies under the water`);
     }
   });
 
-  test('a waterfall model stands at its pool\'s foot, its lip at the upper water, steam and foam at its foot', function () {
+  test('a waterfall model stands at its pool\'s foot, its lip at the upper water, foam at its foot', function () {
     this.timeout(120_000);
     const terrain = getTerrain({ archetype: 'riverValley' });
     const objects = terrain.hydrology.water.objects;
@@ -87,9 +79,9 @@ suite('Map generator dressing: details grouped as the shipped maps group them', 
       const lipZ = groundBetween(terrain, fall.x, fall.y) + (fall.z ?? 0) + 72 * scale;
       const lipGround = groundAt(terrain, fall.x + back[0] * 110 * scale, fall.y + back[1] * 110 * scale);
 
-      assert.ok(levels.some((level) => Math.abs(level - 4 - lipZ) < 1.5), `${fall.template} lip at ${lipZ}, levels ${levels.join(', ')}`);
+      assert.ok(levels.some((level) => Math.abs(level - 4 - APRON_SINK - lipZ) < 1.5), `${fall.template} lip at ${lipZ}, levels ${levels.join(', ')}`);
       assert.ok(lipGround > groundAt(terrain, fall.x, fall.y) + 20, 'the lip stands over the foot');
-      assert.ok(objects.some((other) => other.template === 'WtrflSteam' && Math.hypot(other.x - fall.x, other.y - fall.y) < 160), 'steam at the foot');
+      assert.ok(objects.some((other) => other.template === 'WaterRippleSpawn' && Math.hypot(other.x - fall.x, other.y - fall.y) < 160), 'foam at the foot');
     }
   });
 
@@ -135,57 +127,73 @@ suite('Map generator dressing: details grouped as the shipped maps group them', 
         assert.ok(steepest.drop > 15, `${fall.template} at ${fall.x}, ${fall.y}: no drop on its course, ${steepest.drop}`);
         assert.ok(downstream >= -5 && downstream <= 30, `${fall.template} at ${fall.x}, ${fall.y} stands ${downstream} downstream of its drop`);
         assert.ok(sheet[0] * flow[0] + sheet[1] * flow[1] > 0.9, `${fall.template} at ${fall.x}, ${fall.y} faces off the flow`);
-        assert.ok(
-          objects.some((other) => other.template === 'WtrflSteam' && Math.hypot(other.x - fall.x, other.y - fall.y) < course.stations[0].halfWidth + 40),
-          'steam at its foot',
-        );
         checked++;
       }
     }
     assert.ok(checked >= 3, `${checked} waterfalls`);
   });
 
-  test('key: foam gathers where the water runs fast, below falls, through fords and round bends, about as often as the shipped rivers hold it', function () {
+  test('key: eddies follow a river along both banks as they do in Rhûn: a rock or trunk at the edge, foam on the water off it', function () {
     this.timeout(120_000);
+    let anchors = 0;
     let foams = 0;
-    let metres = 0;
+    let units = 0;
+    const sides = new Set<number>();
 
     for (const terrain of [getTerrain({ archetype: 'riverValley' }), getTerrain({ players: 4, width: 450, height: 450, options: { crossings: { mode: 'set', value: 2 }, crossingKind: { mode: 'set', value: 'bridges' } } })]) {
-      const { courses, layers, fords } = terrain.hydrology.terraceWater;
+      const { courses } = terrain.hydrology.terraceWater;
       const objects = terrain.hydrology.water.objects;
-      const fast: { point: [number, number]; reach: number }[] = fords.map((ford) => ({ point: ford.point, reach: ford.halfLength + 80 }));
 
-      courses.forEach((course, index) => {
-        const { stations } = course;
-        const headingAt = (at: number) => {
-          const [ax, ay] = stations[Math.max(0, at - 1)].point;
-          const [bx, by] = stations[Math.min(stations.length - 1, at + 1)].point;
+      units += courses.reduce((sum, { stations }) => sum + stations[stations.length - 1].along, 0);
+      foams += objects.filter((object) => object.template === 'WaterRippleSpawn').length;
+      for (const object of objects.filter(({ template, z }) => /^(RockGrey|TreeDead|TreeLog)/.test(template) && z !== undefined && z < 0)) {
+        for (const { stations } of courses) {
+          const station = stations.reduce((best, each) => (Math.hypot(each.point[0] - object.x, each.point[1] - object.y) < Math.hypot(best.point[0] - object.x, best.point[1] - object.y) ? each : best));
+          const across = (object.x - station.point[0]) * station.normal[0] + (object.y - station.point[1]) * station.normal[1];
 
-          return Math.atan2(by - ay, bx - ax);
-        };
-
-        metres += stations[stations.length - 1].along;
-        stations.forEach((station, at) => {
-          const turn = headingAt(Math.min(stations.length - 1, at + 3)) - headingAt(Math.max(0, at - 3));
-
-          if (at > 0 && layers[index][at] !== layers[index][at - 1]) {
-            fast.push({ point: station.point, reach: 400 });
-          } else if (Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) >= 0.5) {
-            fast.push({ point: station.point, reach: station.halfWidth + 40 });
+          if (Math.abs(Math.abs(across) - station.halfWidth) < station.halfWidth * 0.25) {
+            anchors++;
+            sides.add(Math.sign(across));
+            break;
           }
-        });
-      });
-      for (const foam of objects.filter((object) => object.template === 'WaterRippleSpawn')) {
-        assert.ok(
-          fast.some(({ point, reach }) => Math.hypot(point[0] - foam.x, point[1] - foam.y) <= reach),
-          `foam at ${foam.x}, ${foam.y} on slow water`,
-        );
-        foams++;
+        }
       }
     }
-    const perKilometre = foams / (metres / 1000);
 
-    assert.ok(perKilometre >= 1.5 && perKilometre <= 6, `${perKilometre} foams a kilometre`);
+    assert.ok(foams / (units / 1000) >= 7 && foams / (units / 1000) <= 25, `${foams / (units / 1000)} foams a thousand units`);
+    assert.ok(anchors / (units / 1000) >= 3, `${anchors / (units / 1000)} rocks and trunks at the banks a thousand units`);
+    assert.strictEqual(sides.size, 2);
+  });
+
+  test('key: a stream grows from its source to its mouth and rises in a pool with boulders round it, in the mountains over a fall where they stand high enough', function () {
+    this.timeout(300_000);
+    let streams = 0;
+    let grown = 0;
+    let mountainFalls = 0;
+
+    for (const seed of [1, 2, 3]) {
+      const { streams: plan, plan: map, hydrology } = getTerrain({ archetype: 'mountainPass', width: 450, height: 450, seed });
+
+      plan.streams.forEach(({ stations }, index) => {
+        const mean = (from: number, to: number) => stations.slice(from, to).reduce((sum, { halfWidth }) => sum + halfWidth, 0) / (to - from);
+        const third = Math.floor(stations.length / 3);
+        const spring = plan.springs.find(({ centre }) => Math.hypot(centre[0] - stations[0].point[0], centre[1] - stations[0].point[1]) < 1);
+        const [column, row] = map.grid.toSample(...stations[0].point);
+
+        streams++;
+        grown += mean(stations.length - third, stations.length) > mean(0, third) * 1.2 ? 1 : 0;
+        if (spring) {
+          const boulders = hydrology.water.objects.filter((object) => /^RockGrey/.test(object.template) && Math.hypot(object.x - spring.centre[0], object.y - spring.centre[1]) < spring.radius * 1.3);
+
+          assert.ok(spring.radius > stations[0].halfWidth * 1.4, 'the pool is wider than the stream');
+          assert.ok(boulders.length >= 5, `${boulders.length} boulders round a spring`);
+        }
+        mountainFalls += map.terraces.wild[Math.round(row) * map.grid.width + Math.round(column)] && plan.levels[index][0] > plan.levels[index][plan.levels[index].length - 1] ? 1 : 0;
+      });
+    }
+    assert.ok(streams >= 4, `${streams} streams`);
+    assert.ok(grown >= streams * 0.7, `${grown} of ${streams} streams grow`);
+    assert.ok(mountainFalls >= 2, `${mountainFalls} streams fall out of the mountains`);
   });
 
   test('each ford holds footprints bank to bank, reeds in its shallows and foam behind a few of its stones', function () {
@@ -221,14 +229,16 @@ suite('Map generator dressing: details grouped as the shipped maps group them', 
 
   test('key: the players\' copies of a river meander each their own way, its ends and stations kept', () => {
     const line = Array.from({ length: 30 }, (_, at): [number, number] => [at * 40, 500]);
-    const first = meanderLine(line, 1);
-    const second = meanderLine(line, 2);
+    const first = windLine(line, 1, 150, 500);
+    const second = windLine(line, 2, 150, 500);
+    const walled = windLine(line, 1, 150, 500, (_, [, y]) => Math.abs(y - 500) < 40);
 
     assert.strictEqual(first.length, line.length);
     assert.deepStrictEqual([first[0], first[29]], [line[0], line[29]]);
-    assert.ok(first.some(([, y]) => Math.abs(y - 500) > 15), 'the copy swings off the line');
-    assert.ok(first.some(([, y], at) => Math.abs(y - second[at][1]) > 15), 'two copies swing apart');
-    assert.ok(first.every(([, y]) => Math.abs(y - 500) <= 55.01));
+    assert.ok(first.some(([, y]) => Math.abs(y - 500) > 60), 'the copy swings off the line');
+    assert.ok(first.some(([, y], at) => Math.abs(y - second[at][1]) > 40), 'two copies swing apart');
+    assert.ok(first.every(([, y]) => Math.abs(y - 500) <= 150.01));
+    assert.ok(walled.every(([, y]) => Math.abs(y - 500) < 40.01), 'a bend gives way where there is no room');
   });
 
   test('key: the world is laid for each player on their own, the wood still even within the forests\' tolerance', function () {
@@ -256,7 +266,7 @@ suite('Map generator dressing: details grouped as the shipped maps group them', 
 
   test('key: the steppe\'s mesas rise flat-topped within the mesa band, walled within a few cells', function () {
     this.timeout(120_000);
-    const terrain = getTerrain({ archetype: 'openSteppe', players: 4, width: 450, height: 450, seed: 2 });
+    const terrain = getTerrain({ archetype: 'openSteppe', players: 4, width: 450, height: 450, seed: 2, options: { river: { mode: 'set', value: 'none' }, lake: { mode: 'set', value: false } } });
     const { grid } = terrain.plan;
     const mesas = findInnerBarriers(terrain.sculpted.wild, grid);
     const ground = terrain.plan.water.levels[1];
@@ -280,12 +290,13 @@ suite('Map generator dressing: details grouped as the shipped maps group them', 
     assert.ok(high - low < 35, `mesa tops roll by ${high - low}`);
   });
 
-  test('a lake basin\'s streams all feed its water, none ending in a pond of its own', function () {
+  test('a lake basin\'s streams all feed its water, each rising in a pool and none ending in a pond of its own', function () {
     this.timeout(120_000);
     const terrain = getTerrain({ archetype: 'lakeBasin', players: 4, width: 450, height: 450 });
 
     assert.ok(terrain.streams.streams.length >= 1, `${terrain.streams.streams.length} streams`);
-    assert.strictEqual(terrain.streams.ponds.length, 0);
+    assert.deepStrictEqual(terrain.streams.ponds.map((pond) => pond.centre), terrain.streams.springs.map((spring) => spring.centre));
+    assert.strictEqual(terrain.streams.springs.length, terrain.streams.streams.length);
   });
 
   test('key: no region but the contested lowland sinks below every neighbour, a pit walled all round', function () {

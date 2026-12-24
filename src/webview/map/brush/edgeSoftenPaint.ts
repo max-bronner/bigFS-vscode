@@ -8,7 +8,7 @@ import type { HardEdgeReader } from '../../../game/terrain/hardEdges';
 import { createLayerOrder, createRegionSizes, isHardEdgeAt, softenEdges } from '../../../game/terrain/softenEdges';
 import type { LayerOrder, RegionSizes, SoftenMerge, SoftenResult, SoftenSurface } from '../../../game/terrain/softenEdges';
 import type { HeightsView, TerrainView } from '../protocol';
-import { getFootprint, joinRects } from './brushCore';
+import { copyRect, getFootprint, growRect, joinRects } from './brushCore';
 import type { BrushSettings, CellRect } from './brushCore';
 import type { BrushPoint, BrushStrokeTarget } from './brushEngine';
 import { l10n } from '../../../core/l10n';
@@ -45,24 +45,6 @@ interface SoftenPass {
   regions: RegionSizes;
   before: { blends: Uint32Array; extraBlends: Uint32Array };
 }
-
-const copyRect = (values: ArrayLike<number>, width: number, rect: CellRect): number[] => {
-  const out = new Array<number>(rect.width * rect.height);
-
-  for (let row = 0; row < rect.height; row++) {
-    for (let column = 0; column < rect.width; column++) {
-      out[row * rect.width + column] = values[(rect.y + row) * width + rect.x + column];
-    }
-  }
-  return out;
-};
-
-const growRect = (rect: CellRect, width: number, height: number): CellRect => {
-  const x = Math.max(rect.x - 1, 0);
-  const y = Math.max(rect.y - 1, 0);
-
-  return { x, y, width: Math.min(rect.x + rect.width + 1, width) - x, height: Math.min(rect.y + rect.height + 1, height) - y };
-};
 
 const describeSoftened = (softened: number, left: number): string =>
   left
@@ -197,7 +179,7 @@ export const createEdgeSoftenPaint = (host: EdgeSoftenPaintHost): EdgeSoftenPain
           order: stroke.pass.order,
         });
       } catch (error) {
-        const reached = growRect(rect, heights.width, heights.height);
+        const reached = growRect(rect, 1, heights.width, heights.height);
 
         stroke.refusal = error instanceof Error ? error.message : String(error);
         stroke.dirty = joinRects(stroke.dirty, reached);

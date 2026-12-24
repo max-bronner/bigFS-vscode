@@ -174,9 +174,9 @@ suite('Blender bridge', () => {
   });
 
   test("the bridge exports with each object's modifiers applied, so a Mirror or Subdivision comes back", async () => {
-    const script = await readFile(path.resolve(__dirname, '..', '..', '..', 'assets', 'modelBridge', 'blender_bridge.py'), 'utf8');
+    const script = await readFile(path.resolve(__dirname, '..', '..', '..', 'assets', 'modelBridge', 'bigfs_w3d', 'exchange.py'), 'utf8');
 
-    assert.match(script, /export_apply=True,/);
+    assert.match(script, /'export_apply': True,/);
   });
 
   test('a model named to run a command through cmd /c gets work files of a safe name, and such a path is refused', () => {

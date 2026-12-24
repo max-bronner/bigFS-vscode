@@ -239,6 +239,7 @@ export const createReaderSources = (
   library: EffectLibrary,
   readFile: (path: string) => Promise<Uint8Array | undefined>,
   getRevision?: () => number | undefined,
+  readOwnIni?: () => Promise<string | undefined>,
 ): PlaygroundSources => ({
   readObject: async (name) => {
     const read = await reader.readObject(name);
@@ -258,7 +259,7 @@ export const createReaderSources = (
     };
   },
   collectEffects: async (effects) => {
-    const { systems, fxLists, textures } = await library.collect([], [...effects], '', MAX_EFFECT_REFERENCES);
+    const { systems, fxLists, textures } = await library.collect([], [...effects], (await readOwnIni?.()) ?? '', MAX_EFFECT_REFERENCES);
 
     return { systems, fxLists, textures };
   },

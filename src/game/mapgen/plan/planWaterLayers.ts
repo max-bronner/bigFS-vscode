@@ -1,6 +1,7 @@
 import type { BridgePlan } from './planBridges';
 import type { WorldPoint } from '../layoutAnchors';
-import { BANK_WIDTH, getSegmentDistance } from './planLayoutGraph';
+import { getSegmentDistance } from '../../../core/getSegmentDistance';
+import { BANK_WIDTH } from './planLayoutGraph';
 import type { PlanGrid } from './planGrid';
 import type { WaterCourse } from './planWaterCourses';
 
@@ -8,6 +9,11 @@ export interface TerraceLake {
   centre: WorldPoint;
   radius: number;
   layer: number;
+  depth?: number;
+  isle?: number;
+  opensTo?: number;
+  isTarn?: boolean;
+  isMarsh?: boolean;
 }
 
 export interface Ford {
@@ -23,6 +29,7 @@ export interface TerraceWater {
   lakes: TerraceLake[];
   fords: Ford[];
   bridges: BridgePlan[];
+  sunk?: readonly number[];
 }
 
 export const forEachInWater = (grid: PlanGrid, water: TerraceWater, reach: number, visit: (at: number, distance: number, layer: number) => void): void => {

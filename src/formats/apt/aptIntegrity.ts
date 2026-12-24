@@ -1,6 +1,7 @@
 import { decodeBlock } from './aptBytecode';
 import { getTexturePath, parseDat, parseRu } from './aptGeometry';
 import type { DatLocation } from './aptGeometry';
+import { collectTextKeys, getTextKey, getTextLabel, isTextKeyMissing } from './aptText';
 import { parseAptMovie, parseConst, parseSpriteFrames } from './aptMovie';
 import type { AptMovie, Character, ConstFile, Frame } from './aptMovie';
 import { describeError } from '../../core/errors';
@@ -14,6 +15,7 @@ export interface Problem {
   message: string;
   character?: number;
   file?: string;
+  textKey?: string;
 }
 
 export interface MovieAccess {
@@ -21,6 +23,7 @@ export interface MovieAccess {
   apt: Uint8Array;
   read(relative: string): Promise<Uint8Array | undefined>;
   list(relative: string): Promise<string[] | undefined>;
+  findText?(label: string): string | undefined;
 }
 
 export const readTgaSize = (
@@ -123,6 +126,22 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
         }
       }
     });
+  };
+
+  const { findText } = access;
+  const reportedTexts = new Set<string>();
+  const checkText = (field: Extract<Character, { type: 'editText' }>) => {
+    const key = getTextKey(field.text ?? '');
+
+    if (!key || !findText || !isTextKeyMissing(key, findText)) {
+      return;
+    }
+    reportedTexts.add(key.toLowerCase());
+    report(
+      field.variable ? 'info' : 'warning',
+      l10n.t('{0} shows {1}, and no string table has {2}', describe(field), key, getTextLabel(key)),
+      { character: field.id, textKey: key },
+    );
   };
 
   checkFrames(movie.frames, characters[0]);
@@ -260,7 +279,14 @@ export const checkMovie = async (access: MovieAccess): Promise<Problem[]> => {
             { character: character.id },
           );
         }
+        checkText(character);
         break;
+    }
+  }
+
+  for (const key of collectTextKeys(constFile.items.map((item) => item.value))) {
+    if (findText && !reportedTexts.has(key.toLowerCase()) && isTextKeyMissing(key, findText)) {
+      report('info', l10n.t('A script names the text {0}, and no string table has {1}', key, getTextLabel(key)), { textKey: key });
     }
   }
 

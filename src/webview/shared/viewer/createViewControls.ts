@@ -2,6 +2,9 @@ import { DEFAULT_HOUSE_COLOUR } from '../../../formats/w3d/w3dHouseColour';
 import type { PlayerColour } from '../../../formats/w3d/w3dHouseColour';
 import type { Rgb } from '../../../formats/w3d/w3dMaterialChunks';
 import { element } from '../element';
+import { createColourPicker } from '../createColourPicker';
+import { formatHexColour } from '../../../core/rgbaColour';
+import type { RgbaColour } from '../../../core/rgbaColour';
 import type { SettingsSection } from '../createPreviewSettings';
 import type { ViewerModel } from './describeModel';
 import { SKIES } from './viewerSettings';
@@ -46,11 +49,14 @@ const pressedButton = (text: string, title: string, pressed: boolean) => {
   return button;
 };
 
-const toHex = (colour: Rgb) =>
-  `#${colour.map((channel) => Math.round(channel * 255).toString(16).padStart(2, '0')).join('')}`;
+const toHex = ([red, green, blue]: Rgb) => formatHexColour({ red, green, blue, alpha: 1 }, false).toLowerCase();
 
 const fromHex = (hex: string): Rgb =>
   [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as Rgb;
+
+const toRgba = ([red, green, blue]: Rgb): RgbaColour => ({ red, green, blue, alpha: 1 });
+
+const toRgb = ({ red, green, blue }: RgbaColour): Rgb => [red, green, blue];
 
 const hasHouseColour = (model: ViewerModel | undefined) =>
   !!model?.meshes.some((mesh) => mesh.draws?.some((draw) => draw.houseMask !== undefined));
@@ -104,12 +110,28 @@ export const createViewControls = (
     choices.showTextures,
   );
   const house = element('select');
-  const customHouse = element('input');
+  const customHouse = createColourPicker({
+    value: toRgba(DEFAULT_HOUSE_COLOUR),
+    label: l10n.t('House colour'),
+    onInput: (colour) => {
+      setHouseColour(toRgb(colour), toHex(toRgb(colour)));
+      onInput();
+    },
+    onChange: (colour) => settings.set('customHouse', toHex(toRgb(colour))),
+  });
   const boxes = pressedButton(l10n.t('Boxes'), l10n.t('Draw the collision boxes as wireframes'), choices.showBoxes);
   const grid = pressedButton(l10n.t('Grid'), l10n.t('Draw the ground grid'), choices.showGrid);
   const levels = element('select');
   const sky = element('select');
-  const customSky = element('input');
+  const customSky = createColourPicker({
+    value: toRgba(fromHex(choices.sky)),
+    label: l10n.t('Background colour'),
+    onInput: (colour) => {
+      setSky(toHex(toRgb(colour)));
+      onInput();
+    },
+    onChange: () => settings.set('sky', choices.sky),
+  });
   let boxCount = 0;
   let pickedBones = kept.bones ?? undefined;
   let pickedLevel = kept.lod ?? undefined;
@@ -120,13 +142,9 @@ export const createViewControls = (
     ...SKIES.map(([label, value]) => new Option(l10n.t('Background: {0}', label), value)),
     new Option(l10n.t('Background: custom…'), CUSTOM_SKY),
   );
-  customSky.type = 'color';
-  customSky.title = l10n.t('Background colour');
-  customSky.hidden = true;
+  customSky.element.hidden = true;
   house.title = l10n.t('House colour: the player colour house-coloured parts take');
-  customHouse.type = 'color';
-  customHouse.title = l10n.t('House colour');
-  customHouse.hidden = true;
+  customHouse.element.hidden = true;
   house.hidden = true;
 
   const toggle = (
@@ -209,8 +227,8 @@ export const createViewControls = (
     if (house.value === NO_HOUSE_COLOUR) {
       choices.houseColour = null;
     } else if (house.value === CUSTOM_HOUSE_COLOUR) {
-      customHouse.value = kept.customHouse ?? toHex(DEFAULT_HOUSE_COLOUR);
-      choices.houseColour = fromHex(customHouse.value);
+      customHouse.value = toRgba(kept.customHouse ? fromHex(kept.customHouse) : DEFAULT_HOUSE_COLOUR);
+      choices.houseColour = toRgb(customHouse.value);
     } else {
       choices.houseColour = playerColours[Number(house.value)].colour;
     }
@@ -219,16 +237,13 @@ export const createViewControls = (
   house.onchange = () => {
     const isCustom = house.value === CUSTOM_HOUSE_COLOUR;
 
-    customHouse.hidden = !isCustom;
+    customHouse.element.hidden = !isCustom;
     settings.set('house', house.value);
     if (house.value === NO_HOUSE_COLOUR) {
       setHouseColour(null, 'off');
     } else if (isCustom) {
-      customHouse.value = toHex(choices.houseColour ?? DEFAULT_HOUSE_COLOUR);
-      try {
-        customHouse.showPicker();
-      } catch {
-      }
+      customHouse.value = toRgba(choices.houseColour ?? DEFAULT_HOUSE_COLOUR);
+      customHouse.open();
     } else {
       const { name, colour } = playerColours[Number(house.value)];
 
@@ -236,11 +251,6 @@ export const createViewControls = (
     }
     onInput();
   };
-  customHouse.oninput = () => {
-    setHouseColour(fromHex(customHouse.value), customHouse.value);
-    onInput();
-  };
-  customHouse.onchange = () => settings.set('customHouse', customHouse.value);
   setPlayerColours([]);
   toggle(boxes, 'showBoxes', (on) => l10n.t('boxes {0} ({1})', on ? 'shown' : 'hidden', boxCount), 'boxes');
   toggle(grid, 'showGrid', (on) => l10n.t('grid {0}', on ? 'shown' : 'hidden'), 'grid');
@@ -259,31 +269,23 @@ export const createViewControls = (
   sky.onchange = () => {
     const isCustom = sky.value === CUSTOM_SKY;
 
-    customSky.hidden = !isCustom;
+    customSky.element.hidden = !isCustom;
     if (!isCustom) {
       setSky(sky.value);
       settings.set('sky', sky.value);
       onInput();
       return;
     }
-    customSky.value = choices.sky;
-    try {
-      customSky.showPicker();
-    } catch {
-    }
+    customSky.value = toRgba(fromHex(choices.sky));
+    customSky.open();
   };
-  customSky.oninput = () => {
-    setSky(customSky.value);
-    onInput();
-  };
-  customSky.onchange = () => settings.set('sky', customSky.value);
 
   const showSky = () => {
     const isListedSky = SKIES.some(([, value]) => value === choices.sky);
 
     sky.value = isListedSky ? choices.sky : CUSTOM_SKY;
-    customSky.value = choices.sky;
-    customSky.hidden = isListedSky;
+    customSky.value = toRgba(fromHex(choices.sky));
+    customSky.element.hidden = isListedSky;
   };
 
   showSky();
@@ -305,7 +307,7 @@ export const createViewControls = (
 
   return {
     basicControls: [bones],
-    settingsControls: [names, model, textures, boxes, grid, levels, house, customHouse, sky, customSky],
+    settingsControls: [names, model, textures, boxes, grid, levels, house, customHouse.element, sky, customSky.element],
     choices,
     setModel: (shown, showsBareSkeleton = false) => {
       const meshes = shown?.meshes ?? [];
@@ -316,7 +318,7 @@ export const createViewControls = (
       model.hidden = !meshes.length;
       textures.hidden = !meshes.length;
       house.hidden = !hasHouseColour(shown);
-      customHouse.hidden = house.hidden || house.value !== CUSTOM_HOUSE_COLOUR;
+      customHouse.element.hidden = house.hidden || house.value !== CUSTOM_HOUSE_COLOUR;
       if (shown?.playerColours?.length) {
         setPlayerColours(shown.playerColours);
       }
@@ -349,9 +351,9 @@ export const createViewControls = (
         house.value = state.houseChoice;
       }
       if (state.houseColour && house.value === CUSTOM_HOUSE_COLOUR) {
-        customHouse.value = toHex(state.houseColour);
+        customHouse.value = toRgba(state.houseColour);
       }
-      customHouse.hidden = house.hidden || house.value !== CUSTOM_HOUSE_COLOUR;
+      customHouse.element.hidden = house.hidden || house.value !== CUSTOM_HOUSE_COLOUR;
       if (state.lod === undefined || [...levels.options].some((option) => option.value === String(state.lod))) {
         choices.lod = state.lod;
         levels.value = state.lod === undefined ? (levels.options[levels.options.length - 1]?.value ?? '') : String(state.lod);

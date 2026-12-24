@@ -1,7 +1,7 @@
 import { getTextureCandidates } from '../../../formats/ini/sageIniAssets';
 import { getTerrainTexturePath } from '../../terrain/terrainTexture';
 import { buildCatalogue, type Catalogue } from './buildCatalogue';
-import { measureTextureColour } from './measureTextureColour';
+import { measureTextureColours, type TextureColours } from './measureTextureColour';
 import { readRetailUsage } from './readRetailUsage';
 import { readTemplateFacts, readTerrainFacts, type TerrainFacts } from './readTemplateFacts';
 
@@ -18,28 +18,28 @@ export interface CatalogueSources {
 
 const yieldToHost = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-const readTextureColour = async (texture: string, readFile: CatalogueSources['readFile']): Promise<[number, number, number] | undefined> => {
+const readTextureColours = async (texture: string, readFile: CatalogueSources['readFile']): Promise<TextureColours | undefined> => {
   for (const candidate of getTextureCandidates(getTerrainTexturePath(texture))) {
     const bytes = await readFile(candidate).catch(() => undefined);
-    const colour = bytes && measureTextureColour(bytes);
+    const colours = bytes && measureTextureColours(bytes);
 
-    if (colour) {
-      return colour;
+    if (colours) {
+      return colours;
     }
   }
   return undefined;
 };
 
 export const readLoadOrderCatalogue = async (sources: CatalogueSources): Promise<Catalogue> => {
-  const textures: (TerrainFacts & { colour?: [number, number, number] })[] = [];
+  const textures: (TerrainFacts & Partial<TextureColours>)[] = [];
   let measured = 0;
 
   for (const name of [...new Set(sources.listTerrainTypes())]) {
     const lines = await sources.readTerrainBlock(name).catch(() => undefined);
     const facts = readTerrainFacts(name, lines ?? []);
-    const colour = facts.texture ? await readTextureColour(facts.texture, sources.readFile) : undefined;
+    const colours = facts.texture ? await readTextureColours(facts.texture, sources.readFile) : undefined;
 
-    textures.push({ ...facts, colour });
+    textures.push({ ...facts, ...colours });
     if (++measured % YIELD_EVERY === 0) {
       await yieldToHost();
     }

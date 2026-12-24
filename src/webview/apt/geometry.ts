@@ -2,7 +2,7 @@ import type { RuRun } from '../../formats/apt/aptGeometry';
 import { getVsCodeApi } from '../shared/vscodeApi';
 import type { FromPage } from './protocol';
 
-import { absoluteOf } from './edit';
+import { absoluteOf } from './placement';
 import type { Instance } from './instance';
 import { apply, invert, multiply } from './scene';
 import type { Affine } from './scene';

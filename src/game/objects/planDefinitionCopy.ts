@@ -1,6 +1,6 @@
 import type { FileEdit } from '../../core/fileEdits';
 import { findFileEditConflict } from '../../core/fileEdits';
-import { planAppend } from '../../core/lineEdit';
+import { planAppend, trimTrailingEmptyLines } from '../../core/lineEdit';
 import { formatCount } from '../../core/messages';
 import { l10n } from '../../core/l10n';
 import { toCanonicalNamespace } from '../../formats/ini/sageReferenceFields';
@@ -195,15 +195,6 @@ const writeRewires = (lines: readonly string[], rewires: readonly FileEdit[]): s
   return written;
 };
 
-const trimEnd = (lines: string[]): string[] => {
-  let end = lines.length;
-
-  while (end && lines[end - 1] === '') {
-    end -= 1;
-  }
-  return lines.slice(0, end);
-};
-
 export const planDefinitionCopy = (request: DefinitionCopyRequest): FileEdit[] | string => {
   const { mode, name, definition, target, rewired, before } = request;
 
@@ -223,7 +214,7 @@ export const planDefinitionCopy = (request: DefinitionCopyRequest): FileEdit[] |
     const planned = planRewires(file, name);
 
     if (!planned) {
-      return l10n.t('The file changed since the graph was drawn');
+      return l10n.t('The file changed since it was read');
     }
     if (file.isCreated) {
       createdLines.set(file.uri, writeRewires(file.lines, planned));
@@ -254,9 +245,9 @@ export const planDefinitionCopy = (request: DefinitionCopyRequest): FileEdit[] |
 
       lines.splice(line, remove, ...insert);
     }
-    edits.push({ kind: 'create', uri: target.uri, lines: trimEnd(lines) });
+    edits.push({ kind: 'create', uri: target.uri, lines: trimTrailingEmptyLines(lines) });
   }
-  edits.push(...[...createdLines].map(([uri, lines]): FileEdit => ({ kind: 'create', uri, lines: trimEnd(lines) })));
+  edits.push(...[...createdLines].map(([uri, lines]): FileEdit => ({ kind: 'create', uri, lines: trimTrailingEmptyLines(lines) })));
   edits.push(...rewires.filter((each) => each !== merged));
   return findFileEditConflict(edits) ?? edits;
 };

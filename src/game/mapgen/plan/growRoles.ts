@@ -3,6 +3,8 @@ import { hashPoint } from '../noise';
 import type { Archetype, RegionRole, RoleRule } from '../archetypes/archetypeTypes';
 import type { RegionGraph } from './planRegions';
 import { l10n } from '../../../core/l10n';
+import { findRegionWay, getCentreDistance } from './findRegionWay';
+import { planCoast } from './planCoast';
 
 export interface SectorPlace {
   player: number;
@@ -25,6 +27,8 @@ export interface RolePlan {
 
 export interface RoleOptions {
   takeTurns?: boolean;
+  coastEdges?: number;
+  isWideSea?: (centre: WorldPoint) => boolean;
 }
 
 const BASE_LEAST_AREA = 900_000;
@@ -143,6 +147,13 @@ export const growRoles = (
   const rules = archetype.roles.filter((rule) => !rule.players || (players >= rule.players[0] && players <= rule.players[1]));
   const baseRule = rules.find((rule) => rule.role === 'base');
 
+  regions.forEach((region, at) => {
+    const orbit = options.isWideSea?.(region.centre) && !roles[at] ? getOrbit(at, -1) : undefined;
+
+    if (orbit && !orbit.some(([each]) => startRegions.includes(each))) {
+      assign(orbit, 'water');
+    }
+  });
   if (baseRule && starts.length) {
     const target = Math.max((baseRule.share[0] * total) / starts.length, BASE_LEAST_AREA / SAMPLE_AREA);
     const done = leaders.map((isLeader) => !isLeader);
@@ -221,6 +232,15 @@ export const growRoles = (
     }
     const share = rule.share[0] + (rule.share[1] - rule.share[0]) * (hashPoint(rules.indexOf(rule), 0x77, seed) / 0x100000000);
     const isOwned = rule.perPlayer !== undefined && starts.length > 0;
+
+    if (rule.shape === 'coast') {
+      const wide = roles.reduce((sum, role, region) => sum + (role === rule.role ? area(region) : 0), 0) / total;
+
+      for (const orbit of planCoast({ graph, roles, starts, startRegions, size: anchors.size, share: Math.max(0, share - wide), seed, mostEdges: options.coastEdges, getOrbit: (region) => getOrbit(region, -1) })) {
+        assign(orbit, rule.role);
+      }
+      continue;
+    }
     const growCluster = (player: number, target: number, isNextToOwn: boolean): number => {
       const cluster = new Set<number>();
       let grown = 0;
@@ -338,7 +358,6 @@ const planCourse = (
   getOrbit: (region: number, player: number) => [number, number][] | undefined,
 ): [number, number][][] => {
   const { regions, images } = graph;
-  const count = regions.length;
   const low = rule.depth?.[0] ?? 0.7;
   const isFree = (region: number) => !roles[region];
   const ends = regions
@@ -364,41 +383,17 @@ const planCourse = (
     if (middle < 0) {
       break;
     }
-    const cost = new Float64Array(count).fill(Infinity);
-    const previous = new Int32Array(count).fill(-1);
-    const settled = new Uint8Array(count);
+    const way = findRegionWay(
+      regions,
+      end,
+      (region) => region === middle,
+      (current, next) => (isFree(next) ? getCentreDistance(regions, current, next) * (1 + 6 * (1 - sectors[next].depth)) : Infinity),
+    );
 
-    cost[end] = 0;
-    for (;;) {
-      let current = -1;
-
-      for (let at = 0; at < count; at++) {
-        if (!settled[at] && cost[at] < Infinity && (current < 0 || cost[at] < cost[current])) {
-          current = at;
-        }
-      }
-      if (current < 0 || current === middle) {
-        break;
-      }
-      settled[current] = 1;
-      for (const next of regions[current].neighbours) {
-        if (!isFree(next)) {
-          continue;
-        }
-        const [ax, ay] = regions[current].centre;
-        const [bx, by] = regions[next].centre;
-        const step = Math.hypot(bx - ax, by - ay) * (1 + 6 * (1 - sectors[next].depth));
-
-        if (cost[current] + step < cost[next]) {
-          cost[next] = cost[current] + step;
-          previous[next] = current;
-        }
-      }
-    }
-    if (!Number.isFinite(cost[middle])) {
+    if (!way) {
       continue;
     }
-    for (let at = middle; at >= 0; at = previous[at]) {
+    for (const at of way.reverse()) {
       const orbit = getOrbit(at, -1);
 
       if (orbit) {
@@ -411,41 +406,19 @@ const planCourse = (
 
 const openCutWild = (graph: RegionGraph, roles: RegionRole[], owners: readonly number[], startRegions: readonly number[]): void => {
   const { regions, images } = graph;
-  const count = regions.length;
 
   startRegions.forEach((from, player) => {
     const targets = regions.map((_, at) => at).filter((at) => (roles[at] === 'expansion' && owners[at] === player) || roles[at] === 'contested');
 
     for (const target of targets) {
-      const cost = new Float64Array(count).fill(Infinity);
-      const previous = new Int32Array(count).fill(-1);
-      const settled = new Uint8Array(count);
+      const way = findRegionWay(
+        regions,
+        from,
+        (region) => region === target,
+        (current, next) => getCentreDistance(regions, current, next) * (roles[next] === 'wild' ? 50 : 1),
+      );
 
-      cost[from] = 0;
-      for (;;) {
-        let current = -1;
-
-        for (let at = 0; at < count; at++) {
-          if (!settled[at] && cost[at] < Infinity && (current < 0 || cost[at] < cost[current])) {
-            current = at;
-          }
-        }
-        if (current < 0 || current === target) {
-          break;
-        }
-        settled[current] = 1;
-        for (const next of regions[current].neighbours) {
-          const [ax, ay] = regions[current].centre;
-          const [bx, by] = regions[next].centre;
-          const step = Math.hypot(bx - ax, by - ay) * (roles[next] === 'wild' ? 50 : 1);
-
-          if (cost[current] + step < cost[next]) {
-            cost[next] = cost[current] + step;
-            previous[next] = current;
-          }
-        }
-      }
-      for (let at = target; at >= 0; at = previous[at]) {
+      for (const at of way ?? []) {
         if (roles[at] === 'wild') {
           for (const image of images[at]) {
             roles[image] = 'open';

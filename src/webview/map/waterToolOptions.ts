@@ -1,6 +1,7 @@
 import { DEFAULT_WAVE } from '../../formats/map/mapWaterEdit';
 import type { MapStandingWave, MapWaveSettings } from '../../formats/map/mapWater';
 import { element } from '../shared/element';
+import { createNumberOption } from './createToolOptionField';
 import { DEFAULT_RIVER_WIDTH } from './waterEdits';
 import { l10n } from '../../core/l10n';
 
@@ -34,26 +35,8 @@ export interface WaterToolOptions {
   takeWaveDefaults(first: MapStandingWave | undefined): void;
 }
 
-const createNumber = (label: string, title: string, min: number, max: number, read: () => number | undefined, write: (value: number | undefined) => void, placeholder = '') => {
-  const wrapper = element('label', undefined, 'tool-option');
-  const input = element('input');
-
-  input.type = 'number';
-  input.min = String(min);
-  input.max = String(max);
-  input.step = '1';
-  input.title = title;
-  input.placeholder = placeholder;
-  input.setAttribute('aria-label', label);
-  input.onchange = () => {
-    const value = Math.round(Number(input.value));
-
-    write(input.value.trim() === '' || !Number.isFinite(value) ? undefined : Math.min(Math.max(value, min), max));
-    input.value = read() === undefined ? '' : String(read());
-  };
-  wrapper.append(`${label} `, input);
-  return { wrapper, show: () => (input.value = read() === undefined ? '' : String(read())) };
-};
+const createNumber = (label: string, title: string, min: number, max: number, read: () => number | undefined, write: (value: number | undefined) => void, placeholder = '') =>
+  createNumberOption({ label, title, min, max, placeholder }, read, write);
 
 export const createWaterToolOptions = (onChange: () => void): WaterToolOptions => {
   const values: WaterToolValues = {

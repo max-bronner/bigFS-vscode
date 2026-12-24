@@ -1,7 +1,8 @@
 import type { PickRay } from '../../game/terrain/objectPick';
 import type { MoveAxis } from './moveAxis';
 import { snapDelta, snapToGrid } from './selectionEdits';
-import { getSegmentDistance, type WorldPoint } from './selectionShapes';
+import { getSegmentDistance } from '../../core/getSegmentDistance';
+import { type WorldPoint } from './selectionShapes';
 
 export type GizmoAxis = Exclude<MoveAxis, 'free'>;
 

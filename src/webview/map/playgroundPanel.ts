@@ -28,6 +28,7 @@ import type { KeptInstance } from './playgroundKeep';
 import { vscode } from './messaging';
 import type { ToolHandler } from './toolRouter';
 import { l10n } from '../../core/l10n';
+import { createColourPicker } from '../shared/createColourPicker';
 
 export interface PlaygroundView {
   open3d(): TerrainScene | undefined;
@@ -43,21 +44,19 @@ const TURN_STEP = Math.PI / 12;
 const TURN_ORDER_STEP = Math.PI / 2;
 const CLICK_SLOP = 5;
 const PICK_RADIUS = 28;
-const DEFAULT_CUSTOM_COLOUR = '#3a5bd0';
+const DEFAULT_CUSTOM_COLOUR = { red: 0x3a / 255, green: 0x5b / 255, blue: 0xd0 / 255, alpha: 1 };
 
 const readEntry = (dict: readonly DictEntryView[], key: string) =>
   dict.find((entry) => entry.key.toLowerCase() === key.toLowerCase())?.value.value;
 
 const toColour = (argb: number): Vec3 => [((argb >>> 16) & 255) / 255, ((argb >>> 8) & 255) / 255, (argb & 255) / 255];
 
-const parseHex = (hex: string): Vec3 => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as Vec3;
-
 export const createPlaygroundPanel = (container: HTMLElement, view: PlaygroundView) => {
   const section = element('div', undefined, 'playground');
   const palette = createPalette({ onArm: (entry) => arm(entry), onDrag: (entry, event) => drag(entry, event) });
   const fxPicker = createSearchPicker({ placeholder: l10n.t('FX list to fire'), label: l10n.t('Playground FX list') });
   const owner = element('select');
-  const custom = element('input');
+  const custom = createColourPicker({ value: DEFAULT_CUSTOM_COLOUR, label: l10n.t('The house colour of a custom player') });
   const fireButton = element('button', l10n.t({ message: 'Fire', comment: 'fire an effect' }));
   const hint = element('div', '', 'muted playground-hint');
   const list = element('div', undefined, 'playground-list');
@@ -71,10 +70,7 @@ export const createPlaygroundPanel = (container: HTMLElement, view: PlaygroundVi
 
   section.id = 'playground';
   owner.setAttribute('aria-label', l10n.t('Owning player'));
-  custom.type = 'color';
-  custom.value = DEFAULT_CUSTOM_COLOUR;
-  custom.title = l10n.t('The house colour of a custom player');
-  custom.hidden = true;
+  custom.element.hidden = true;
   fireButton.id = 'playgroundFire';
   fireButton.title = l10n.t('Then click the 3D view');
   clearButton.title = l10n.t('Remove everything placed on the playground');
@@ -90,7 +86,7 @@ export const createPlaygroundPanel = (container: HTMLElement, view: PlaygroundVi
 
   const playerControl = element('label', undefined, 'tool-option');
 
-  playerControl.append(l10n.t('Player '), owner, custom);
+  playerControl.append(l10n.t('Player '), owner, custom.element);
   section.append(
     element('div', l10n.t('Try objects and effects on this map. Nothing here is written to the map or saved.'), 'muted'),
     palette.element,
@@ -124,7 +120,9 @@ export const createPlaygroundPanel = (container: HTMLElement, view: PlaygroundVi
 
   const getHouseColour = (): Vec3 | null => {
     if (owner.value === 'custom') {
-      return parseHex(custom.value);
+      const { red, green, blue } = custom.value;
+
+      return [red, green, blue];
     }
     if (owner.value === '') {
       return null;
@@ -159,12 +157,12 @@ export const createPlaygroundPanel = (container: HTMLElement, view: PlaygroundVi
     );
     owner.value =
       isOwnerPicked && [...owner.options].some((option) => option.value === kept) ? kept : owner.options[0].value;
-    custom.hidden = owner.value !== 'custom';
+    custom.element.hidden = owner.value !== 'custom';
   };
 
   owner.onchange = () => {
     isOwnerPicked = true;
-    custom.hidden = owner.value !== 'custom';
+    custom.element.hidden = owner.value !== 'custom';
   };
 
   const getSelected = () => playground.instances.find((instance) => instance.id === playground.selected);

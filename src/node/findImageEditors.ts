@@ -17,9 +17,6 @@ export const IMAGE_EDITOR_NAMES: Readonly<Record<ImageEditorId, string>> = {
   krita: 'Krita',
   affinityPhoto: 'Affinity Photo',
 };
-
-export const DDS_EDITORS: readonly ImageEditorId[] = ['photoshop', 'gimp', 'paintdotnet'];
-
 const APP_PATHS: Readonly<Record<ImageEditorId, readonly string[]>> = {
   photoshop: ['Photoshop.exe'],
   gimp: ['gimp-3.exe', 'gimp-2.10.exe', 'gimp.exe'],

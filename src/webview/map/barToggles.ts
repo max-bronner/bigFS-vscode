@@ -1,7 +1,7 @@
 import { clampPanelWidth, getPanelPlacement, getWidthClass } from './barLayout';
 import type { LayoutStore, LayoutTarget, SidePanel, ViewKind, WidthClass } from './barLayout';
 
-export type SideTab = 'objects' | 'playground';
+export type SideTab = 'objects' | 'playground' | 'script';
 
 export interface PageLayout {
   readonly store: LayoutStore;
@@ -10,6 +10,8 @@ export interface PageLayout {
   toggle(target: LayoutTarget): void;
   closeDrawer(): void;
   showTab(tab: SideTab): void;
+  showPanel(panel: SidePanel): void;
+  holdPanels(): () => void;
 }
 
 const LABELLED_BAR = 900;
@@ -220,7 +222,8 @@ export const attachBarToggles = (
       }
       event.preventDefault();
 
-      const next = tabs[(tabs.indexOf(button) + 1) % tabs.length];
+      const shown = tabs.filter((tab) => !tab.hidden);
+      const next = shown[(shown.indexOf(button) + (event.key === 'ArrowRight' ? 1 : shown.length - 1)) % shown.length];
 
       showTab(next.dataset.tab as SideTab);
       onTabPick(next.dataset.tab as SideTab);
@@ -231,6 +234,21 @@ export const attachBarToggles = (
   apply();
   return {
     store,
+    showPanel(panel) {
+      if (getPlacement(panel) === 'none') {
+        toggle(panel);
+      }
+    },
+    holdPanels() {
+      const { info, objects } = store.layout;
+      const { windowKind, view } = store;
+
+      return () => {
+        store.setPanels({ info, objects }, windowKind, view);
+        store.closeDrawer();
+        apply();
+      };
+    },
     setView(view) {
       store.setView(view);
       apply();

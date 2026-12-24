@@ -1,6 +1,6 @@
 import type { ParticleDef } from '../../formats/particles/particleDef';
 import type { FxListDef } from '../../formats/particles/particleIni';
-import { STEP_HZ } from '../../formats/particles/particleSimulation';
+import { getNuggetDelayFrames, MAX_LIST_DEPTH, STEP_HZ } from '../../formats/particles/particleSimulation';
 import type { Vec3 } from '../../formats/w3d/w3dPose';
 import { pickPlayingClip, pickPlayingState } from './drawStates';
 import type { AbilityPlace, ObjectAbility } from './objectAbilities';
@@ -56,22 +56,48 @@ const MAX_EVENT_TIMES = 64;
 
 const isSameName = (a: string | undefined, b: string | undefined) => a?.toLowerCase() === b?.toLowerCase();
 
-const estimateSystemFrames = (sources: AbilityPlanSources, name: string, depth = 0): number => {
+const estimateSystemFrames = (
+  sources: AbilityPlanSources,
+  name: string,
+  depth = 0,
+  systemLife?: number,
+): number => {
   const def = sources.findSystem(name);
 
   if (!def || depth > MAX_SYSTEM_DEPTH) {
     return 0;
   }
 
+  const lifetime =
+    def.systemLifetime > 0 ? (systemLife && systemLife > 0 ? systemLife : def.systemLifetime) : OPEN_ENDED_FRAMES;
   const own =
     def.initialDelay.high +
-    (def.systemLifetime > 0 ? def.systemLifetime : OPEN_ENDED_FRAMES) +
+    lifetime +
     Math.max(def.lifetime.low, def.lifetime.high);
   const children = [def.perParticleSystem, def.slaveSystem].map((child) =>
     child ? estimateSystemFrames(sources, child, depth + 1) : 0,
   );
 
   return own + Math.max(0, ...children);
+};
+
+const estimateListFrames = (sources: AbilityPlanSources, name: string, listDepth = 0): number => {
+  const list = sources.findFxList(name);
+
+  if (!list || listDepth > MAX_LIST_DEPTH) {
+    return 0;
+  }
+  return Math.max(
+    0,
+    ...list.nuggets.map(
+      (nugget) =>
+        getNuggetDelayFrames(nugget.initialDelay.high) +
+        estimateSystemFrames(sources, nugget.system, 0, nugget.systemLife),
+    ),
+    ...list.effects.map((effect) =>
+      effect.fxList ? estimateListFrames(sources, effect.fxList, listDepth + 1) : 0,
+    ),
+  );
 };
 
 export const estimateEffectSeconds = (
@@ -81,12 +107,7 @@ export const estimateEffectSeconds = (
   if (kind === 'system') {
     return estimateSystemFrames(sources, name) / STEP_HZ;
   }
-  return Math.max(
-    0,
-    ...(sources.findFxList(name)?.nuggets ?? []).map(
-      (nugget) => nugget.initialDelay.high / 1000 + estimateSystemFrames(sources, nugget.system) / STEP_HZ,
-    ),
-  );
+  return estimateListFrames(sources, name) / STEP_HZ;
 };
 
 const listOwnEffects = (ability: ObjectAbility, replaced: ReadonlySet<number>): PlannedEffect[] =>

@@ -1,4 +1,4 @@
-export type ConverterKind = 'image' | 'upscale' | 'cursor' | 'video' | 'strings';
+export type ConverterKind = 'image' | 'upscale' | 'cursor' | 'video' | 'strings' | 'model';
 
 export const CONVERTER_FILE_TYPES: Record<ConverterKind, { extensions: readonly string[]; kind: string }> = {
   image: { extensions: ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tga', 'dds'], kind: 'images' },
@@ -9,4 +9,5 @@ export const CONVERTER_FILE_TYPES: Record<ConverterKind, { extensions: readonly 
     kind: 'videos or frames',
   },
   strings: { extensions: ['str', 'csf'], kind: 'string tables' },
+  model: { extensions: ['blend', 'glb', 'gltf', 'fbx', 'obj', 'dae'], kind: 'Blender, glTF, FBX, OBJ or Collada models' },
 };

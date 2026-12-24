@@ -2,7 +2,7 @@ import { l10n } from '../../core/l10n';
 
 export type W3dChunkNode =
   | { id: number; isContainer: true; children: W3dChunkNode[] }
-  | { id: number; isContainer: false; payload: Uint8Array };
+  | { id: number; isContainer: false; payload: Uint8Array; hasContainerBit?: true };
 
 export type W3dChunkTreeResult = { chunks: W3dChunkNode[] } | { error: string };
 
@@ -11,6 +11,7 @@ export const MAX_W3D_CHUNK_DEPTH = 32;
 const HEADER_SIZE = 8;
 const CONTAINER_BIT = 0x80000000;
 const SIZE_MASK = 0x7fffffff;
+const TEXT_WITH_CONTAINER_BIT = new Set([0x02e, 0x02f]);
 
 class MalformedChunksError extends Error {}
 
@@ -42,6 +43,11 @@ const readLevel = (bytes: Uint8Array, base: number, depth: number): W3dChunkNode
     }
     const content = bytes.subarray(start, start + size);
 
+    if (rawSize & CONTAINER_BIT && TEXT_WITH_CONTAINER_BIT.has(id)) {
+      chunks.push({ id, isContainer: false, payload: content, hasContainerBit: true });
+      cursor = start + size;
+      continue;
+    }
     chunks.push(
       rawSize & CONTAINER_BIT
         ? { id, isContainer: true, children: readLevel(content, base + start, depth + 1) }
@@ -78,7 +84,7 @@ const writeLevel = (chunks: readonly W3dChunkNode[], out: Uint8Array, view: Data
       throw new RangeError(l10n.t('W3D chunk 0x{0} holds {1} bytes, more than a chunk size can say', chunk.id.toString(16), size));
     }
     view.setUint32(at, chunk.id, true);
-    view.setUint32(at + 4, (size | (chunk.isContainer ? CONTAINER_BIT : 0)) >>> 0, true);
+    view.setUint32(at + 4, (size | (chunk.isContainer || chunk.hasContainerBit ? CONTAINER_BIT : 0)) >>> 0, true);
     at += HEADER_SIZE;
     if (chunk.isContainer) {
       at = writeLevel(chunk.children, out, view, at);

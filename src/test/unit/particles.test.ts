@@ -1,11 +1,12 @@
 import * as assert from 'assert';
 import { applyValueEdits, findNumericFields, computeValueEdits, prunePendingValues } from '../../formats/particles/particleValueEdits';
 import { findParticleDefinitions } from '../../formats/particles/particleDefinitions';
-import { readFxList, readParticleDef } from '../../formats/particles/particleIni';
+import { findStartedNames, readFxList, readParticleDef } from '../../formats/particles/particleIni';
 import { isSmudgeSystem } from '../../formats/particles/particleDef';
 import type { ParticleDef } from '../../formats/particles/particleDef';
 import { getEffectStateAt } from '../../formats/particles/fxEffects';
-import { computeAngleAwayFrom, ParticleWorld } from '../../formats/particles/particleSimulation';
+import { computeAngleAwayFrom, FIRE_BUDGET, ParticleWorld } from '../../formats/particles/particleSimulation';
+import type { FxListDef } from '../../formats/particles/particleIni';
 
 const BLOCK = `
 FXParticleSystem TestSparks ; a comment
@@ -96,6 +97,37 @@ const worldOf = (...defs: ParticleDef[]) =>
     findFxList: () => undefined,
   });
 
+const worldFrom = (text: string) => {
+  const definitions = definitionsOf(text);
+  const systems = definitions.filter((definition) => definition.keyword !== 'FXList').map(readParticleDef);
+  const lists = definitions.filter((definition) => definition.keyword === 'FXList').map(readFxList);
+  const byName = <T extends { name: string }>(defs: T[], name: string) =>
+    defs.find((def) => def.name.toLowerCase() === name.toLowerCase());
+
+  return new ParticleWorld({
+    findSystem: (name) => byName(systems, name),
+    findFxList: (name) => byName(lists, name),
+  });
+};
+
+const countBurstFrames = (world: ParticleWorld, id: number, frames: number) => {
+  let bursts = 0;
+  let born = 0;
+
+  for (let frame = 0; frame < frames; frame++) {
+    world.step();
+
+    const system = world.find(id);
+    const young = system?.particles.filter((particle) => particle.age === 1).length ?? 0;
+
+    if (young > 0) {
+      bursts++;
+    }
+    born += young;
+  }
+  return { bursts, born };
+};
+
 suite('Particle systems', () => {
   test('the block form reads its modules', () => {
     const [sparks, slave] = definitionsOf(BLOCK);
@@ -168,10 +200,80 @@ suite('Particle systems', () => {
         ['TestFlat', 2, [0, 0, 0], 0],
       ],
     );
-    assert.deepStrictEqual(list.sounds, [
-      { name: 'SomeSound', module: 1, initialDelay: { low: 0, high: 0 } },
-    ]);
+    assert.deepStrictEqual(list.sounds, [{ name: 'SomeSound', module: 1 }]);
     assert.deepStrictEqual(list.effects, []);
+  });
+
+  test('an FX list keeps its nuggets in file order across kinds', () => {
+    const list = readFxList(
+      definitionsOf(`
+FXList FX_Order
+  Sound
+    Name = First
+  End
+  ParticleSystem
+    Name = Second
+    SystemLife = 60
+  End
+  ViewShake
+    Type = NORMAL
+    StopIfNuggetPlayed = Yes
+  End
+  ParticleSystem
+    Name = Fourth
+  End
+End
+`)[0],
+    );
+
+    assert.deepStrictEqual(
+      list.entries.map((entry) => [entry.kind, entry.module, entry.stopsList]),
+      [
+        ['sound', 0, false],
+        ['particleSystem', 1, false],
+        ['effect', 2, true],
+        ['particleSystem', 3, false],
+      ],
+    );
+    assert.strictEqual(list.nuggets[0].systemLife, 60);
+    assert.strictEqual(list.nuggets[1].systemLife, undefined);
+  });
+
+  test('a nugget with no Name stays in the list and still stops it', () => {
+    const world = worldFrom(`
+FXParticleSystem TestPuff
+  System
+    Lifetime = 5 5
+    BurstCount = 1 1
+  End
+End
+
+FXList FX_Nameless
+  ParticleSystem
+    StopIfNuggetPlayed = Yes
+  End
+  ParticleSystem
+    Name = TestPuff
+  End
+End
+`);
+
+    assert.deepStrictEqual(world.fire('FX_Nameless', [0, 0, 0]), []);
+  });
+
+  test('an FX list run at a bone is a list it starts', () => {
+    const list = readFxList(
+      definitionsOf(`
+FXList FX_Outer
+  FXListAtBonePos
+    FX = FX_Inner
+    BoneName = STAFF
+  End
+End
+`)[0],
+    );
+
+    assert.deepStrictEqual(findStartedNames(list).fxLists, ['FX_Inner']);
   });
 
   test('an FX list reads its other nuggets as effects, approximated or listed', () => {
@@ -212,10 +314,10 @@ End
       list.effects.map((effect) => [
         effect.slot,
         effect.approximation?.type,
-        effect.initialDelay.low,
+        effect.delayFrames,
       ]),
       [
-        ['LightPulse', 'flash', 200],
+        ['LightPulse', 'flash', 0],
         ['ViewShake', 'shake', 0],
         ['CameraShakerVolume', 'shake', 0],
         ['TerrainScorch', 'scorch', 0],
@@ -228,6 +330,7 @@ End
       color: [1, 128 / 255, 0],
       rise: 100,
       fall: 400,
+      radius: 80,
     });
     assert.deepStrictEqual(list.effects[2].approximation, {
       type: 'shake',
@@ -237,8 +340,8 @@ End
     assert.strictEqual(list.effects[4].detail, 'FX FX_Inner, BoneName MUZZLE');
   });
 
-  test('approximated effects show only between their delay and their end', () => {
-    const [flash, shake, scorch] = readFxList(
+  test('approximated effects show from the frame their list fires until their end', () => {
+    const effects = readFxList(
       definitionsOf(`
 FXList FX_Timed
   LightPulse
@@ -249,23 +352,15 @@ FXList FX_Timed
   End
   ViewShake
     Type = NORMAL
-    InitialDelay = 1000
   End
   TerrainScorch
     Radius = 30
-    InitialDelay = 1000
   End
 End
 `)[0],
-    ).effects.map((effect) => [effect]);
-    const effects = [flash[0], shake[0], scorch[0]];
+    ).effects;
 
-    assert.deepStrictEqual(getEffectStateAt(effects, 29, 30), {
-      shake: 0,
-      scorches: [],
-    });
-
-    const peak = getEffectStateAt(effects, 33, 30);
+    const peak = getEffectStateAt(effects, 3, 30);
 
     assert.deepStrictEqual(peak.flash?.color, [0, 0, 1]);
     assert.ok(peak.flash!.alpha > 0.4);
@@ -276,7 +371,22 @@ End
       shake: 0,
       scorches: [30],
     });
-    assert.deepStrictEqual(getEffectStateAt(effects, 33, 30), peak);
+    assert.deepStrictEqual(getEffectStateAt(effects, 3, 30), peak);
+  });
+
+  test("a DynamicDecal waits its StartingDelay in the game's 30 Hz frames, truncated", () => {
+    const [decal] = readFxList(
+      definitionsOf(`
+FXList FX_Decal
+  DynamicDecal
+    DecalName = test_decal.tga
+    StartingDelay = 1010
+  End
+End
+`)[0],
+    ).effects;
+
+    assert.strictEqual(decal.delayFrames, 30);
   });
 
   test('a light pulse that writes no times still fades out', () => {
@@ -295,6 +405,7 @@ End
       color: [1, 1, 1],
       rise: 0,
       fall: 300,
+      radius: 100,
     });
     assert.ok(getEffectStateAt([pulse], 0, 30).flash);
     assert.strictEqual(getEffectStateAt([pulse], 15, 30).flash, undefined);
@@ -410,6 +521,38 @@ suite('Particle simulation', () => {
     assert.strictEqual(radiusAfter(cylinder(1, -1), 3), 0.1);
   });
 
+  test('key: a system turned with its object is born round it and leaves it turned', () => {
+    const line = (turn: number) => {
+      const world = worldFrom(`FXParticleSystem Line
+  System
+    Lifetime = 9 9
+    BurstCount = 6 6
+    BurstDelay = 1 1
+  End
+  EmissionVelocity = OrthoEmissionVelocity
+    X = 0 0
+    Y = -2 -2
+    Z = 0 0
+  End
+  EmissionVolume = LineEmissionVolume
+    StartPoint = X:-50 Y:0 Z:0
+    EndPoint = X:50 Y:0 Z:0
+  End
+End
+`);
+      const id = world.spawn('Line', [0, 0, 0])!;
+
+      world.setTurn(id, turn);
+      world.step();
+      return world.find(id)!.particles.map(({ position }) => position);
+    };
+    const turned = line(Math.PI / 2);
+
+    assert.ok(line(0).some(([x]) => Math.abs(x) > 5) && line(0).every(([, y]) => y <= 0 && y > -5));
+    assert.ok(turned.some(([, y]) => Math.abs(y) > 5), 'along the object, not the world');
+    assert.ok(turned.every(([x]) => x >= -1e-6 && x < 5), 'off its own side');
+  });
+
   test('bursts on its delay, keys alpha by snapping and dies on time', () => {
     const world = worldOf(sparks, slave);
     const id = world.spawn('TestSparks', [0, 0, 0])!;
@@ -437,5 +580,254 @@ suite('Particle simulation', () => {
       world.step();
     }
     assert.ok(system().particles.every((particle) => particle.age < 10));
+  });
+
+  const ONE_SHOT = `
+FXParticleSystem TestOneShot
+  System
+    IsOneShot = Yes
+    Lifetime = 50 50
+    SystemLifetime = 3
+    BurstCount = 2 2
+  End
+End
+
+FXParticleSystem TestHeldOneShot
+  System
+    IsOneShot = Yes
+    Lifetime = 50 50
+    SystemLifetime = 10
+    BurstCount = 2 2
+    BurstDelay = 4 4
+  End
+End
+
+FXParticleSystem TestFractionalDelay
+  System
+    Lifetime = 50 50
+    SystemLifetime = 6
+    BurstCount = 1 1
+    BurstDelay = 1.5 1.5
+  End
+End
+`;
+
+  test('a one-shot with no burst delay keeps bursting until its system lifetime ends', () => {
+    const world = worldFrom(ONE_SHOT);
+    const id = world.spawn('TestOneShot', [0, 0, 0])!;
+
+    assert.deepStrictEqual(countBurstFrames(world, id, 10), { bursts: 3, born: 6 });
+  });
+
+  test('a one-shot with a burst delay bursts once, its countdown held', () => {
+    const world = worldFrom(ONE_SHOT);
+    const id = world.spawn('TestHeldOneShot', [0, 0, 0])!;
+
+    assert.deepStrictEqual(countBurstFrames(world, id, 12), { bursts: 1, born: 2 });
+  });
+
+  test('a burst delay is truncated after the roll', () => {
+    const world = worldFrom(ONE_SHOT);
+    const id = world.spawn('TestFractionalDelay', [0, 0, 0])!;
+
+    assert.strictEqual(countBurstFrames(world, id, 6).bursts, 3);
+  });
+
+  const LISTS = `
+FXParticleSystem TestPuff
+  System
+    Lifetime = 50 50
+    SystemLifetime = 30
+    BurstCount = 1 1
+  End
+End
+
+FXParticleSystem TestForever
+  System
+    Lifetime = 50 50
+    BurstCount = 1 1
+  End
+End
+
+FXList FX_Delayed
+  ParticleSystem
+    Name = TestPuff
+    InitialDelay = 1000
+  End
+End
+
+FXList FX_Lived
+  ParticleSystem
+    Name = TestPuff
+    SystemLife = 60
+  End
+  ParticleSystem
+    Name = TestForever
+    SystemLife = 60
+  End
+End
+
+FXList FX_Inner
+  ParticleSystem
+    Name = TestPuff
+  End
+End
+
+FXList FX_AtBone
+  FXListAtBonePos
+    FX = FX_Inner
+    BoneName = STAFF
+  End
+End
+
+FXList FX_Stopping
+  ParticleSystem
+    Name = TestPuff
+  End
+  Sound
+    Name = Played
+    StopIfNuggetPlayed = Yes
+  End
+  ParticleSystem
+    Name = TestForever
+  End
+End
+`;
+
+  test("a nugget's InitialDelay counts five frames a second, as the game converts it", () => {
+    const world = worldFrom(LISTS);
+    const [id] = world.fire('FX_Delayed', [0, 0, 0]);
+
+    assert.strictEqual(world.find(id)!.delayLeft, 5);
+  });
+
+  test("a nugget's SystemLife replaces a finite system lifetime and leaves a forever one", () => {
+    const world = worldFrom(LISTS);
+    const [finite, forever] = world.fire('FX_Lived', [0, 0, 0]);
+
+    assert.strictEqual(world.find(finite)!.systemLifetime, 60);
+    assert.strictEqual(world.find(forever)!.systemLifetime, 0);
+  });
+
+  test('an FXListAtBonePos plays its nested list', () => {
+    const world = worldFrom(LISTS);
+
+    assert.deepStrictEqual(
+      world.fire('FX_AtBone', [0, 0, 0]).map((id) => world.find(id)!.name),
+      ['TestPuff'],
+    );
+  });
+
+  test('a nugget that stops the list ends the walk once it has played', () => {
+    const world = worldFrom(LISTS);
+
+    assert.deepStrictEqual(
+      world.fire('FX_Stopping', [0, 0, 0]).map((id) => world.find(id)!.name),
+      ['TestPuff'],
+    );
+  });
+
+  test("a terrain collision fires its list raised by the event's height offset", () => {
+    const world = worldFrom(`
+FXParticleSystem TestFaller
+  System
+    Lifetime = 50 50
+    SystemLifetime = 1
+    BurstCount = 1 1
+  End
+  Event = TerrainCollision
+    EventFX = FX_Hit
+    HeightOffset = 4 4
+    KillAfterEvent = Yes
+  End
+End
+
+FXParticleSystem TestHit
+  System
+    Lifetime = 5 5
+    SystemLifetime = 1
+    BurstCount = 1 1
+  End
+End
+
+FXList FX_Hit
+  ParticleSystem
+    Name = TestHit
+  End
+End
+`);
+
+    world.spawn('TestFaller', [0, 0, 1]);
+    world.step();
+
+    const hit = world.systems.find((system) => system.name === 'TestHit');
+
+    assert.strictEqual(hit?.origin[2], 5);
+  });
+
+  test('a muted nugget plays nothing and still stops the walk', () => {
+    const definitions = definitionsOf(LISTS);
+    const lists = definitions.filter((definition) => definition.keyword === 'FXList').map(readFxList);
+    const stopping = lists.find((list) => list.name === 'FX_Stopping')!;
+    const muted: FxListDef = {
+      ...stopping,
+      entries: stopping.entries.map((entry) => (entry.kind === 'sound' ? entry : { ...entry, isMuted: true })),
+    };
+    const world = new ParticleWorld({
+      findSystem: (name) =>
+        definitions.filter((definition) => definition.keyword !== 'FXList').map(readParticleDef).find((def) => def.name === name),
+      findFxList: () => muted,
+    });
+
+    assert.deepStrictEqual(world.fire('FX_Stopping', [0, 0, 0]), []);
+  });
+
+  test('a list running itself at a bone ends within the fire budget', () => {
+    const world = worldFrom(`
+FXParticleSystem TestPuff
+  System
+    Lifetime = 5 5
+    BurstCount = 1 1
+  End
+End
+
+FXList FX_Loop
+  ParticleSystem
+    Name = TestPuff
+    Count = 1000
+  End
+${'  FXListAtBonePos\n    FX = FX_Loop\n  End\n'.repeat(8)}End
+`);
+    const started = Date.now();
+    const ids = world.fire('FX_Loop', [0, 0, 0]);
+
+    assert.ok(ids.length <= FIRE_BUDGET.systems, `${ids.length} systems`);
+    assert.ok(Date.now() - started < 1000);
+  });
+
+  test('systems a nested list starts begin their own chain of systems', () => {
+    const world = worldFrom(`
+FXParticleSystem TestPuff
+  System
+    Lifetime = 5 5
+    BurstCount = 1 1
+  End
+End
+
+FXList FX_Inner
+  ParticleSystem
+    Name = TestPuff
+  End
+End
+
+FXList FX_Outer
+  FXListAtBonePos
+    FX = FX_Inner
+  End
+End
+`);
+    const [id] = world.fire('FX_Outer', [0, 0, 0]);
+
+    assert.strictEqual(world.find(id)!.depth, 0);
   });
 });

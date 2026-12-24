@@ -32,6 +32,7 @@ const TYPE_NOTES: Record<string, string> = {
   Percent: l10n.t('a percentage, written with a trailing `%`'),
   Real: l10n.t('a decimal number'),
   Ref: l10n.t('a name defined elsewhere'),
+  String: l10n.t('a word or text'),
   RefList: l10n.t('names defined elsewhere'),
 };
 
@@ -88,6 +89,18 @@ const describeKeyword = (
   }
 
   const note = TYPE_NOTES[engineField.type];
+  const typeNote = note ? ` — ${note}` : '';
+
+  if (engineField.source) {
+    text.appendMarkdown(
+      (engineField.source === 'custom'
+        ? l10n.t('\n\nCustom field, read as `{0}`{1}.', engineField.type, typeNote)
+        : l10n.t('\n\nAdded by {0}, read as `{1}`{2}.', engineField.source, engineField.type, typeNote)) +
+        (engineField.description ? `\n\n${engineField.description}` : ''),
+    );
+
+    return text;
+  }
 
   text.appendMarkdown(
     l10n.t('\n\nEngine defined, read as `{0}`{1}.', engineField.type, note ? ` — ${note}` : ''),

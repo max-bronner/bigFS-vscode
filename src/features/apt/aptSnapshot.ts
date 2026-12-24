@@ -1,9 +1,18 @@
 import { joinBytes } from '../../core/joinBytes';
 import { l10n } from '../../core/l10n';
+export interface PendingExport {
+  movie: string;
+  source: string;
+  target: string;
+  name: string;
+  character: number;
+}
+
 export interface AptSnapshot {
   apt: Uint8Array;
   constBytes: Uint8Array;
   files: Map<string, Uint8Array>;
+  pendingExports?: readonly PendingExport[];
 }
 
 export const packSnapshot = (snapshot: AptSnapshot): Uint8Array => {
@@ -21,6 +30,9 @@ export const packSnapshot = (snapshot: AptSnapshot): Uint8Array => {
   for (const [name, bytes] of snapshot.files) {
     blob(new TextEncoder().encode(name));
     blob(bytes);
+  }
+  if (snapshot.pendingExports?.length) {
+    blob(new TextEncoder().encode(JSON.stringify(snapshot.pendingExports)));
   }
 
   return joinBytes(parts);
@@ -55,7 +67,9 @@ export const unpackSnapshot = (bytes: Uint8Array): AptSnapshot => {
     files.set(new TextDecoder().decode(blob()), blob());
   }
 
-  return { apt, constBytes, files };
+  const pendingExports: PendingExport[] = at < bytes.length ? JSON.parse(new TextDecoder().decode(blob())) : [];
+
+  return { apt, constBytes, files, pendingExports };
 };
 
 export const pathsToRevert = (

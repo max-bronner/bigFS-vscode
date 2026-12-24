@@ -1,4 +1,4 @@
-import { FARM_SHARE, findStandingCell, getBuildableShare, labelRegions, type BuildRule } from '../../../formats/map/mapCheck';
+import { FARM_SHARE, findReachedRegions, getBuildableShare, labelRegions, type BuildRule } from '../../../formats/map/mapCheck';
 import { BORDER, CELL_SIZE, CLIFF, WET, type MapGround } from '../../../formats/map/mapGround';
 import type { WorldPoint } from '../layoutAnchors';
 
@@ -59,25 +59,7 @@ export const listFarmSpots = (input: FarmRoomInput): FarmRoom => {
   const isOpen = (c: number, r: number) => c >= 0 && r >= 0 && c < columns && r < rows && open[r * columns + c] === 1;
 
   const labels = labelRegions(ground);
-  const reached = new Set<number>();
-
-  for (const [x, y] of starts) {
-    const cell = findStandingCell(ground, x, y);
-
-    if (cell >= 0 && labels[cell]) {
-      reached.add(labels[cell]);
-    }
-  }
-  if (!reached.size) {
-    const sizes = new Map<number, number>();
-
-    labels.forEach((label) => label && sizes.set(label, (sizes.get(label) ?? 0) + 1));
-    const largest = [...sizes].sort((a, b) => b[1] - a[1])[0];
-
-    if (largest) {
-      reached.add(largest[0]);
-    }
-  }
+  const reached = findReachedRegions(ground, labels, starts);
 
   const [playX, playY] = [(ground.columns - 2 * ground.border) * CELL_SIZE, (ground.rows - 2 * ground.border) * CELL_SIZE];
   const candidates: { point: WorldPoint; order: number; region: { region: number; layer: number; owner: number } }[] = [];

@@ -1,10 +1,16 @@
-import type { FxListDef } from './particleIni';
+import type { FxListDef, FxNugget } from './particleIni';
 import type { ParticleDef, Range, Vec3, Volume } from './particleDef';
 
 export const STEP_HZ = 30;
 export const BATCH_LIMIT = 512;
 export const WORLD_LIMIT = 30_000;
 export const MAX_DEPTH = 4;
+export const MAX_LIST_DEPTH = 4;
+export const FIRE_BUDGET = { lists: 32, systems: 256 } as const;
+export const NUGGET_DELAY_FRAMES_PER_MS = 0.005;
+
+export const getNuggetDelayFrames = (milliseconds: number): number =>
+  Math.ceil(Math.max(0, milliseconds) * NUGGET_DELAY_FRAMES_PER_MS);
 const MIN_CYLINDER_RADIUS = 0.1;
 
 const MAX_SIZE_BONUS = 50;
@@ -51,8 +57,10 @@ export interface LiveSystem {
   name: string;
   origin: Vec3;
   previousOrigin: Vec3;
+  turn: number;
   delayLeft: number;
   burstLeft: number;
+  systemLifetime: number;
   age: number;
   isEmitting: boolean;
   driven: boolean;
@@ -319,6 +327,7 @@ export class ParticleWorld {
     delayFrames = 0,
     depth = 0,
     driven = false,
+    systemLife?: number,
   ): number | undefined {
     const def = this.source.findSystem(name);
 
@@ -340,10 +349,15 @@ export class ParticleWorld {
       name,
       origin: [...origin],
       previousOrigin: [...origin],
+      turn: 0,
       delayLeft: driven
         ? 0
         : Math.max(0, delayFrames) + this.random.rollRange(def.initialDelay),
       burstLeft: 0,
+      systemLifetime:
+        def.systemLifetime > 0 && systemLife !== undefined && systemLife > 0
+          ? systemLife
+          : def.systemLifetime,
       age: 0,
       isEmitting: true,
       driven,
@@ -363,33 +377,89 @@ export class ParticleWorld {
   }
 
   public fire(name: string, origin: Vec3, depth = 0): number[] {
+    const started: number[] = [];
+
+    this.fireList(name, origin, depth, 0, { lists: 0 }, started);
+    return started;
+  }
+
+  private fireList(
+    name: string,
+    origin: Vec3,
+    depth: number,
+    listDepth: number,
+    spent: { lists: number },
+    started: number[],
+  ): void {
     const list = this.source.findFxList(name);
 
-    if (!list || depth > MAX_DEPTH) {
-      return [];
+    if (!list || listDepth > MAX_LIST_DEPTH || spent.lists >= FIRE_BUDGET.lists) {
+      return;
     }
-    return list.nuggets.flatMap((nugget) =>
-      Array.from({ length: nugget.count }, () => {
-        const angle = this.random.nextUnit() * TWO_PI;
-        const radius = this.random.rollRange(nugget.radius);
-        const at: Vec3 = [
-          origin[0] + nugget.offset[0] + radius * Math.cos(angle),
-          origin[1] + nugget.offset[1] + radius * Math.sin(angle),
-          origin[2] + nugget.offset[2] + this.random.rollRange(nugget.height),
-        ];
-        const delay = Math.ceil(
-          (this.random.rollRange(nugget.initialDelay) * STEP_HZ) / 1000,
+    spent.lists++;
+    for (const entry of list.entries) {
+      if (entry.isMuted) {
+      } else if (entry.kind === 'particleSystem') {
+        started.push(
+          ...this.playNugget(
+            entry.nugget,
+            origin,
+            depth,
+            FIRE_BUDGET.systems - started.length,
+          ),
         );
+      } else if (entry.kind === 'effect' && entry.effect.fxList) {
+        this.fireList(entry.effect.fxList, origin, depth, listDepth + 1, spent, started);
+      }
+      if (entry.stopsList) {
+        break;
+      }
+    }
+  }
 
-        return this.spawn(nugget.system, at, delay, depth);
-      }).filter((id): id is number => id !== undefined),
-    );
+  private playNugget(
+    nugget: FxNugget,
+    origin: Vec3,
+    depth: number,
+    room: number,
+  ): number[] {
+    const delay: Range = {
+      low: getNuggetDelayFrames(nugget.initialDelay.low),
+      high: getNuggetDelayFrames(nugget.initialDelay.high),
+    };
+
+    return Array.from({ length: Math.max(0, Math.min(nugget.count, room)) }, () => {
+      const angle = this.random.nextUnit() * TWO_PI;
+      const radius = this.random.rollRange(nugget.radius);
+      const at: Vec3 = [
+        origin[0] + nugget.offset[0] + radius * Math.cos(angle),
+        origin[1] + nugget.offset[1] + radius * Math.sin(angle),
+        origin[2] + nugget.offset[2] + this.random.rollRange(nugget.height),
+      ];
+
+      return this.spawn(
+        nugget.system,
+        at,
+        Math.max(0, this.random.rollRange(delay)),
+        depth,
+        false,
+        nugget.systemLife,
+      );
+    }).filter((id): id is number => id !== undefined);
   }
 
   public find(id: number | undefined): LiveSystem | undefined {
     return id === undefined
       ? undefined
       : this.systems.find((system) => system.id === id);
+  }
+
+  public setTurn(id: number, turn: number): void {
+    const system = this.find(id);
+
+    if (system) {
+      system.turn = turn;
+    }
   }
 
   public setOrigin(id: number, origin: Vec3): void {
@@ -438,7 +508,7 @@ export class ParticleWorld {
       system.delayLeft -= 1;
       return true;
     }
-    if (def.systemLifetime > 0 && system.age >= def.systemLifetime) {
+    if (system.systemLifetime > 0 && system.age >= system.systemLifetime) {
       system.isEmitting = false;
     }
     if (system.driven && !this.find(this.masterOf(system))) {
@@ -447,7 +517,9 @@ export class ParticleWorld {
 
     if (system.isEmitting && !system.driven) {
       if (system.burstLeft > 0) {
-        system.burstLeft -= 1;
+        if (!def.oneShot) {
+          system.burstLeft -= 1;
+        }
       } else {
         const count = Math.max(
           0,
@@ -477,10 +549,9 @@ export class ParticleWorld {
           }
           this.pushSlave(system, def, particle.position);
         }
-        system.burstLeft = Math.max(0, this.random.rollRange(def.burstDelay));
-        if (def.oneShot) {
-          system.isEmitting = false;
-        }
+        system.burstLeft = Math.trunc(
+          Math.max(0, this.random.rollRange(def.burstDelay)),
+        );
       }
     }
 
@@ -512,7 +583,11 @@ export class ParticleWorld {
       if (alive && def.event && !particle.hasCollided) {
         if (particle.position[2] <= def.event.heightOffset) {
           particle.hasCollided = true;
-          events.push(particle.position);
+          events.push([
+            particle.position[0],
+            particle.position[1],
+            particle.position[2] + def.event.heightOffset,
+          ]);
           if (def.event.killAfterEvent) {
             alive = false;
           }
@@ -564,6 +639,7 @@ export class ParticleWorld {
       moved,
       behind,
       system.cylinderRadius,
+      system.turn,
     );
 
     if (def.startSizeRate.low !== 0 || def.startSizeRate.high !== 0) {
@@ -594,15 +670,20 @@ export class ParticleWorld {
     moved: Vec3,
     behind: number,
     cylinderRadius: number,
+    turn: number,
   ): Particle {
     const random = this.random;
-    const local = rollVolumeOffset(
+    const own = rollVolumeOffset(
       def.volume.type === 'cylinder'
         ? { ...def.volume, radius: cylinderRadius }
         : def.volume,
       random,
     );
-    const velocity = rollBirthVelocity(def, local, random);
+    const [local, velocity] = [own, rollBirthVelocity(def, own, random)].map(([x, y, z]): Vec3 => [
+      Math.cos(turn) * x - Math.sin(turn) * y,
+      Math.sin(turn) * x + Math.cos(turn) * y,
+      z,
+    ]);
     const lifetime = Math.max(0, Math.round(random.rollRange(def.lifetime)));
     const alphaValues = def.alphas.map((key) => random.rollRange(key.value));
     const colorValues = def.colors.map((key) => [...key.rgb] as Vec3);

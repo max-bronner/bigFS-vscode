@@ -3,12 +3,10 @@ import { INPUT_PORT_TOP, NODE_WIDTH } from '../../game/objects/objectGraphLayout
 import type { Point } from '../../game/objects/objectGraphLayout';
 import { getNamespaceFamily } from './namespaceStyle';
 import { paintFamily } from './familyView';
-import { getWirePath } from './wirePath';
-import { SVG_NAMESPACE } from './pageState';
+import { SVG_NAMESPACE, getWirePath } from '../shared/plane/wirePath';
+import { createWireProbe } from '../shared/plane/wireProbe';
 import type { DrawnWire, PageContext } from './pageState';
-import type { Plane } from './plane';
-
-const WIRE_REACH = 6;
+import type { Plane } from '../shared/plane/plane';
 
 export interface WiresContext extends PageContext {
   plane: Plane;
@@ -16,9 +14,7 @@ export interface WiresContext extends PageContext {
 }
 
 export const createWires = ({ state, elements: { world, wireLayer }, plane, startWireDrag }: WiresContext) => {
-  const probe = document.createElementNS(SVG_NAMESPACE, 'path');
-
-  probe.setAttribute('class', 'wire-probe');
+  const probeWires = createWireProbe(wireLayer, plane);
 
   const viewSources = new WeakMap<DrawnWire, { wire: GraphWire; target?: GraphNode; port?: GraphPort }>();
 
@@ -91,28 +87,8 @@ export const createWires = ({ state, elements: { world, wireLayer }, plane, star
     }
   };
 
-  const findWireAt = (clientX: number, clientY: number): string | undefined => {
-    const point = plane.toPlane(clientX, clientY);
-    const reach = WIRE_REACH / plane.zoom;
-    const at = new DOMPoint(point.x, point.y);
-
-    if (probe.parentNode !== wireLayer) {
-      wireLayer.append(probe);
-    }
-    probe.style.strokeWidth = String(2 * reach);
-    for (const [id, { line }] of [...state.wireViews].reverse()) {
-      const box = line.getBBox();
-
-      if (point.x < box.x - reach || point.x > box.x + box.width + reach || point.y < box.y - reach || point.y > box.y + box.height + reach) {
-        continue;
-      }
-      probe.setAttribute('d', line.getAttribute('d') ?? '');
-      if (probe.isPointInStroke(at)) {
-        return id;
-      }
-    }
-    return undefined;
-  };
+  const findWireAt = (clientX: number, clientY: number): string | undefined =>
+    probeWires(clientX, clientY, [...state.wireViews].map(([id, { line }]) => [id, line] as const));
 
   const createWireView = (wire: GraphWire, kept?: DrawnWire) => {
     const target = state.views.get(wire.to)?.node;

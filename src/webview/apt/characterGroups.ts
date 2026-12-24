@@ -1,5 +1,5 @@
 import type { AptMovie, Character } from '../../formats/apt/aptMovie';
-import { TYPE_NAMES } from './describeCharacter';
+import { TYPE_NAMES } from './typeNames';
 import { formatCount } from '../../core/messages';
 import { l10n } from '../../core/l10n';
 
@@ -99,8 +99,8 @@ export const listCharacterRows = (
     };
   });
 
-export const matchesFilter = (row: CharacterRow, needle: string): boolean =>
+export const matchesFilter = (row: CharacterRow, needle: string, aliases: string[] = []): boolean =>
   !needle ||
-  `#${row.id} ${row.name} ${row.detail} ${KIND_TITLES[row.kind]} ${row.detail}:${row.name}`
+  `#${row.id} ${row.name} ${row.detail} ${KIND_TITLES[row.kind]} ${row.detail}:${row.name} ${aliases.join(' ')}`
     .toLowerCase()
     .includes(needle.toLowerCase());

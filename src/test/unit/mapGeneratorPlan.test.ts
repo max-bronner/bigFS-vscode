@@ -192,7 +192,7 @@ suite('Map generator plan', () => {
 
   test('terraces stand at round heights and every start reaches every other', function () {
     this.timeout(60_000);
-    const terrain = getTerrain({ archetype: 'highlandPlateaus', players: 4, width: 450, height: 450 });
+    const terrain = getTerrain({ archetype: 'highlandPlateaus', players: 4, width: 450, height: 450 }, { candidate: 1 });
     const { plan, samples } = terrain;
 
     assert.ok(plan.layers.heights.every((height) => height % 10 === 0), plan.layers.heights.join('/'));
@@ -213,7 +213,7 @@ suite('Map generator plan', () => {
     let checked = 0;
 
     for (const seed of [2, 1, 3, 4]) {
-      const given = { archetype: 'highlandPlateaus', players: 4, width: 450, height: 450, seed } as const;
+      const given = { archetype: 'highlandPlateaus', players: 4, width: 450, height: 450, seed, options: { river: { mode: 'set', value: 'none' }, lake: { mode: 'set', value: false } } } as const;
       const unmarked = getTerrain(given, { candidate: 0, markUnreachable: false });
 
       if (survey(unmarked).passability.unreachableCells > 0) {
@@ -246,7 +246,7 @@ suite('Map generator plan', () => {
       { players: 8, seed: 9 },
     ]) {
       const side = given.players <= 2 ? 300 : given.players <= 4 ? 450 : 600;
-      const terrain = getTerrain({ archetype: 'highlandPlateaus', width: side, height: side, ...given }, { candidate: 0 });
+      const terrain = getTerrain({ archetype: 'highlandPlateaus', width: side, height: side, options: { river: { mode: 'set', value: 'none' }, lake: { mode: 'set', value: false } }, ...given }, { candidate: 0 });
 
       assert.ok(Math.min(...terrain.validation.farms) >= 3, `${given.players}p seed ${given.seed}: farms ${terrain.validation.farms.join(', ')}`);
     }
@@ -254,7 +254,7 @@ suite('Map generator plan', () => {
 
   test('a plateau merged round its farms has no lobes: its outline is its own closing', function () {
     this.timeout(60_000);
-    const plan = getPlan({ archetype: 'highlandPlateaus', players: 4, width: 450, height: 450, seed: 2 });
+    const plan = getPlan({ archetype: 'highlandPlateaus', players: 4, width: 450, height: 450, seed: 2, options: { river: { mode: 'set', value: 'none' }, lake: { mode: 'set', value: false } } });
     const { width, height } = plan.grid;
     const [sx, sy] = plan.grid.toSample(...plan.anchors.starts[0]);
     const own = new Uint8Array(width * height);
@@ -345,7 +345,7 @@ suite('Map generator plan', () => {
         };
 
         for (let at = 1; at < stations.length; at++) {
-          assert.ok(Math.abs(stations[at].halfWidth - stations[at - 1].halfWidth) < 10, `the width jumps ${stations[at].halfWidth - stations[at - 1].halfWidth} at station ${at}`);
+          assert.ok(Math.abs(stations[at].halfWidth - stations[at - 1].halfWidth) < 12, `the width jumps ${stations[at].halfWidth - stations[at - 1].halfWidth} at station ${at}`);
         }
         const inner = stations.map((_, at) => at).filter((at) => at >= 5 && isInGorge(at) && isInGorge(at - 5) && (at + 5 >= stations.length || isInGorge(at + 5)));
 

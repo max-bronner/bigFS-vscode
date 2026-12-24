@@ -7,11 +7,12 @@ import { showObject } from './objectDetails';
 import { showRoadInspector } from './roadInspector';
 import { state } from './state';
 import { toWaterTarget } from './waterEdits';
-import { showWaterInspector } from './waterInspector';
+import { flushWaterEdit, showWaterInspector } from './waterInspector';
 
 export const showInspector = (actions: MapActions): void => {
   const lastId = [...state.selection].pop() ?? '';
 
+  flushWaterEdit(lastId);
   renderKeepingFocus(objectDetails, lastId, () => renderInspector(actions, lastId));
 };
 
@@ -22,16 +23,15 @@ const renderInspector = (actions: MapActions, lastId: string): void => {
     showObject(actions);
     return;
   }
-  objectDetails.replaceChildren();
-  if (last.kind === 'area') {
-    showAreaInspector(objectDetails, last.index, actions);
-    return;
-  }
-
   const water = toWaterTarget(last.kind);
 
   if (water) {
     showWaterInspector(objectDetails, { target: water, index: last.index }, actions);
+    return;
+  }
+  objectDetails.replaceChildren();
+  if (last.kind === 'area') {
+    showAreaInspector(objectDetails, last.index, actions);
     return;
   }
   showRoadInspector(objectDetails, last.index, actions);

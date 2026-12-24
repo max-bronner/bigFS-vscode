@@ -1,6 +1,7 @@
 import { DEFAULT_SCATTER_OPTIONS, SCATTER_BOUNDS } from '../../game/mapbrush/mapBrush';
 import type { ScatterOptions, MapBrush } from '../../game/mapbrush/mapBrush';
 import { element } from '../shared/element';
+import { createNumberOption } from './createToolOptionField';
 import { DEFAULT_BRUSH } from './brush/brushCore';
 import type { BrushSettings } from './brush/brushCore';
 import { l10n } from '../../core/l10n';
@@ -21,27 +22,8 @@ export interface ScatterToolOptions {
   showCount(text: string): void;
 }
 
-const createNumberField = (label: string, title: string, bounds: { min: number; max: number }, step: number, read: () => number, write: (value: number) => void, suffix = '') => {
-  const wrapper = element('label', undefined, 'tool-option');
-  const input = element('input');
-
-  input.type = 'number';
-  input.min = String(bounds.min);
-  input.max = String(bounds.max);
-  input.step = String(step);
-  input.title = title;
-  input.setAttribute('aria-label', label);
-  input.onchange = () => {
-    const value = Number(input.value);
-
-    if (Number.isFinite(value)) {
-      write(Math.min(Math.max(value, bounds.min), bounds.max));
-    }
-    input.value = String(read());
-  };
-  wrapper.append(`${label} `, input, ...(suffix ? [suffix] : []));
-  return { wrapper, show: () => (input.value = String(read())) };
-};
+const createNumberField = (label: string, title: string, bounds: { min: number; max: number }, step: number, read: () => number, write: (value: number) => void, suffix = '') =>
+  createNumberOption({ label, title, ...bounds, step, suffix }, read, write);
 
 export const createScatterToolOptions = (
   onChange: (mapBrush: MapBrush | undefined) => void,

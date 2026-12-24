@@ -22,6 +22,16 @@ export const addFrameItem = (
   frame: number,
   record: number[],
 ): void => {
+  appendFrameItem(image, movie, timeline, frame, () => image.appendWords(record));
+};
+
+export const appendFrameItem = (
+  image: AptImage,
+  movie: AptMovie,
+  timeline: number,
+  frame: number,
+  write: () => number,
+): void => {
   const { countAt, pointerAt } = getTimelineFields(movie, timeline);
   const frameCount = image.u32(countAt);
 
@@ -33,7 +43,7 @@ export const addFrameItem = (
   const itemCount = image.u32(frameAt);
   const items = image.growArray(frameAt + 4, itemCount, 1);
 
-  image.setU32(items + itemCount * 4, image.appendWords(record));
+  image.setU32(items + itemCount * 4, write());
   image.setU32(frameAt, itemCount + 1);
 };
 

@@ -1,3 +1,4 @@
+import { listenForSketchBoardKeys } from './sketchBoard';
 import type { MapCliffRecord, MapTextureClass } from '../../formats/map/mapBlendTiles';
 import { getMapCliffClass } from '../../game/terrain/cellCliff';
 import { createTileLayout } from '../../game/terrain/tileLayout';
@@ -9,29 +10,35 @@ import { cancelDrag, getSelectTargetAt2d, listenToCanvas, takeAxisKey2d, viewpor
 import { buildRelief, draw, project, setToolPainter } from './draw';
 import { canvas } from './elements';
 import { showInfo } from './infoPanel';
+import { createScriptsTool } from './scripts/scriptsTool';
+import { openMenu } from '../shared/popupMenu';
+import { paintScriptPicture } from './scripts/scriptHighlights';
+import { setScriptOpener } from './scriptReferences';
 import { getBuildRules, getMapCheckReport, getRoadLimits, noteTerrainChanged, noteTerrainTexture, receiveCheckFacts, showMapCheckChip } from './mapCheckView';
 import { isOnControl, isTyping } from './mapKeys';
-import { getOwner, isStart, isWaypoint } from './mapModel';
+import { getObjectName, getOwner, isStart, isWaypoint } from './mapModel';
 import { describeSelection, getLastSelected, listSelected, parseThingId, pruneSelection, toAreaId, toObjectId } from './mapSelection';
 import type { MapThingId } from './mapSelection';
 import { fitToolToView, formatToolTitle, getTool, getToolTab, isToolShown } from './mapTools';
 import type { MapToolId, ToolContext } from './mapTools';
-import { READ_ONLY_NOTICE, awaitedEdits, vscode } from './messaging';
+import { READ_ONLY_NOTICE, awaitedEdits, sendEdit, vscode } from './messaging';
 import { setMode, watchMode } from './modes';
 import { setTemplateNames } from './objectDetails';
 import { showInspector } from './inspector';
+import { receiveWaterChoices } from './waterInspector';
 import { createOutliner } from './outliner';
 import { getThingCentre } from './outlinerModel';
 import { pairRoadSegments } from '../../game/terrain/roadMesh';
 import { RENAME_FIELD_CLASS } from './renameField';
 import { deleteSelected, runSelectKey, settlePendingAdditions } from './objectEdits';
 import { info, objectDetails, objectList } from './elements';
-import type { MapToPage, PlaygroundRequest } from './protocol';
+import type { MapToPage, PlaygroundRequest, TerrainView } from './protocol';
 import { state } from './state';
 import { announce } from './statusRegion';
 import { createToolRouter, getPageKeyAction } from './toolRouter';
 import type { ToolHandler } from './toolRouter';
 import { createToolStrip } from './toolStrip';
+import { closeOptionMenu, isInOpenOptionMenu } from '../shared/createOptionMenu';
 import { createSelectOptions } from './selectOptions';
 import { createSelectTool3d } from './selectTool3d';
 import { createAddToMapRow } from './addToMap';
@@ -56,6 +63,7 @@ import { createAreaTool } from './areaTool';
 import { createWaypointTool } from './waypointTool';
 import { createMapOverlays3d } from './mapOverlays3d';
 import { pickArea, readPickSource } from './toolViewport';
+import type { ToolViewport } from './toolViewport';
 import { buildLinkToggle } from './waypointEdits';
 import { paintAreaTool, paintLinkDrag, type GroundProjection, type TraceLine } from './editPaint';
 import type { CheckMenuItem } from './checkMenu';
@@ -106,11 +114,11 @@ import { createBrushesSection } from './brushesSection';
 import { createCatalogueSection } from './catalogueSection';
 import { captureFromPage, getSelectionArea } from './brushCapture';
 import { createModelThumbnails } from './modelThumbnails';
-import { createTextureThumbnails } from './textureThumbnails';
+import { createTextureThumbnails } from '../shared/textureThumbnails';
 import { createTextureImportDialog } from './textureImportDialog';
 import { createThumbnailSlots } from './thumbnailSlots';
 import { createPalettePanel } from './palettePanel';
-import { createHoverPreview } from './pickerPopup';
+import { createHoverPreview } from '../shared/pickerPopup';
 import { createTemplatePicker } from './templatePicker';
 import type { MapPalette, PaletteEntry } from '../../game/mapbrush/mapPalette';
 import { attachGhostPass, paintGhost2d } from './brush/scatterGhost';
@@ -121,6 +129,7 @@ import { createWaterTool, getWaterHint } from './waterTool';
 import { createWaterToolOptions } from './waterToolOptions';
 import { paintRiverOutlines, paintWater2d, paintWaterBorders, paintWaterTool } from './waterPaint';
 import { createWaterSelect, WATER_SELECT_HINT } from './waterSelect';
+import * as hints from './toolHints';
 import { listOutlinedRivers, listSelectedWater, listWaterOutlines, toWaterId } from './waterEdits';
 import { createRoadTool, getRoadHint } from './roadTool';
 import { createRoadToolOptions } from './roadToolOptions';
@@ -129,22 +138,6 @@ import { listRoadSegments } from './roadEdits';
 import { setRoadInspectorSources } from './roadInspector';
 import { l10n } from '../../core/l10n';
 
-const SELECT_HINT = l10n.t('Click to select · drag a box to select many · Shift adds · Ctrl toggles');
-const SELECTED_HINT = l10n.t('Drag to move, an arrow or X / Y / Z while dragging keep to an axis · drag the ring to turn · [ ] turn 15° · Delete removes · Insert duplicates · . frames');
-const WAYPOINT_HINT = l10n.t('Click to place a waypoint · drag from one waypoint to another to link · Shift+click places a linked chain · Esc stops');
-const AREA_DRAW_HINT = l10n.t('Click to add points · click the first point or press Enter to finish · Backspace removes the last · Esc cancels');
-const AREA_EDIT_HINT = l10n.t('Drag a point to move it · click an edge\'s midpoint to add one · Delete removes the point clicked last');
-const TERRAIN_HINT = l10n.t('Drag to paint · [ ] size · Shift+[ ] strength · Shift inverts · I picks · K overlay · Esc cancels the stroke');
-const RAMP_HINT = l10n.t('Drag from the foot of the ramp to its top · [ ] width · K overlay · Esc cancels');
-const TEXTURE_HINT = l10n.t('Drag to paint the texture with a hard edge · [ ] size · I picks the texture under the pointer · Esc cancels the stroke');
-const BRUSH_TEXTURE_HINT = l10n.t('Drag to paint the map brush\'s textures at this size and edge · [ ] size · I picks a texture under the pointer instead · Esc cancels the stroke');
-const CLIFF_FACE_HINT = l10n.t('Drag to lay cliff faces on the steep cells without one · Shift takes them away · [ ] size · K overlay · Esc cancels the stroke');
-const SOFTEN_EDGES_HINT = l10n.t('Drag to soften the hard texture edges under the brush, each cell keeping its texture · [ ] size · Esc cancels the stroke');
-const NO_CLIFF_FACE_HINT = l10n.t('Drag to take cliff faces away, leaving the cells their own texture stretched · Shift lays them · [ ] size · K overlay · Esc cancels the stroke');
-const CAPTURE_HINT = l10n.t('Drag a rectangle over the area to capture · Esc cancels');
-const SCATTER_HINT = l10n.t('Drag to paint the map brush · Shift+drag erases · [ ] size · Esc cancels the stroke');
-const PLAY_HINT = l10n.t('Try objects and effects on this map · nothing here is written to the map or saved');
-const READ_ONLY_HINT = l10n.t('Read-only map: part of a game install.');
 
 const fillList = (id: string, values: readonly string[]) => {
   document.getElementById(id)!.replaceChildren(
@@ -153,6 +146,8 @@ const fillList = (id: string, values: readonly string[]) => {
     ),
   );
 };
+
+listenForSketchBoardKeys();
 
 const stage = document.getElementById('stage')!;
 const view2dButton = document.getElementById('view2d') as HTMLButtonElement;
@@ -778,6 +773,26 @@ const hoverPreview = createHoverPreview();
 
 let createPreview: HTMLCanvasElement | undefined;
 
+let isViewLocked = false;
+
+const getViewLockReason = () => l10n.t('Generate the map first, or turn Generate terrain off, to switch between 2D and 3D');
+
+const lockViewSwitch = (isLocked: boolean) => {
+  if (isLocked === isViewLocked) {
+    return;
+  }
+  isViewLocked = isLocked;
+  for (const button of [view2dButton, view3dButton]) {
+    button.dataset.title ??= button.title;
+    button.title = isLocked ? getViewLockReason() : button.dataset.title;
+    button.setAttribute('aria-disabled', String(isLocked));
+  }
+  if (isLocked && (scene || open3d.isHeld)) {
+    show3d(false);
+    applyTool('create');
+  }
+};
+
 const createPanel = createCreatePanel({
   post: (message) => vscode.postMessage(message),
   createTexturePicker: (onPick) =>
@@ -813,7 +828,17 @@ const createPanel = createCreatePanel({
     shown?.removeAttribute('hidden');
     createPreview = shown ?? createPreview;
   },
+  showSketchBoard(board) {
+    const stage = document.getElementById('stage')!;
+
+    if (board && board.parentElement !== stage) {
+      stage.append(board);
+    }
+    board?.removeAttribute('hidden');
+    stage.querySelector('.sketch-board:not([hidden])')?.toggleAttribute('hidden', !board);
+  },
   getMapSize: () => state.heights && { width: state.heights.width, height: state.heights.height, border: state.heights.border },
+  lockViewSwitch,
   announce,
   workerSource: document.getElementById('createWorker')?.dataset.src,
   showCatalogue() {
@@ -933,7 +958,7 @@ const palettePanel = createPalettePanel({
   requestThumbnail: (template) => modelThumbnails.request(template),
   createThumbnail: (kind, name, size) => thumbnailSlots.create(kind, name, size),
   createTemplatePicker: (onPick) => createObjectPicker(onPick),
-  createTexturePicker: (onPick) => createTypePicker(onPick, l10n.t('Add texture…'), { importTextures, editTexture, newTexture }),
+  createTexturePicker: (onPick) => createTypePicker(onPick, l10n.t('Add texture'), { importTextures, editTexture, newTexture }),
   preview: hoverPreview,
 });
 
@@ -963,7 +988,7 @@ function createObjectPicker(onPick: (template: string) => void) {
       onPick,
       preview: hoverPreview,
     },
-    l10n.t('Add object…'),
+    l10n.t('Add object'),
   );
 }
 
@@ -1010,9 +1035,9 @@ const catalogueSection = createCatalogueSection({
         onPick,
         preview: hoverPreview,
       },
-      l10n.t('Add object…'),
+      l10n.t('Add object'),
     ),
-  createTexturePicker: (onPick) => createTypePicker(onPick, l10n.t('Add texture…')),
+  createTexturePicker: (onPick) => createTypePicker(onPick, l10n.t('Add texture')),
   getThumbnail: (template) => modelThumbnails.get(template),
   requestThumbnail: (template) => modelThumbnails.request(template),
   getTextureSwatch(name, colour) {
@@ -1098,10 +1123,14 @@ const showSceneObjects = () => {
   living.sync(state.map.objects);
 
   const views = living.getViews();
-  const hidden = views && new Set([...state.hideLockIndex.hiddenObjects, ...living.getHidden()]);
+  const elsewhere = [...(views ? living.getHidden() : []), ...scriptsTool.listTestPlaced()];
+  const hidden = elsewhere.length ? new Set([...state.hideLockIndex.hiddenObjects, ...elsewhere]) : state.hideLockIndex.hiddenObjects;
 
-  scene?.setObjects(views ?? state.map.objects, getLastSelected(state.selection, 'object'), getOwners(), hidden ?? state.hideLockIndex.hiddenObjects);
+  hiddenForTest = scriptsTool.listTestPlaced().join();
+  scene?.setObjects(views ?? state.map.objects, getLastSelected(state.selection, 'object'), getOwners(), hidden);
 };
+
+let hiddenForTest = '';
 
 const showStatus = (text: string, statistics?: string) => {
   terrainStatus.textContent = text;
@@ -1129,46 +1158,51 @@ const labelViews = () => {
   scene?.canvas.setAttribute('aria-label', l10n.t('3D map view. {0}. {1}. Press ? for the controls.', tool, describeToolSelection()));
 };
 
-const showHint = () => {
-  const isReadOnlyShown = state.readOnly && router.tool !== 'play' && !modeHint && !dragHint && !aidHint;
+const getToolHint = (): string => {
+  switch (router.tool) {
+    case 'play':
+      return [hints.PLAY_HINT, living.describe()].filter(Boolean).join(' · ');
+    case 'scatter':
+      return scatterTool.isCapturing() ? hints.CAPTURE_HINT : scatterCount || hints.SCATTER_HINT;
+    case 'terrain': {
+      const { subTool, texturePaintMode, mapBrushName } = terrainOptions.values;
 
-  hint.textContent = modeHint
-    ? modeHint
-    : aidHint
-      ? aidHint
-      : dragHint
-      ? dragHint
-      : isReadOnlyShown
-        ? READ_ONLY_HINT
-        : router.tool === 'play'
-          ? [PLAY_HINT, living.describe()].filter(Boolean).join(' · ')
-          : router.tool === 'scatter'
-            ? scatterTool.isCapturing()
-              ? CAPTURE_HINT
-              : scatterCount || SCATTER_HINT
-          : router.tool === 'terrain'
-            ? terrainOptions.values.subTool === 'ramp'
-              ? RAMP_HINT
-              : terrainOptions.values.subTool === 'texture'
-                ? { texture: terrainOptions.values.mapBrushName === undefined ? TEXTURE_HINT : BRUSH_TEXTURE_HINT, cliffFace: CLIFF_FACE_HINT, noCliffFace: NO_CLIFF_FACE_HINT }[terrainOptions.values.texturePaintMode]
-                : terrainOptions.values.subTool === 'softenEdges'
-                  ? SOFTEN_EDGES_HINT
-                  : TERRAIN_HINT
-            : router.tool === 'water'
-            ? getWaterHint(waterTool.picture, waterOptions.values.isPicking)
-            : router.tool === 'roads'
-            ? getRoadHint(roadTool.picture)
-            : router.tool === 'waypoints'
-            ? WAYPOINT_HINT
-            : router.tool === 'areas'
-              ? !areaTool.isDrawing() && areaTool.picture.handled !== undefined
-                ? AREA_EDIT_HINT
-                : AREA_DRAW_HINT
-              : waterSelect.picture
-                ? WATER_SELECT_HINT
-              : state.selection.size
-                ? SELECTED_HINT
-                : SELECT_HINT;
+      if (subTool === 'ramp') {
+        return hints.RAMP_HINT;
+      }
+      if (subTool === 'softenEdges') {
+        return hints.SOFTEN_EDGES_HINT;
+      }
+      if (subTool !== 'texture') {
+        return hints.TERRAIN_HINT;
+      }
+      return texturePaintMode === 'cliffFace'
+        ? hints.CLIFF_FACE_HINT
+        : texturePaintMode === 'noCliffFace'
+          ? hints.NO_CLIFF_FACE_HINT
+          : mapBrushName === undefined
+            ? hints.TEXTURE_HINT
+            : hints.BRUSH_TEXTURE_HINT;
+    }
+    case 'water':
+      return getWaterHint(waterTool.picture, waterOptions.values.isPicking);
+    case 'roads':
+      return getRoadHint(roadTool.picture);
+    case 'waypoints':
+      return hints.WAYPOINT_HINT;
+    case 'scripts':
+      return hints.SCRIPTS_HINT;
+    case 'areas':
+      return !areaTool.isDrawing() && areaTool.picture.handled !== undefined ? hints.AREA_EDIT_HINT : hints.AREA_DRAW_HINT;
+    default:
+      return waterSelect.picture ? WATER_SELECT_HINT : state.selection.size ? hints.SELECTED_HINT : hints.SELECT_HINT;
+  }
+};
+
+const showHint = () => {
+  const isReadOnlyShown = state.readOnly && router.tool !== 'play' && router.tool !== 'scripts' && !modeHint && !dragHint && !aidHint;
+
+  hint.textContent = modeHint || aidHint || dragHint || (isReadOnlyShown ? hints.READ_ONLY_HINT : getToolHint());
   copyButton.hidden = !isReadOnlyShown;
   if (isReadOnlyShown) {
     hint.after(copyButton);
@@ -1337,6 +1371,7 @@ const overlays = createMapOverlays3d({
     }
     paintRoadPicture(context, projectGround, trace);
     debugView.paint(context, projectGround, trace);
+    paintScripts(context, projectGround, trace);
   },
   getGroundLayer: () => {
     const pixels = terrainOverlay.pixels;
@@ -1427,6 +1462,15 @@ const editControls = createEditControls({
   },
 });
 
+const paintScripts = (context: CanvasRenderingContext2D, projectGround: GroundProjection, trace: TraceLine) => {
+  const picture = scriptsTool.getPicture();
+
+  if (picture) {
+    paintScriptPicture(context, picture, projectGround, trace);
+  }
+  scriptsTool.paintTest(context, projectGround);
+};
+
 setToolPainter({
   paint(context) {
     if (!state.hideLock.hiddenKinds.has('water')) {
@@ -1482,6 +1526,7 @@ setToolPainter({
       paintLinkDrag(context, project(from.x, from.y), project(link.to[0], link.to[1]), toggle?.label);
     }
     debugView.paint(context, project, (points) => points.map(([x, y]) => project(x, y)));
+    paintScripts(context, project, (points, isClosed) => [...points, ...(isClosed && points.length > 2 ? [points[0]] : [])].map(([x, y]) => project(x, y)));
     if (state.heights) {
       editAids.paint({
         context,
@@ -1526,7 +1571,10 @@ router.setHandler('terrain', '2d', markStrokes(terrainTool.handlerFor(viewport2d
 router.setHandler('scatter', '2d', markStrokes(scatterTool.handlerFor(viewport2d)));
 
 const showToolOptions = () => {
-  if (router.tool === 'play') {
+  closeOptionMenu();
+  if (router.tool === 'scripts') {
+    toolOptions.replaceChildren(scriptsTool.options);
+  } else if (router.tool === 'play') {
     toolOptions.replaceChildren(playgroundPanel.playerControl);
   } else if (router.tool === 'select' && !state.readOnly) {
     selectOptions.setView(scene ? '3d' : '2d');
@@ -1550,6 +1598,121 @@ const showToolOptions = () => {
   toolOptions.hidden = !toolOptions.childElementCount;
 };
 
+const listSelectedScriptThings = (): { kind: 'team' | 'unit' | 'area' | 'waypoint' | 'path'; name: string }[] => [
+  ...listSelected(state.selection, 'area').flatMap((index) => {
+    const area = state.map.triggerAreas[index];
+
+    return area ? [{ kind: 'area' as const, name: area.name }] : [];
+  }),
+  ...listSelected(state.selection, 'object').flatMap((index) => {
+    const object = state.map.objects[index];
+    const name = object ? getObjectName(object) : '';
+    const team = object ? getOwner(object).split('/').pop()! : '';
+
+    return [...(name ? [{ kind: isWaypoint(object) ? ('waypoint' as const) : ('unit' as const), name }] : []), ...(team ? [{ kind: 'team' as const, name: team }] : [])];
+  }),
+];
+
+const scriptsTool = createScriptsTool(document.getElementById('scriptDock')!, {
+  testDock: document.getElementById('testDock')!,
+  getMap: () => state.map,
+  isReadOnly: () => state.readOnly,
+  getSelectedThings: listSelectedScriptThings,
+  sendEdit,
+  setScripts(scripts) {
+    state.map = { ...state.map, scripts };
+  },
+  activate: () => applyTool('scripts'),
+  post: (message) => vscode.postMessage(message),
+  notify: showNotice,
+  goTo(x, y) {
+    scene?.flyToPoint(scene.getGroundPoint(x, y));
+  },
+  redraw() {
+    draw();
+    overlays.redraw();
+    if (scriptsTool.listTestPlaced().join() !== hiddenForTest) {
+      showSceneObjects();
+    }
+    scene?.requestDraw();
+  },
+  showPanel: (panel) => {
+    if (panel === 'info') {
+      showInfoTab(false);
+    } else {
+      layout.showTab('script');
+    }
+    layout.showPanel(panel);
+  },
+  postSound: (request) => vscode.postMessage(request),
+  announce,
+});
+document.getElementById('scriptsTab')!.append(scriptsTool.list);
+document.getElementById('scriptTab')!.append(scriptsTool.view);
+setScriptOpener((path) => {
+  applyTool('scripts');
+  scriptsTool.open(path);
+});
+
+const SCRIPT_CLICK_SLOP = 4;
+const SCRIPT_PICK_PIXELS = 10;
+
+const createScriptPicker = (viewport: ToolViewport): ToolHandler => {
+  let pressed: [number, number] | undefined;
+
+  return {
+    pointerdown(event) {
+      pressed = event.button === 0 ? [event.clientX, event.clientY] : undefined;
+    },
+    pointerup(event) {
+      const from = pressed;
+
+      pressed = undefined;
+      if (!from || Math.hypot(event.clientX - from[0], event.clientY - from[1]) > SCRIPT_CLICK_SLOP) {
+        return;
+      }
+
+      const at = viewport.toWorld(event.clientX, event.clientY);
+      const beside = viewport.toWorld(event.clientX + SCRIPT_PICK_PIXELS, event.clientY);
+
+      if (at) {
+        scriptsTool.pick(at[0], at[1], beside ? Math.hypot(beside[0] - at[0], beside[1] - at[1]) : SCRIPT_PICK_PIXELS);
+      }
+    },
+  };
+};
+router.setHandler('scripts', '2d', createScriptPicker(viewport2d));
+
+let rightPress: [number, number] | undefined;
+
+stage.addEventListener('contextmenu', (event) => event.preventDefault());
+stage.addEventListener('pointerdown', (event) => (rightPress = event.button === 2 ? [event.clientX, event.clientY] : undefined), true);
+stage.addEventListener(
+  'pointerup',
+  (event) => {
+    const from = rightPress;
+
+    rightPress = undefined;
+    if (!from || event.button !== 2 || Math.hypot(event.clientX - from[0], event.clientY - from[1]) > SCRIPT_CLICK_SLOP || (router.tool !== 'select' && router.tool !== 'scripts')) {
+      return;
+    }
+
+    const view = scene ? overlays.viewport : viewport2d;
+    const at = view?.toWorld(event.clientX, event.clientY);
+    const beside = view?.toWorld(event.clientX + SCRIPT_PICK_PIXELS, event.clientY);
+    if (at && router.tool === 'scripts' && scriptsTool.sendTestUnits(at[0], at[1])) {
+      return;
+    }
+
+    const entries = at ? scriptsTool.listMapEntries(at[0], at[1], beside ? Math.hypot(beside[0] - at[0], beside[1] - at[1]) : SCRIPT_PICK_PIXELS) : [];
+
+    if (entries.length) {
+      openMenu(entries, { x: event.clientX, y: event.clientY }, canvas);
+    }
+  },
+  true,
+);
+
 const toolStrip = createToolStrip((tool) => {
   applyTool(tool);
   announce(l10n.t('{0} tool', getTool(tool).label));
@@ -1566,7 +1729,8 @@ const applyTool = (next: MapToolId) => {
     layout.store.setTool(tool);
   }
   layout.showTab(getToolTab(tool));
-  info.hidden = tool === 'create';
+  showScriptsTool(tool === 'scripts');
+  info.hidden = tool === 'create' || (tool === 'scripts' && !isMapInfoTab);
   createPanel.setActive(tool === 'create');
   if (tool === 'create' && document.getElementById('infoPanel')!.hidden) {
     layout.toggle('info');
@@ -1614,11 +1778,66 @@ const applyTool = (next: MapToolId) => {
   scene?.requestDraw();
 };
 
+const infoTabs = document.getElementById('infoTabs')!;
+const scriptsTab = document.getElementById('scriptsTab')!;
+let isMapInfoTab = false;
+let restorePanels: (() => void) | undefined;
+
+const showInfoTab = (isInfo: boolean) => {
+  isMapInfoTab = isInfo;
+  for (const [id, isSelected] of [['tabInfo', isInfo], ['tabScripts', !isInfo]] as const) {
+    const button = document.getElementById(id) as HTMLButtonElement;
+
+    button.setAttribute('aria-selected', String(isSelected));
+    button.tabIndex = isSelected ? 0 : -1;
+  }
+  info.hidden = !isInfo;
+  scriptsTab.hidden = isInfo;
+};
+
+for (const [id, other, isInfo] of [['tabInfo', 'tabScripts', true], ['tabScripts', 'tabInfo', false]] as const) {
+  const button = document.getElementById(id)!;
+
+  button.onclick = () => showInfoTab(isInfo);
+  button.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      showInfoTab(!isInfo);
+      document.getElementById(other)!.focus();
+    }
+  });
+}
+
+const showScriptsTool = (isOn: boolean) => {
+  infoTabs.hidden = !isOn;
+  document.getElementById('tabScript')!.hidden = !isOn;
+  scriptsTool.setActive(isOn);
+  if (scriptsTool.listTestPlaced().join() !== hiddenForTest) {
+    showSceneObjects();
+  }
+  if (!isOn) {
+    scriptsTab.hidden = true;
+    restorePanels?.();
+    restorePanels = undefined;
+    return;
+  }
+  if (!restorePanels) {
+    restorePanels = layout.holdPanels();
+    layout.showPanel('objects');
+    layout.showPanel('info');
+    showInfoTab(false);
+  }
+};
+
 let openCreateOnArrival = false;
 
 const open3d = createOpen3dRequest();
 
 const show3d = (isOn: boolean) => {
+  if (isOn && isViewLocked) {
+    showNotice(getViewLockReason());
+    return;
+  }
   lastView = scene?.getView() ?? lastView;
   selectTool3d.detach();
   overlays.detach();
@@ -1630,6 +1849,7 @@ const show3d = (isOn: boolean) => {
   router.setHandler('water', '3d', undefined);
   router.setHandler('terrain', '3d', undefined);
   router.setHandler('scatter', '3d', undefined);
+  router.setHandler('scripts', '3d', undefined);
   removeCursorPass?.();
   removeCursorPass = undefined;
   removeGhostPass?.();
@@ -1681,10 +1901,11 @@ const show3d = (isOn: boolean) => {
           canvas: shown.canvas,
           onChange: () => shown.requestDraw(),
           groundHeight: (x, y) => shown.getGroundPoint(x, y)[2],
-          isFrozen: () => shown.isPaused() || router.tool !== 'play',
+          isFrozen: () => shown.isPaused() || (router.tool !== 'play' && router.tool !== 'scripts'),
           isFaded: () => router.tool !== 'play',
           isHidden: () => !state.layers.playground,
-          listLiving: () => (state.layers.objects ? living.listDrawn() : []),
+          listLiving: () =>
+            state.layers.objects ? [...living.listDrawn(), ...scriptsTool.listTestModels((x, y) => shown.getGroundPoint(x, y)[2])] : [],
           advanceLiving: (now, seconds) => living.advance(now, seconds),
         });
         objectParticlePass = createObjectParticlePass({
@@ -1757,6 +1978,7 @@ const show3d = (isOn: boolean) => {
       router.setHandler('roads', '3d', roadTool.handlerFor(overlays.viewport));
       router.setHandler('terrain', '3d', markStrokes(terrainTool.handlerFor(overlays.viewport)));
       router.setHandler('scatter', '3d', markStrokes(scatterTool.handlerFor(overlays.viewport)));
+      router.setHandler('scripts', '3d', createScriptPicker(overlays.viewport));
     }
     router.listen(scene.canvas, '3d');
     scene.setPointerClaim((event) => router.claimsPointer('3d', event));
@@ -1798,11 +2020,15 @@ const addToMapRow = createAddToMapRow({
 
 document.getElementById('playgroundTab')!.prepend(addToMapRow.element);
 
-view2dButton.onclick = () => (scene || open3d.isHeld) && show3d(false);
+view2dButton.onclick = () => !isViewLocked && (scene || open3d.isHeld) && show3d(false);
 view3dButton.onclick = () => !scene && show3d(true);
 document.getElementById('viewSwitch')!.addEventListener('keydown', (event) => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
     event.preventDefault();
+    if (isViewLocked) {
+      showNotice(getViewLockReason());
+      return;
+    }
     show3d(!scene && !open3d.isHeld);
     (scene ? view3dButton : view2dButton).focus();
   }
@@ -1838,7 +2064,7 @@ const armStart = (player: number) => {
 };
 
 const showMapCheck = () => {
-  showInfo(actions.goToPoint, armStart);
+  showInfo(actions.goToPoint, armStart, () => applyTool('scripts'));
   document.querySelector('#info details.map-check')?.after(debugView.createSection());
   showMapCheckChip(mapCheckChip, getMapCheckReport());
 };
@@ -1858,12 +2084,15 @@ const refresh = () => {
   debugView.update();
   outliner.update(state.map);
   showInspector(actions);
+  scriptsTool.update();
   draw();
   showSceneObjects();
   overlays.invalidate();
   showHint();
   labelViews();
 };
+
+let waterPreviewFrame = 0;
 
 const actions: MapActions = {
   setSelection(selection) {
@@ -1900,6 +2129,14 @@ const actions: MapActions = {
     } else {
       announce(l10n.t('At {0}, {1}', Math.round(centre[0]), Math.round(centre[1])));
     }
+  },
+  previewWater() {
+    cancelAnimationFrame(waterPreviewFrame);
+    waterPreviewFrame = requestAnimationFrame(() => {
+      scene?.setWater();
+      draw();
+      overlays.invalidate();
+    });
   },
   goToPoint(x, y) {
     if (scene) {
@@ -2150,9 +2387,22 @@ const selectNone = () => {
 window.addEventListener(
   'keydown',
   (event) => {
+    if (isInOpenOptionMenu(event.target) || (event.target as Element).closest?.('.menu, .script-popover')) {
+      return;
+    }
     if (!isTyping() && (selectTool3d.takeAxisKey(event) || takeAxisKey2d(event))) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      return;
+    }
+
+    if (router.tool === 'scripts' && scriptsTool.keydown(event)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+
+    if (router.tool === 'scripts' && event.key !== 'Escape' && (event.ctrlKey || event.metaKey || event.altKey || event.key === 'Delete') && (event.target as Element).closest?.('.script-tree, .script-line')) {
       return;
     }
 
@@ -2185,7 +2435,7 @@ window.addEventListener(
     } else if (event.code === 'KeyK' && !event.repeat && !event.shiftKey) {
       toggleTerrainOverlay();
     } else if (event.key === 'Escape') {
-      if ((event.target as Element).closest?.('.check-menu, .rename-guard') || playgroundPanel.isDragging()) {
+      if ((event.target as Element).closest?.('.check-menu, .option-menu, .rename-guard') || playgroundPanel.isDragging()) {
         return;
       }
 
@@ -2247,7 +2497,7 @@ window.addEventListener(
 window.addEventListener(
   'keydown',
   (event) => {
-    if (isTyping() || state.readOnly || isOnControl(event.target)) {
+    if (isTyping() || state.readOnly || isOnControl(event.target) || isInOpenOptionMenu(event.target)) {
       return;
     }
 
@@ -2315,6 +2565,10 @@ const scheduleMapCheck = () => {
   mapCheckTimer = setTimeout(() => isMapShown && showMapCheck(), 250);
 };
 
+const describeWaterShape = ({ water, rivers, waves }: Pick<TerrainView, 'water' | 'rivers' | 'waves'>): string =>
+  JSON.stringify([water.map(({ height, points }) => [height, points]), rivers.map(({ height, lines }) => [height, lines]), waves.map(({ points }) => points)]);
+let waterShape = '';
+
 let isMapShown = false;
 const heldRequests: PlaygroundRequest[] = [];
 
@@ -2363,7 +2617,14 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
     brushesSection.setBrushes(mapBrushes, armedBrush);
     return;
   }
+  if (data.kind === 'scriptChoices') {
+    scriptsTool.setChoices(data.choices);
+    return;
+  }
   if (data.kind === 'clipboardText') {
+    if (scriptsTool.receiveClipboard(data.text)) {
+      return;
+    }
     editAids.receiveClipboard(data.text);
     return;
   }
@@ -2371,13 +2632,32 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
     layout.toggle(data.target);
     return;
   }
-  if (data.kind === 'createState' || data.kind === 'createMapCache' || data.kind === 'createGenerator' || data.kind === 'createPresets' || data.kind === 'createDone') {
+  if (data.kind === 'createState' || data.kind === 'createMapCache' || data.kind === 'createGenerator' || data.kind === 'createPresets' || data.kind === 'createDone' || data.kind === 'createSketchImage') {
     createPanel.receive(data);
     if (data.kind === 'createState' && data.isOpening) {
       openCreateOnArrival = true;
       if (isMapShown) {
         applyTool('create');
       }
+    }
+    return;
+  }
+  if (data.kind === 'scriptInfo') {
+    scriptsTool.setInfo(data);
+    return;
+  }
+  if (data.kind === 'openScripts') {
+    applyTool('scripts');
+    if (data.search) {
+      scriptsTool.find();
+    } else if (data.test) {
+      scriptsTool.toggleTest();
+    }
+    return;
+  }
+  if (data.kind === 'showScript') {
+    if (router.tool === 'scripts') {
+      scriptsTool.follow(data.path);
     }
     return;
   }
@@ -2397,7 +2677,24 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
     if (state.terrain) {
       Object.assign(state.terrain, { water: data.water, rivers: data.rivers, waves: data.waves });
       scene?.setWater();
-      debugView.update();
+
+      const shape = describeWaterShape(data);
+      const isMoved = shape !== waterShape;
+
+      waterShape = shape;
+      if (!data.views) {
+        debugView.update();
+        return;
+      }
+      Object.assign(state.map, data.views);
+      outliner.update(state.map);
+      showInspector(actions);
+      draw();
+      overlays.invalidate();
+      if (isMoved) {
+        debugView.update();
+        scheduleMapCheck();
+      }
     }
     return;
   }
@@ -2513,6 +2810,10 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
     scene?.receiveAsset(data);
     return;
   }
+  if (data.kind === 'waterChoices') {
+    receiveWaterChoices(data.choices);
+    return;
+  }
   if (data.kind === 'waterSettings') {
     scene?.receiveWaterSettings(data);
     return;
@@ -2553,6 +2854,7 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
       fillList('templates', data.templates);
       setTemplateNames(data.templates);
       playgroundPanel.setTemplates(data.templates);
+      window.dispatchEvent(new Event('bigfs-script-choices'));
     }
     if (data.fxLists) {
       playgroundPanel.setFxLists(data.fxLists);
@@ -2562,6 +2864,7 @@ window.addEventListener('message', ({ data }: MessageEvent<MapToPage>) => {
       state.heights = data.heights;
       state.relief = buildRelief(data.heights);
       state.terrain = data.terrain;
+      waterShape = data.terrain ? describeWaterShape(data.terrain) : '';
       waterOptions.takeWaveDefaults(data.terrain?.waves[0]);
       terrainOverlay.reset();
       terrainOverlay.update();

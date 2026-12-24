@@ -4,6 +4,32 @@ import { isDroppedCopy } from './isDroppedCopy';
 
 const getFileName = (uri: vscode.Uri) => uri.path.slice(uri.path.lastIndexOf('/') + 1);
 
+export const confirmReplacing = async (outputs: readonly vscode.Uri[]): Promise<boolean> => {
+  const existing = await Promise.all(
+    outputs.map((uri) =>
+      Promise.resolve(vscode.workspace.fs.stat(uri)).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  );
+  const count = existing.filter(Boolean).length;
+
+  if (
+    count &&
+    (await vscode.window.showWarningMessage(
+      count === 1
+        ? vscode.l10n.t('{0} already exists. Replace it?', getFileName(outputs[existing.indexOf(true)]))
+        : vscode.l10n.t('{0} already there. Replace them?', formatCount(count, vscode.l10n.t('file'), vscode.l10n.t('files'))),
+      { modal: true },
+      vscode.l10n.t('Replace'),
+    )) !== vscode.l10n.t('Replace')
+  ) {
+    return false;
+  }
+  return true;
+};
+
 export const resolveOutputUris = async (
   sources: readonly vscode.Uri[],
   names: readonly string[],
@@ -46,26 +72,7 @@ export const resolveOutputUris = async (
     sourceByOutput.set(key, sources[at]);
   }
 
-  const existing = await Promise.all(
-    outputs.map((uri) =>
-      Promise.resolve(vscode.workspace.fs.stat(uri)).then(
-        () => true,
-        () => false,
-      ),
-    ),
-  );
-  const count = existing.filter(Boolean).length;
-
-  if (
-    count &&
-    (await vscode.window.showWarningMessage(
-      count === 1
-        ? vscode.l10n.t('{0} already exists. Replace it?', getFileName(outputs[existing.indexOf(true)]))
-        : vscode.l10n.t('{0} already there. Replace them?', formatCount(count, vscode.l10n.t('file'), vscode.l10n.t('files'))),
-      { modal: true },
-      vscode.l10n.t('Replace'),
-    )) !== vscode.l10n.t('Replace')
-  ) {
+  if (!(await confirmReplacing(outputs))) {
     return undefined;
   }
   return outputs;

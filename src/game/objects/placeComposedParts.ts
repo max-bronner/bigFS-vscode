@@ -1,5 +1,7 @@
+import { multiplyMatrix4 } from '../../core/multiplyMatrix4';
+import { toMatrix } from '../../core/rigidTransform';
 import { poseAt } from '../../formats/w3d/w3dPose';
-import type { BoneTransform, Pose, Vec3 } from '../../formats/w3d/w3dPose';
+import type { Pose, Vec3 } from '../../formats/w3d/w3dPose';
 import type { SceneSkeleton } from '../../formats/w3d/w3dScene';
 import type { PartPlacement } from './objectComposition';
 
@@ -19,28 +21,8 @@ export const toTranslation = ([x, y, z]: Vec3): Matrix4 => [
   1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1,
 ];
 
-export const multiplyMatrices = (a: Matrix4, b: Matrix4): Matrix4 => {
-  const out = new Array<number>(16);
+export const multiplyMatrices = (a: Matrix4, b: Matrix4): Matrix4 => multiplyMatrix4(a, b, new Array<number>(16));
 
-  for (let column = 0; column < 4; column++) {
-    for (let row = 0; row < 4; row++) {
-      let sum = 0;
-
-      for (let k = 0; k < 4; k++) {
-        sum += a[k * 4 + row] * b[column * 4 + k];
-      }
-      out[column * 4 + row] = sum;
-    }
-  }
-  return out;
-};
-
-export const toBoneMatrix = ({ t, q: [x, y, z, w] }: BoneTransform): Matrix4 => [
-  1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
-  2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
-  2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
-  t[0], t[1], t[2], 1,
-];
 
 export const invertAffine = (m: Matrix4): Matrix4 | undefined => {
   const a = (row: number, column: number) => m[column * 4 + row];
@@ -176,7 +158,7 @@ export const placePart = (
         return undefined;
       }
 
-      const rest = toBoneMatrix(getBindPose(skeleton).world[bone]);
+      const rest = toMatrix(getBindPose(skeleton).world[bone]);
 
       return multiplyMatrices(
         owner.matrix,
@@ -192,7 +174,7 @@ export const placePart = (
       }
 
       const bone = bones[placement.slot % bones.length];
-      const rest = toBoneMatrix(getBindPose(skeleton).world[bone]);
+      const rest = toMatrix(getBindPose(skeleton).world[bone]);
       const posed = owner.pose?.world[bone];
       const motion = posed && invertAffine(rest);
       const seat = multiplyMatrices(
@@ -202,7 +184,7 @@ export const placePart = (
 
       return multiplyMatrices(
         owner.matrix,
-        motion ? multiplyMatrices(multiplyMatrices(toBoneMatrix(posed), motion), seat) : seat,
+        motion ? multiplyMatrices(multiplyMatrices(toMatrix(posed), motion), seat) : seat,
       );
     }
   }

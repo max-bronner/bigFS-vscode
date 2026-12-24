@@ -1,3 +1,5 @@
+import { composeTransforms } from '../../core/rigidTransform';
+import type { Vec3 } from '../../core/vec3';
 import { isAttachmentBone } from './isAttachmentBone';
 import { sampleChannel } from './w3dAnimation';
 import type { SampledChannel, W3dAnimation } from './w3dAnimation';
@@ -5,7 +7,7 @@ import type { SceneMesh, SceneSkeleton } from './w3dScene';
 import { skinVertices, toBoneMatrix } from './w3dSkin';
 import { l10n } from '../../core/l10n';
 
-export type Vec3 = [number, number, number];
+export type { Vec3 };
 export type Quat = [number, number, number, number];
 
 export interface BoneTransform {
@@ -18,34 +20,6 @@ export interface Pose {
   visible: boolean[];
   opacity: number[];
 }
-
-const multiply = (a: Quat, b: Quat): Quat => [
-  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-];
-
-export const rotate = ([x, y, z, w]: Quat, v: Vec3): Vec3 => {
-  const tx = 2 * (y * v[2] - z * v[1]);
-  const ty = 2 * (z * v[0] - x * v[2]);
-  const tz = 2 * (x * v[1] - y * v[0]);
-
-  return [
-    v[0] + w * tx + (y * tz - z * ty),
-    v[1] + w * ty + (z * tx - x * tz),
-    v[2] + w * tz + (x * ty - y * tx),
-  ];
-};
-
-const compose = (outer: BoneTransform, inner: BoneTransform): BoneTransform => {
-  const r = rotate(outer.q, inner.t);
-
-  return {
-    t: [r[0] + outer.t[0], r[1] + outer.t[1], r[2] + outer.t[2]],
-    q: multiply(outer.q, inner.q),
-  };
-};
 
 export type SkeletonBones = Pick<SceneSkeleton, 'names' | 'parents'>;
 
@@ -134,15 +108,15 @@ export const poseAt = (
     };
     const parent = skeleton.parents[bone];
     const placed =
-      parent >= 0 && parent < bone ? compose(world[parent], bind) : bind;
+      parent >= 0 && parent < bone ? composeTransforms(world[parent], bind) : bind;
 
     const turn = turns?.get(bone);
-    const posed = compose(placed, delta);
+    const posed = composeTransforms(placed, delta);
 
     world.push(
       turn === undefined
         ? posed
-        : compose(posed, { t: [0, 0, 0], q: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] }),
+        : composeTransforms(posed, { t: [0, 0, 0], q: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] }),
     );
     visible.push(shown || turn !== undefined);
     opacity.push(opaqueness);

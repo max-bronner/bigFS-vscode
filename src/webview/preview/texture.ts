@@ -1,5 +1,8 @@
+import { toChannelImage } from './toChannelImage';
 import type { RegionEditor } from './createRegionEditor';
 import { getFitScale } from './getFitScale';
+import { createActionMenu } from '../shared/createActionMenu';
+import { createZoomControl } from '../shared/createZoomControl';
 import type { SettingsSection } from '../shared/createPreviewSettings';
 import { MAX_ZOOM } from './previewPageSettings';
 import type { TextureSettings } from './previewPageSettings';
@@ -15,7 +18,7 @@ export const createTexturePage = (
   main: HTMLElement,
   regions: RegionEditor,
   settings: SettingsSection<TextureSettings>,
-  events: { onPopOut(): void; onEditImage(): void; onUpscale(): void },
+  events: { onPopOut(): void; onEditImage(): void; onNormalMap(): void; onUpscale(): void },
 ) => {
   const toolbar = byId('toolbar');
   const status = byId('status');
@@ -70,33 +73,18 @@ export const createTexturePage = (
     canvas!.style.height = `${height * scale}px`;
     canvas!.classList.toggle('pixelated', scale > 1);
     fitRegions();
-    byId('fit').setAttribute('aria-pressed', String(!state.zoom));
-    byId('actual').setAttribute('aria-pressed', String(state.zoom === 1));
+    zoom.refresh();
     status.textContent =
       `${state.format} · ${width}×${height}` +
-      (state.levels.length > 1 ? l10n.t(' · {0} mips', state.levels.length) : '') +
-      ` · ${Math.round(scale * 100)}%`;
+      (state.levels.length > 1 ? l10n.t(' · {0} mips', state.levels.length) : '');
   };
 
   const drawTexture = () => {
-    const { width, height, pixels } = state.levels[state.level];
-    const image = new ImageData(width, height);
-    const mode = channelSelect.value;
+    const level = state.levels[state.level];
+    const image = toChannelImage(level, channelSelect.value);
 
-    for (let at = 0; at < pixels.length; at += 4) {
-      if (mode === 'alpha') {
-        image.data.fill(pixels[at + 3], at, at + 3);
-        image.data[at + 3] = 255;
-      } else {
-        image.data[at] = pixels[at];
-        image.data[at + 1] = pixels[at + 1];
-        image.data[at + 2] = pixels[at + 2];
-        image.data[at + 3] = mode === 'rgb' ? 255 : pixels[at + 3];
-      }
-    }
-
-    canvas!.width = width;
-    canvas!.height = height;
+    canvas!.width = level.width;
+    canvas!.height = level.height;
     canvas!.getContext('2d')!.putImageData(image, 0, 0);
     layout();
   };
@@ -113,12 +101,47 @@ export const createTexturePage = (
     return parseFloat(canvas!.style.width) / width;
   };
 
-  byId('fit').onclick = () => setZoom(0);
-  byId('actual').onclick = () => setZoom(1);
-  byId('zoom-in').onclick = () =>
-    setZoom(Math.min(MAX_ZOOM, getCurrentScale() * 2));
-  byId('zoom-out').onclick = () =>
-    setZoom(Math.max(1 / MAX_ZOOM, getCurrentScale() / 2));
+  const zoom = createZoomControl({
+    getScale: () => (canvas ? getCurrentScale() : 1),
+    setScale(scale, around) {
+      const before = getCurrentScale();
+      const area = main.getBoundingClientRect();
+      const x = around ? around.x - area.left : main.clientWidth / 2;
+      const y = around ? around.y - area.top : main.clientHeight / 2;
+      const contentX = main.scrollLeft + x;
+      const contentY = main.scrollTop + y;
+
+      setZoom(scale);
+      main.scrollLeft = (contentX * scale) / before - x;
+      main.scrollTop = (contentY * scale) / before - y;
+    },
+    fit: () => setZoom(0),
+    isFitted: () => !state.zoom,
+    min: 1 / MAX_ZOOM,
+    max: MAX_ZOOM,
+  });
+
+  byId('zoom').replaceWith(zoom.element);
+  zoom.bindWheel(main);
+  byId('edit').replaceWith(
+    createActionMenu(l10n.t('Edit'), l10n.t('Edit this texture in another program, build a normal map from it, or upscale it'), () => [
+      {
+        label: l10n.t('Image…'),
+        title: l10n.t('Edit this image in Photoshop, GIMP, Paint.NET, Krita, Affinity Photo or another program; each save there comes back as an unsaved edit here, written with Ctrl+S'),
+        onSelect: events.onEditImage,
+      },
+      {
+        label: l10n.t('Normal map…'),
+        title: l10n.t('Build a normal map from this texture, or edit it as one, and see it live in the open model previews and map 3D views'),
+        onSelect: events.onNormalMap,
+      },
+      {
+        label: l10n.t('Upscale…'),
+        title: l10n.t('Upscale this texture to two or four times its size with Lanczos3 or xBRZ, sharpened if you like, compared before and after'),
+        onSelect: events.onUpscale,
+      },
+    ]).element,
+  );
   channelSelect.onchange = () => {
     settings.set('channels', channelSelect.value as TextureSettings['channels']);
     drawTexture();
@@ -133,8 +156,6 @@ export const createTexturePage = (
     stage!.className = `stage ${backgroundSelect.value}`;
   };
   byId('popout').onclick = events.onPopOut;
-  byId('edit-image').onclick = events.onEditImage;
-  byId('upscale').onclick = events.onUpscale;
   new ResizeObserver(() => canvas && layout()).observe(main);
   main.addEventListener('scroll', () => canvas && fitRegions());
 

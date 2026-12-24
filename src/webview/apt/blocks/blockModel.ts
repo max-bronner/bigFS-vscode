@@ -217,22 +217,6 @@ export const bytesToFloats = (
     number,
   ];
 
-export const cssColour = (r: number, g: number, b: number, a = 255): string =>
-  `rgba(${r}, ${g}, ${b}, ${Math.round((a / 255) * 100) / 100})`;
-
-export const hexColour = (r: number, g: number, b: number): string =>
-  '#' + [r, g, b].map((each) => each.toString(16).padStart(2, '0')).join('');
-
-export const parseHexColour = (
-  text: string,
-): [number, number, number] | undefined => {
-  const found = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(text.trim());
-
-  return found
-    ? [parseInt(found[1], 16), parseInt(found[2], 16), parseInt(found[3], 16)]
-    : undefined;
-};
-
 export const matchesSearch = (text: string, query: string): boolean => {
   const haystack = text.toLowerCase();
 

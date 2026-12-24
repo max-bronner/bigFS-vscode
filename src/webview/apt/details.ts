@@ -14,9 +14,20 @@ import { getVsCodeApi } from '../shared/vscodeApi';
 import type { FromPage } from './protocol';
 import { BUTTON_CONDITIONS, CLIP_EVENTS, formatBitNames } from './scriptSites';
 import { movie, state } from './state';
-import { TYPE_NAMES, describeCharacter } from './describeCharacter';
+import { describeCharacter } from './describeCharacter';
+import { TYPE_NAMES } from './typeNames';
 import { findMovieNamed, resolve } from './resolve';
+import { openImportPicker } from './importPicker';
+import { pickCharacter } from './pickCharacter';
+import { placeExisting } from './placeExisting';
 import { getFrames } from './timeline';
+import { showDrawing } from './drawingPanel';
+import { editHitMesh } from './hitMeshPanel';
+import { showSideTab } from './sideTabs';
+import { createSymbolUses } from './symbolUses';
+import { openMenu } from '../shared/popupMenu';
+import { symbolCopyEntries } from './itemCommands';
+import { createTextStatus } from './createTextDialog';
 import { addMenu } from './blocks/addMenu';
 import { blockCard, reorderList } from './blocks/blockCard';
 import { addChoices, kindOfCharacter, moveTarget } from './blocks/blockModel';
@@ -26,6 +37,7 @@ import {
   colourField,
   createField,
   flagToggles,
+  formatHexWord,
   hexField,
   listField,
   numberField,
@@ -43,6 +55,7 @@ import {
   textRunBlock,
 } from './recordFields';
 import { formatCount } from '../../core/messages';
+import { packArgb, unpackArgb } from '../../formats/apt/aptColor';
 import { l10n } from '../../core/l10n';
 
 
@@ -83,6 +96,7 @@ const scriptsOutsideFrame = (character: Character) => {
           sites.push({
             label: l10n.t('frame {0} @{1} on {2}', index, item.depth, formatBitNames(clip.events, CLIP_EVENTS)),
             block: clip.block,
+            events: clip.events,
             tab: l10n.t('{0} #{1} frame {2} @{3}', movie().name, timeline, index, item.depth),
             remove: {
               kind: 'removeClipAction',
@@ -188,7 +202,7 @@ const constantBlocks = (): HTMLElement => {
           title: `#${index}`,
           summary: describe(value).slice(0, 40),
           body: () => [
-            createField(l10n.t('Value'), kind, valueField(index, value)),
+            createField(l10n.t('Value'), kind, valueField(index, value), ...(typeof value === 'string' ? createTextStatus(value) : [])),
           ],
         });
       }),
@@ -306,7 +320,7 @@ const movieBody = (character: Extract<Character, { type: 'movie' }>) => {
         character: 1,
       });
     } else if (id === 'import') {
-      send({ kind: 'addImport', movie: 'movie', name: 'name' });
+      openImportPicker();
     } else {
       send({ kind: 'addCharacter', type: id as 'editText' });
     }
@@ -360,6 +374,7 @@ const characterBody = (character: Character): Node[] => {
   switch (character.type) {
     case 'editText': {
       const argb = character.color >>> 0;
+      const hex = hexField(argb, change('color'));
 
       fields.push(
         createField(
@@ -367,6 +382,7 @@ const characterBody = (character: Character): Node[] => {
           textField(character.text ?? '', (value) =>
             change('text')(value === '' ? undefined : value),
           ),
+          ...createTextStatus(character.text),
         ),
         createField(
           l10n.t('Variable'),
@@ -377,11 +393,11 @@ const characterBody = (character: Character): Node[] => {
         createField(
           l10n.t('Colour'),
           colourField(
-            [(argb >>> 16) & 255, (argb >>> 8) & 255, argb & 255, argb >>> 24],
-            ([r, g, b, a]) =>
-              change('color')(((a << 24) | (r << 16) | (g << 8) | b) >>> 0),
+            unpackArgb(argb),
+            (channels) => change('color')(packArgb(channels)),
+            { label: l10n.t('Colour'), onInput: (channels) => (hex.value = formatHexWord(packArgb(channels))) },
           ),
-          hexField(argb, change('color')),
+          hex,
         ),
         createField(
           l10n.t('Font height'),
@@ -501,6 +517,7 @@ const characterBody = (character: Character): Node[] => {
               geometry: character.geometry,
             }),
           ),
+          action(l10n.t('Draw…'), () => showSideTab('inspector'), l10n.t('Its fills and lines, and tools to draw more')),
         ),
       );
       break;
@@ -539,24 +556,37 @@ const characterBody = (character: Character): Node[] => {
         ),
       );
       fields.push(
-        createField(l10n.t('Hit mesh'), text(l10n.t('{0} triangles', character.hitTriangles))),
+        createField(
+          l10n.t('Hit mesh'),
+          text(l10n.t('{0} triangles', character.hitTriangles)),
+          action(l10n.t('Edit on the stage'), () => {
+            editHitMesh(character.id);
+            showSideTab('inspector');
+            showDrawing();
+          }),
+        ),
         createSection(l10n.t('State records ({0})', character.records.length)),
         records,
         createSection(l10n.t('Actions ({0})', actions.length)),
         ...actions,
+        ...(state.clipboard.script !== undefined
+          ? [action(l10n.t('Paste script'), () => vscode.postMessage({ kind: 'pasteScript', to: { kind: 'button', id: character.id, condition: 0x8 } }))]
+          : []),
         addMenu(l10n.t('Add block'), addChoices('button'), (id) =>
           id === 'script'
             ? addScript(
                 { kind: 'button', id: character.id, condition: 0x8 },
                 `#${character.id} on ${formatBitNames(0x8, BUTTON_CONDITIONS)}`,
               )
-            : send({
-                kind: 'addButtonRecord',
-                id: character.id,
-                depth,
-                character: 1,
-                flags: BUTTON_STATES[0][1],
-              }),
+            : pickCharacter(l10n.t('Show which character in the button?'), character.id, (shown) =>
+                send({
+                  kind: 'addButtonRecord',
+                  id: character.id,
+                  depth,
+                  character: shown,
+                  flags: BUTTON_STATES[0][1],
+                }),
+              ),
         ),
       );
       break;
@@ -621,13 +651,6 @@ const frameBlock = (character: Character): HTMLElement => {
   const frame = frames[state.frame];
   const timeline = character.id;
   const items = frame?.items ?? [];
-  const depths = frames.flatMap((each) =>
-    each.items.flatMap((item) =>
-      item.type === 'placeObject' || item.type === 'removeObject'
-        ? [item.depth]
-        : [],
-    ),
-  );
   const list = reorderList(document.createElement('div'), (from, to) =>
     send({ kind: 'moveItem', timeline, frame: state.frame, from, to }),
   );
@@ -649,15 +672,7 @@ const frameBlock = (character: Character): HTMLElement => {
     const at = { timeline, frame: state.frame };
 
     if (id === 'placement') {
-      send({
-        kind: 'placeObject',
-        ...at,
-        depth: Math.max(0, ...depths) + 1,
-        character:
-          movie().characters.find(
-            (each) => each.id !== timeline && each.type !== 'movie',
-          )?.id ?? 1,
-      });
+      placeExisting(true);
     } else if (id === 'frameLabel') {
       send({ kind: 'addFrameLabel', ...at, label: 'label' });
     } else if (id === 'background') {
@@ -677,6 +692,9 @@ const frameBlock = (character: Character): HTMLElement => {
       list,
       addMenu(l10n.t('Add block'), addChoices('frame'), add),
       action(l10n.t('Add frame'), () => send({ kind: 'addFrame', timeline })),
+      ...(state.clipboard.script !== undefined
+        ? [action(l10n.t('Paste script'), () => vscode.postMessage({ kind: 'pasteScript', to: { kind: 'frame', timeline, frame: state.frame } }))]
+        : []),
     ],
   });
 };
@@ -704,6 +722,12 @@ export const showDetails = (): void => {
   const other = scriptsOutsideFrame(character);
 
   stack.className = 'bk-stack';
+
+  const usedIn = shown ? createSymbolUses(shown.movie, shown.id) : undefined;
+
+  if (usedIn) {
+    stack.append(usedIn);
+  }
   stack.append(
     blockCard({
       key: `character:${character.id}`,
@@ -711,9 +735,17 @@ export const showDetails = (): void => {
       title: describeCharacter(character),
       summary: 'record at 0x' + character.offset.toString(16),
       open: true,
-      onDuplicate: editable
-        ? () => send({ kind: 'duplicateCharacter', id: character.id })
-        : undefined,
+      onDuplicate: ['movie', 'unknown'].includes(character.type)
+        ? undefined
+        : (button) => {
+            const choices = symbolCopyEntries(character.id);
+
+            if (button) {
+              openMenu(choices, { below: button }, button);
+            } else {
+              vscode.postMessage({ kind: 'copySymbol', mode: 'symbol', character: character.id });
+            }
+          },
       onRemove: editable
         ? () =>
             vscode.postMessage({ kind: 'removeCharacter', id: character.id })

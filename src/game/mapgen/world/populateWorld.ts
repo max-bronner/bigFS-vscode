@@ -1,12 +1,30 @@
 import type { ObjectLimits } from '../../../formats/map/mapCheck';
+import { CELL_SIZE } from '../../../formats/map/mapGround';
 import type { ShapedTerrain } from '../terrain/shapedTerrain';
-import type { ResolvedName, ResolvedObjectSets, WorldObject } from './objectSets';
+import { drawObjectSets, type ResolvedName, type ResolvedObjectSets, type WorldObject } from './objectSets';
 import { findStandingCell } from '../../../formats/map/mapCheck';
-import { toPlainAnchors, type WorldPoint } from '../layoutAnchors';
+import { toPlainAnchors, type LayoutAnchors, type WorldPoint } from '../layoutAnchors';
 import { measureWalks, toWalkNode } from '../terrain/validateTerrain';
-import { readPlacementGround } from './placementGround';
+import { createObjectLayer } from './createObjectLayer';
+import { createRoomSearch } from './createRoomSearch';
+import { readPlacementGround, type PlacementGround } from './placementGround';
+import { layCaptures, layTowers } from './planCaptures';
+import { layHarbours } from './planHarbours';
+import { planAmbience } from './planAmbience';
 import { planDetails } from './planDetails';
-import { planForests } from './planForests';
+import { WOOD_REACH, planForests } from './planForests';
+import type { PlannedField } from './layField';
+import { layScenes } from './planScenes';
+import { layLandings } from './planLandings';
+import { layLumberCamps } from './planLumberCamps';
+import { getStoneRadius, settleStone } from '../settleStone';
+import { dressCliffs } from './dressCliffs';
+import { dressMeadows } from './dressMeadows';
+import { dressSites } from './dressSites';
+import { MASSIVE_TREES } from './sceneKits';
+import { laySpray } from './planSpray';
+import { layGushes } from './planGushes';
+import type { WaterEffectSlot } from './sprayIni';
 import type { GroundPlan } from './planGroundTypes';
 
 export interface WorldBudget {
@@ -34,6 +52,8 @@ export interface GeneratedWorld {
   counts: WorldBudget & { creeps: number; captures: number; harvestable: number };
   budget: WorldBudget;
   wood: number[];
+  spray: WaterEffectSlot[];
+  fields: PlannedField[];
 }
 
 const WALK_REACH_NODES = 2;
@@ -74,23 +94,84 @@ const createWalkTo = (terrain: ShapedTerrain): ((start: number, point: WorldPoin
   };
 };
 
+const isSketchForest = (terrain: ShapedTerrain) => {
+  const { width, height, border } = terrain.settings;
+  const forests = terrain.sketch!.forests;
+
+  return ([x, y]: WorldPoint): boolean => {
+    const column = Math.round(x / CELL_SIZE + border);
+    const row = Math.round(y / CELL_SIZE + border);
+
+    return column >= 0 && row >= 0 && column < width && row < height && forests[row * width + column] === 1;
+  };
+};
+
 const FOREST_SHARE = 0.9;
 
-export const populateWorld = (terrain: ShapedTerrain, plan: GroundPlan, objects: ResolvedObjectSets, budget: WorldBudget): GeneratedWorld => {
+const planPlaces = (terrain: ShapedTerrain, ground: PlacementGround, objects: ResolvedObjectSets, natural: LayoutAnchors): { objects: WorldObject[]; fields: PlannedField[]; placed: WorldPoint[] } => {
+  const { settings, graph } = terrain;
+  const rooms = createRoomSearch(ground);
+  const layer = createObjectLayer(graph.anchors);
+  const input = { terrain, ground, rooms, objects, layer };
+  const placed: WorldPoint[] = [];
+
+  if (settings.hasCreeps) {
+    if (settings.players >= 2 || graph.places.some((place) => place.marker)) {
+      layCaptures(input, placed);
+    }
+    layHarbours(input, placed);
+  }
+  const towers = layTowers(input, placed);
+
+  layLandings({ terrain, ground, objects, layer: createObjectLayer(natural, layer.objects) }, placed);
+
+  const isDrawnForest = terrain.sketch?.forests.includes(1) ? isSketchForest(terrain) : undefined;
+
+  const fields = layScenes({ ground, rooms, objects, layer: createObjectLayer(natural, layer.objects), anchors: natural, level: settings.details, seed: settings.seed, hasPeople: settings.players > 0, isDrawnForest, chosenBiomes: settings.chosenBiomes ?? [] }, placed, towers);
+  return { objects: layer.objects, fields, placed };
+};
+
+const TREE_REACH = 40;
+const EDGE_REACH = 15;
+
+export const isOutsideMap = ({ ground }: Pick<ShapedTerrain, 'ground'>, { template, x, y, scale = 1 }: Pick<WorldObject, 'template' | 'x' | 'y' | 'scale'>): boolean =>
+  !/waterfall/i.test(template) && ground.getEdgeDistance(x, y) < -Math.max(/tree/i.test(template) ? TREE_REACH : EDGE_REACH, /rock|stone|boulder/i.test(template) ? getStoneRadius(template) * scale : 0);
+
+const CROWN_REACH: readonly number[] = [45, 90];
+const EDGE_DROP = 30;
+
+const isMassiveAtEdge = ({ ground }: Pick<ShapedTerrain, 'ground'>, { template, x, y }: Pick<WorldObject, 'template' | 'x' | 'y'>): boolean =>
+  MASSIVE_TREES.test(template) &&
+  CROWN_REACH.some((reach) => Array.from({ length: 8 }, (_, at) => (at * Math.PI) / 4).some((angle) => ground.getHeight(x, y) - ground.getHeight(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach) > EDGE_DROP));
+
+export const populateWorld = (terrain: ShapedTerrain, plan: GroundPlan, offered: ResolvedObjectSets, budget: WorldBudget): GeneratedWorld => {
+  const objects = drawObjectSets(offered, terrain.settings.seed);
   const ground = readPlacementGround(terrain, plan);
-  const forests = planForests(ground, terrain.hasNaturalDetails ? toPlainAnchors(terrain.graph.anchors) : terrain.graph.anchors, terrain.settings, {
+  const { anchors } = terrain.graph;
+  const natural = terrain.hasNaturalDetails ? toPlainAnchors(anchors) : anchors;
+  const { objects: places, fields, placed } = planPlaces(terrain, ground, objects, natural);
+  const forests = planForests(ground, natural, terrain.settings, {
     walkTo: terrain.hasNaturalDetails ? createWalkTo(terrain) : undefined,
     sets: objects.sets,
+    isEqualised: !(terrain.sketch?.starts.length && terrain.graph.anchors.imageKind === 'none'),
     maxTrees: Math.floor(budget.trees * FOREST_SHARE),
     maxShrubs: Math.floor(budget.shrubs * FOREST_SHARE * 0.8),
+    isSketchForest: terrain.sketch?.forests.includes(1) ? isSketchForest(terrain) : undefined,
   });
+  layLumberCamps({ terrain, ground, rooms: createRoomSearch(ground), objects, layer: createObjectLayer(natural, places) }, forests.objects, placed);
+  const siteDressing = dressSites(terrain, ground, objects, [...places, ...forests.objects]);
   const details = planDetails(terrain, ground, {
     objects,
     level: terrain.settings.details,
-    hasSites: terrain.settings.hasCreeps,
+    placed: places,
     maxShrubs: Math.floor(budget.shrubs * FOREST_SHARE * 0.2),
   });
+  const ambience = planAmbience(terrain, ground, { objects, level: terrain.settings.details, trees: forests.objects.filter((each) => each.role === 'tree') });
   const water: WorldObject[] = terrain.water.objects.map((object) => ({ ...object, role: /rock/i.test(object.template) ? 'rock' : /^amb_/i.test(object.template) ? 'sound' : 'waterLife' }));
+  const gushes = layGushes(terrain, objects);
+  const spray = laySpray(terrain, objects, places, new Set(gushes.slots.map(({ proxy }) => proxy)));
+  const cliffs = dressCliffs(terrain, ground, objects, places);
+  const meadows = dressMeadows(terrain, ground, { objects, level: terrain.settings.details, placed: [...places, ...forests.objects, ...siteDressing, ...cliffs, ...details, ...water, ...gushes.objects, ...spray.objects] });
   const byTemplate = new Map<string, ResolvedName>();
 
   for (const set of objects.sets) {
@@ -102,7 +183,7 @@ export const populateWorld = (terrain: ShapedTerrain, plan: GroundPlan, objects:
       }
     }
   }
-  for (const entry of Object.values(objects.shared)) {
+  for (const entry of [...Object.values(objects.shared), ...Object.values(objects.scenery)]) {
     byTemplate.set(entry.template.toLowerCase(), entry);
   }
 
@@ -114,9 +195,20 @@ export const populateWorld = (terrain: ShapedTerrain, plan: GroundPlan, objects:
   const countKeys = { tree: 'trees', shrub: 'shrubs', prop: 'props' } as const;
   const modelKeys = { tree: 'treeModels', shrub: 'shrubModels', prop: 'propModels' } as const;
 
-  for (const object of [...forests.objects.filter((each) => each.role === 'tree' || each.role === 'deadTree'), ...forests.objects.filter((each) => each.role === 'undergrowth'), ...details, ...water]) {
+  for (const object of [...places, ...forests.objects.filter((each) => each.role === 'tree' || each.role === 'deadTree'), ...forests.objects.filter((each) => each.role === 'undergrowth'), ...siteDressing, ...cliffs, ...ambience, ...details, ...water, ...gushes.objects, ...spray.objects, ...meadows]) {
     if (counts.total >= budget.total) {
       break;
+    }
+    if (isOutsideMap(terrain, object) || isMassiveAtEdge(terrain, object)) {
+      continue;
+    }
+    if ((object.role === 'rock' || object.role === 'waterStone') && (object.z ?? 0) <= 0 && /rock|stone|boulder/i.test(object.template)) {
+      const sink = settleStone((point) => terrain.ground.getHeight(...point), [object.x, object.y], getStoneRadius(object.template) * (object.scale ?? 1));
+
+      if (sink === undefined) {
+        continue;
+      }
+      object.z = Math.min(object.z ?? 0, sink) || undefined;
     }
     const buffer = byTemplate.get(object.template.toLowerCase())?.buffer;
 
@@ -136,5 +228,8 @@ export const populateWorld = (terrain: ShapedTerrain, plan: GroundPlan, objects:
     counts.harvestable += object.isHarvestable ? 1 : 0;
     kept.push(object);
   }
-  return { objects: kept, counts, budget, wood: forests.wood };
+  const siteTrees = siteDressing.filter((each) => each.isHarvestable && kept.includes(each));
+  const wood = forests.wood.map((count, start) => count + siteTrees.filter(({ x, y }) => Math.hypot(x - ground.starts[start][0], y - ground.starts[start][1]) <= WOOD_REACH).length);
+
+  return { objects: kept, counts, budget, wood, spray: [...gushes.slots, ...spray.slots], fields };
 };

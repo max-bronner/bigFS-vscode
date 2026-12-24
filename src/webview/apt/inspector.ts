@@ -20,9 +20,14 @@ import {
 import { commit, isEditable } from './edit';
 import { DOWN, OVER, UP } from './buttonState';
 import { describeInstance } from './describeInstance';
+import { describeOrigin, getInstanceName } from './componentNames';
+import { describeUses } from './describeUses';
 import type { Instance } from './instance';
 import { currentPlayer, getInspectedInstance, render } from './stage';
-import { state } from './state';
+import { createSymbolUses } from './symbolUses';
+import { attachMenu } from '../shared/popupMenu';
+import { duplicateEntries } from './itemCommands';
+import { movie, state } from './state';
 import { l10n } from '../../core/l10n';
 
 const vscode = getVsCodeApi<FromPage>();
@@ -64,9 +69,7 @@ const breadcrumb = (instance: Instance): HTMLElement => {
     const link = document.createElement('a');
 
     link.href = '#';
-    link.textContent = index
-      ? step.path.slice(step.path.lastIndexOf('/') + 1)
-      : 'root';
+    link.textContent = index ? getInstanceName(step) : movie().name;
     link.title = describeInstance(step);
     link.onclick = (event) => {
       event.preventDefault();
@@ -193,18 +196,28 @@ export const showInspector = (): void => {
   const kind = character
     ? (TYPE_NAMES[character.type] ?? character.type)
     : l10n.t({ message: 'Import', comment: 'an APT import' });
+  const heading = document.createElement('div');
+  const origin = document.createElement('div');
+
+  heading.className = 'inspector-name';
+  heading.textContent = instance.parent ? getInstanceName(instance) : movie().name;
+  origin.className = 'muted';
+  origin.textContent = describeOrigin(instance, movie());
+
+  const uses = instance.character && instance.parent && instance.id >= 0 ? describeUses(movie(), instance.movie, instance.id) : undefined;
+  const usesLine = document.createElement('div');
+
+  usesLine.className = 'muted';
+  usesLine.textContent = uses?.text ?? '';
+
   const parts: HTMLElement[] = [
+    heading,
+    origin,
+    ...(uses ? [usesLine] : []),
     breadcrumb(instance),
     createField(
       '',
-      label(
-        `#${instance.id} ${kind}` +
-          (instance.name ? ` "${instance.name}"` : '') +
-          (instance.movie !== state.movie
-            ? l10n.t(' from {0}', instance.movie.name)
-            : '') +
-          (instance.missing ? l10n.t(' · {0} not found', instance.missing) : ''),
-      ),
+      label(`#${instance.id} ${kind}`),
       action(
         l10n.t('Close'),
         act(() => (state.inspected = undefined)),
@@ -224,7 +237,7 @@ export const showInspector = (): void => {
       key: `instance:${instance.path}`,
       kind: 'instance',
       title: l10n.t('Instance'),
-      summary: `#${instance.id} ${kind}`,
+      summary: instance.parent ? getInstanceName(instance) : movie().name,
       open: true,
       body: () => parts,
     }),
@@ -244,7 +257,9 @@ export const showInspector = (): void => {
   } else if (owner && owner !== state.movie) {
     parts.push(createField('', label(l10n.t('Edit it in {0}', owner.name))));
   }
-  panel.replaceChildren(...cards);
+  const usedIn = instance.parent && instance.id >= 0 ? createSymbolUses(instance.movie, instance.id) : undefined;
+
+  panel.replaceChildren(...(usedIn ? [usedIn] : []), ...cards);
 };
 
 const decompose = ([a, b, c, d]: Matrix2) => {
@@ -295,30 +310,34 @@ type PlaceItem = Extract<FrameItem, { type: 'placeObject' }>;
 
 const placementRecords = (
   instance: Instance,
-): { placed?: PlaceItem; colour?: PlaceItem } => {
+): { placed?: PlaceItem; colour?: PlaceItem; ratio?: number } => {
   const parent = instance.parent!;
   const depth = depthOf(instance);
   let placed: PlaceItem | undefined;
   let colour: PlaceItem | undefined;
+  let ratio: number | undefined;
 
   for (let index = 0; index <= parent.frame; index++) {
     for (const item of parent.frames[index]?.items ?? []) {
       if (item.type === 'removeObject' && item.depth === depth) {
         colour = undefined;
+        ratio = undefined;
       } else if (item.type === 'placeObject' && item.depth === depth) {
         if (item.offset === instance.placedItem) {
           placed = item;
         }
         if (!(item.flags & PLACE_FLAGS.move)) {
           colour = undefined;
+          ratio = undefined;
         }
+        ratio = item.ratio ?? ratio;
         if (item.colorTransform !== undefined) {
           colour = item;
         }
       }
     }
   }
-  return { placed, colour };
+  return { placed, colour, ratio };
 };
 
 const checkbox = (
@@ -384,6 +403,16 @@ const editControls = (instance: Instance): HTMLElement[] => {
                 },
               }),
             ),
+            ...(state.clipboard.script !== undefined
+              ? [
+                  action(l10n.t('Paste script'), () =>
+                    vscode.postMessage({
+                      kind: 'pasteScript',
+                      to: { kind: 'clip', offset: instance.placedItem!, events: state.clipboard.script || Number(events.value) },
+                    }),
+                  ),
+                ]
+              : []),
           ),
         ]
       : [];
@@ -436,11 +465,12 @@ const editControls = (instance: Instance): HTMLElement[] => {
         'colorTransform',
         colour?.colorTransform ?? 0xffffffff,
         writeColour,
+        l10n.t('Multiply'),
       ),
     ),
     createField(
       l10n.t({ message: 'Add', comment: 'colour transform' }),
-      placementColour('colorAdd', colour?.colorAdd ?? 0, writeColour),
+      placementColour('colorAdd', colour?.colorAdd ?? 0, writeColour, l10n.t({ message: 'Add', comment: 'colour transform' })),
     ),
     createField(
       l10n.t('Ratio'),
@@ -480,20 +510,7 @@ const editControls = (instance: Instance): HTMLElement[] => {
     ),
     createField(
       '',
-      action(l10n.t('Duplicate'), () => {
-        const next = findFreeDepth(parent);
-
-        state.inspected = `${parent.path}/${next}`;
-        send({
-          kind: 'placeObject',
-          timeline,
-          frame: parent.frame,
-          depth: next,
-          character: instance.placed,
-          matrix: instance.matrix,
-          translate: [instance.translate[0] + 10, instance.translate[1] + 10],
-        });
-      }),
+      attachMenu(action(l10n.t('Duplicate'), () => {}), duplicateEntries),
       action(l10n.t('Remove'), () => {
         state.inspected = undefined;
         send(

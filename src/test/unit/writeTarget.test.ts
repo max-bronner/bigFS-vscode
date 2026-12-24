@@ -1,7 +1,11 @@
 import * as assert from 'assert';
 import { buildGameTree } from '../../game/install/gameView';
+import { parseSageIni } from '../../formats/ini/sageIniParser';
+import { loadSageIniSchema } from './loadSageIniSchema';
 import type { ModTarget } from '../../services/archives/modTargets';
 import { requireWithVscode } from './requireWithVscode';
+
+const schema = loadSageIniSchema();
 
 class FakeUri {
   private constructor(
@@ -42,6 +46,7 @@ interface PickItem {
 }
 
 const pickLists: PickItem[][] = [];
+const gameTexts = new Map<string, string>();
 const errorsShown: string[][] = [];
 let pickLabel: string | undefined;
 
@@ -53,6 +58,7 @@ const vscodeStub = {
       return items.find((item) => item.label.includes(pickLabel ?? '\0'));
     },
     showWarningMessage: async () => undefined,
+    showInputBox: async () => undefined,
     showErrorMessage: async (message: string, ...items: string[]) => void errorsShown.push([message, ...items]),
   },
   WorkspaceEdit: class {
@@ -61,7 +67,11 @@ const vscodeStub = {
   workspace: {
     workspaceFolders: [],
     asRelativePath: (uri: FakeUri) => uri.path,
-    fs: { stat: async () => Promise.reject(new Error('not there')) },
+    fs: {
+      stat: async () => Promise.reject(new Error('not there')),
+      readFile: async (uri: FakeUri) => new TextEncoder().encode(gameTexts.get(uri.toString()) ?? ''),
+    },
+    textDocuments: [],
     applyEdit: async () => false,
   },
 };
@@ -69,7 +79,7 @@ const vscodeStub = {
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { askWriteTarget, getTargetPrefix } = requireWithVscode(
   vscodeStub,
-  () => require('../../features/objectGraph/writeTarget') as typeof import('../../features/objectGraph/writeTarget'),
+  () => require('../../services/definitions/writeTarget') as typeof import('../../services/definitions/writeTarget'),
 );
 const { checkTargetWins, findWriteTarget, getTargetUri, isInTarget, resolveWriteTarget, createWriteTargetStore } = requireWithVscode(
   vscodeStub,
@@ -82,6 +92,18 @@ const { readCopyTarget } = requireWithVscode(
 const { writeModEdits } = requireWithVscode(
   vscodeStub,
   () => require('../../services/archives/writeModEdits') as typeof import('../../services/archives/writeModEdits'),
+);
+const { createDefinition, placeNewDefinition } = requireWithVscode(
+  vscodeStub,
+  () => require('../../services/definitions/createDefinition') as typeof import('../../services/definitions/createDefinition'),
+);
+const { ownDefinitionFile } = requireWithVscode(
+  vscodeStub,
+  () => require('../../services/definitions/ownDefinitionFile') as typeof import('../../services/definitions/ownDefinitionFile'),
+);
+const { findViewUri } = requireWithVscode(
+  vscodeStub,
+  () => require('../../services/definitions/findViewUri') as typeof import('../../services/definitions/findViewUri'),
 );
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -258,5 +280,127 @@ suite('Where the object graph writes', () => {
     const outcome = await writeModEdits({ archives, gameView: {} } as never, target, planned, 'New weapon');
 
     assert.deepStrictEqual(outcome, { kind: 'refused', reason: '/rotwk/zmod.big/data/ini/weapon.ini is read-only' });
+  });
+});
+
+const retailFile = (entryPath: string, lines: string[]) => {
+  gameTexts.set(`bigfs:${retail.rootPath}/${entryPath}`, lines.join('\r\n'));
+  return { entryPath, origin: 'ini.big', ref: { kind: 'entry', node: { archive: retail, entryPath } } };
+};
+
+const LEGEND = retailFile('data/ini/default/subsystemlegend.ini', [
+  'LoadSubsystem TheThingFactory',
+  '  InitPath = Data\\INI\\Object',
+  'End',
+  'LoadSubsystem TheParticleSystemManager',
+  '  InitFile = Data\\INI\\FXParticleSystem.ini',
+  'End',
+  'LoadSubsystem TheFXListStore',
+  '  InitFile = Data\\INI\\FXList.ini',
+  'End',
+]);
+const FX_LIST_LINES = ['FXList FX_GameBurst', '  ParticleSystem', '    Name = GameSparks', '  End', 'End'];
+const FX_LIST = retailFile('data/ini/fxlist.ini', FX_LIST_LINES);
+const SYSTEMS = retailFile('data/ini/fxparticlesystem.ini', ['FXParticleSystem GameSparks', '  System', '  End', 'End']);
+const UNITS = retailFile('data/ini/object/unit.ini', ['Object GameUnit', 'End']);
+
+const createDefinitionServices = async (fileLines: string[] = FX_LIST_LINES) => {
+  const archives = createArchives([game]);
+  const targets = createWriteTargetStore(createState() as never);
+  const defined: Record<string, { name: string; path: string }> = {
+    fxlist: { name: 'FX_GameBurst', path: 'data/ini/fxlist.ini' },
+    fxparticlesystem: { name: 'GameSparks', path: 'data/ini/fxparticlesystem.ini' },
+    object: { name: 'GameUnit', path: 'data/ini/object/unit.ini' },
+  };
+  const definitionOf = (namespace: string, name: string) => {
+    const found = defined[namespace.toLowerCase()];
+
+    return found && found.name.toLowerCase() === name.toLowerCase()
+      ? [{ keyword: namespace, name: found.name, line: 0, uri: FakeUri.parse(`bigfs:${retail.rootPath}/${found.path}`) }]
+      : [];
+  };
+
+  await targets.set({ kind: 'archive', fsPath: 'C:/Games/ROTWK/__quickgame.big' });
+  return {
+    archives,
+    gameView: { getRoot: async () => buildGameTree([LEGEND, FX_LIST, SYSTEMS, UNITS]) },
+    index: { getNames: (namespace: string) => [defined[namespace.toLowerCase()]?.name].filter(Boolean), findDefinitions: definitionOf },
+    parses: { getFile: async () => ({ lines: fileLines, parsed: parseSageIni(fileLines, schema) }) },
+    targets,
+    isDryRun: true,
+  } as never;
+};
+
+suite('Definitions of any kind written into the mod', () => {
+  test('a new FX particle system goes into the one file the game reads them from, a new object into a file of its own in the folder', async () => {
+    const services = await createDefinitionServices();
+    const system = await createDefinition(services, undefined, gameFile as never, { keyword: 'FXParticleSystem', name: 'Quickgame_Glow' });
+    const object = await createDefinition(services, undefined, gameFile as never, { keyword: 'Object', name: 'Quickgame_Unit' });
+    const created = (outcome: typeof system) => (outcome.kind === 'applied' && outcome.edits[0].kind === 'create' ? outcome.edits[0] : undefined);
+
+    assert.strictEqual(created(system)?.uri, 'bigfs:/rotwk/__quickgame.big/data/ini/fxparticlesystem.ini');
+    assert.deepStrictEqual(
+      created(system)?.lines.filter((line) => /^\S/.test(line)),
+      ['FXParticleSystem GameSparks', 'End', 'FXParticleSystem Quickgame_Glow', 'End'],
+    );
+    assert.strictEqual(created(object)?.uri, 'bigfs:/rotwk/__quickgame.big/data/ini/object/Quickgame_Unit.ini');
+  });
+
+  test('a new definition with no name is refused for automation, and cancelled when the asked name is dismissed', async () => {
+    const services = await createDefinitionServices();
+    const request = { namespace: 'FXList', keyword: 'FXList', title: 'New FXList', suggestion: 'NewFXList' };
+
+    assert.deepStrictEqual(await placeNewDefinition(services, gameFile as never, { ...request, isPicking: false }), {
+      kind: 'refused',
+      reason: 'The new definition needs a name',
+    });
+    assert.deepStrictEqual(await placeNewDefinition(services, gameFile as never, { ...request, isPicking: true }), { kind: 'cancelled' });
+  });
+
+  test("an FXList's own version copies the game's whole file to the same path in the mod, and not once the file changed", async () => {
+    const seen = {
+      namespace: 'FXList',
+      name: 'FX_GameBurst',
+      uri: FakeUri.parse('bigfs:/rotwk/ini.big/data/ini/fxlist.ini'),
+      path: 'data/ini/fxlist.ini',
+      snapshot: { startLine: 0, lines: FX_LIST_LINES },
+    } as never;
+    const owned = await ownDefinitionFile(await createDefinitionServices(), seen, gameFile as never, { isAsking: false });
+    const changed = await ownDefinitionFile(
+      await createDefinitionServices(['FXList FX_GameBurst', 'End']),
+      seen,
+      gameFile as never,
+      { isAsking: false },
+    );
+
+    assert.deepStrictEqual(owned.kind === 'applied' && [owned.edits, owned.node], [
+      [{ kind: 'create', uri: 'bigfs:/rotwk/__quickgame.big/data/ini/fxlist.ini', lines: FX_LIST_LINES }],
+      'def:fxlist:fx_gameburst',
+    ]);
+    assert.strictEqual(changed.kind, 'stale');
+  });
+});
+
+suite('The view an editor reads a file through', () => {
+  test('with no place to write, the file itself', () => {
+    const archives = createArchives([game]) as never;
+    const targets = createWriteTargetStore(createState() as never);
+
+    assert.strictEqual(findViewUri({ archives, targets }, gameFile as never), gameFile);
+  });
+
+  test('a file of the mod written into is its own view', () => {
+    const archives = createArchives([mod, game]) as never;
+    const targets = createWriteTargetStore(createState() as never);
+    const modFile = FakeUri.file('C:/Mods/MyMod/data/ini/fx.ini');
+
+    assert.strictEqual(findViewUri({ archives, targets }, modFile as never), modFile);
+  });
+
+  test('a game file is viewed where the mod\'s own version of it would go, which need not exist', () => {
+    const archives = createArchives([mod, game]) as never;
+    const targets = createWriteTargetStore(createState() as never);
+
+    assert.strictEqual(String(findViewUri({ archives, targets }, gameFile as never)), 'file:C:/Mods/MyMod/data/ini/object/unit.ini');
   });
 });

@@ -1,6 +1,6 @@
 import './provideRetailUsage';
 import * as assert from 'assert';
-import { CELL_SIZE } from '../../formats/map/mapGround';
+import { CELL_SIZE, DEEP, WADE_DEPTH } from '../../formats/map/mapGround';
 import type { CarvedStandingWater } from '../../game/mapgen/terrain/carveWater';
 import { FISH_HEIGHT } from '../../game/mapgen/world/planDetails';
 import { createPlanGrid } from '../../game/mapgen/plan/planGrid';
@@ -10,6 +10,12 @@ import { getShippedObjectSets } from '../../game/mapgen/world/objectSets';
 import { getWorldBudget } from '../../game/mapgen/world/populateWorld';
 import { DEFAULT_OBJECT_LIMITS } from '../../formats/map/mapCheck';
 import { getTerrain } from './generatorFixtures';
+import { generatePanelTerrain, readPanelSettings } from '../../game/mapgen/panelGenerator';
+import { DEFAULT_TERRAIN_RULES } from '../../game/mapgen/terrain/generateTerrain';
+import { shapeRegionLakes } from '../../game/mapgen/terrain/carveHydrology';
+import { WATER_BELOW_BANK } from '../../game/mapgen/terrain/carveWater';
+import { HEIGHT_STEP } from '../../game/mapgen/terrain/shapedTerrain';
+import { getStageSeed } from '../../game/mapgen/plan/stageSeeds';
 import { shapeLake } from '../../game/mapgen/terrain/shapeLakes';
 import { measureShoreField, outlineShores } from '../../game/mapgen/waterBodies';
 import type { WorldPoint } from '../../game/mapgen/layoutAnchors';
@@ -113,6 +119,82 @@ suite('Map generator standing water', function () {
     }
   });
 
+  test("a river at the sea's height that runs into it is the sea's own water, with no strip between them (key test)", () => {
+    const grid = createPlanGrid(60, 40, 0);
+    const sea = Uint8Array.from({ length: 60 * 40 }, (_, at) => (at % 60 < 20 ? 1 : 0));
+    const heights = Float32Array.from(sea, (value, at) => (value || (Math.floor(at / 60) >= 15 && Math.floor(at / 60) < 25) ? 2 : 30));
+    const river = body(8, box(190, 150, 590, 240));
+    const outlined = outlineStandingWater([river, { kind: 'sea', height: 8, points: box(0, 0, 190, 390) }], heights, grid, sea);
+
+    assert.deepStrictEqual(outlined.map((each) => each.kind), ['sea']);
+    assert.ok(isInside([500, 200], outlined[0].points), 'the sea stops short of the river');
+  });
+
+  test("a channel's round end past its flat polygon is water too, not a dry hole (key test)", () => {
+    const grid = createPlanGrid(60, 40, 0);
+    const heights = Float32Array.from({ length: 60 * 40 }, (_, at) => (Math.floor(at / 60) >= 15 && Math.floor(at / 60) < 25 && at % 60 < 35 ? 2 : 30));
+    const [outlined] = outlineStandingWater([body(8, box(0, 140, 300, 250))], heights, grid);
+
+    assert.ok(isInside([330, 200], outlined.points), 'the end of the channel is left dry');
+  });
+
+  test('a river running into a lake basin\'s lake raises no rim across it (key test)', () => {
+    const { plan, shaped } = getTerrain({ archetype: 'lakeBasin', players: 4, width: 450, height: 450, seed: 1 });
+    const { wet, levels } = shapeRegionLakes(plan, getStageSeed(plan.settings.seed, 'water'));
+    let raised = 0;
+
+    wet.forEach((value, at) => {
+      if (value && shaped.samples[at] * HEIGHT_STEP >= plan.water.levels[levels[at]] - WATER_BELOW_BANK) {
+        raised++;
+      }
+    });
+    assert.ok(wet.some(Boolean), 'no lake');
+    assert.strictEqual(raised, 0, `${raised} samples of the lake stand out of it`);
+  });
+
+  test('a river at the sea\'s level is deep enough to hide its bed, with fords units still wade (key test)', () => {
+    const settings = readPanelSettings({ archetype: 'coastAndIsles', players: 2, width: 300, height: 300, seed: 1, options: {}, biomes: [] });
+
+    assert.ok(!('refusal' in settings));
+    const { plan, shaped } = generatePanelTerrain(settings, DEFAULT_TERRAIN_RULES);
+    const { fords, courses, layers } = shaped.terraces.water;
+    const sea = shaped.water.standing.find((body) => body.kind === 'sea')!;
+    const getDepth = ([x, y]: readonly [number, number]) => sea.height - shaped.samples[Math.round(y / 10 + shaped.settings.border) * shaped.settings.width + Math.round(x / 10 + shaped.settings.border)] * HEIGHT_STEP;
+    const atSea = fords.filter((ford) => layers[ford.course][ford.station] === 0);
+
+    assert.ok(plan.water.seas.length && atSea.length, 'no ford in a river at the sea\'s level');
+    for (const ford of atSea) {
+      const depth = getDepth(courses[ford.course].stations[ford.station].point);
+
+      assert.ok(depth >= 4 && depth <= WADE_DEPTH, `a ford ${depth} deep`);
+      assert.ok(!(shaped.ground.flags[shaped.ground.getCell(...ford.point)] & DEEP), 'a ford past wading');
+    }
+    const middles = courses.flatMap((course, index) =>
+      course.stations.filter((station, at) => layers[index][at] === 0 && course.kind === 'river' && plan.grid.getEdgeDistance(...station.point) > 0 && atSea.every((ford) => Math.hypot(station.point[0] - ford.point[0], station.point[1] - ford.point[1]) > ford.halfLength + 250)),
+    );
+    const shallow = middles.filter((station) => getDepth(station.point) < 9);
+
+    assert.ok(middles.length > 5 && shallow.length <= middles.length / 10, `${shallow.length} of ${middles.length} shallow`);
+  });
+
+  test('no shallow ridge curls through a lake where a river runs into it (key test)', () => {
+    const settings = readPanelSettings({ archetype: 'lakeBasin', players: 4, width: 450, height: 450, seed: 1, options: {}, biomes: [] });
+
+    assert.ok(!('refusal' in settings));
+    const { plan, shaped } = generatePanelTerrain(settings, DEFAULT_TERRAIN_RULES);
+    const { width } = shaped.settings;
+    const surface = plan.water.levels[1] - WATER_BELOW_BANK;
+    const depth = (at: number) => surface - shaped.samples[at] * HEIGHT_STEP;
+    let ridge = 0;
+
+    for (let at = 8 * width; at < shaped.samples.length - 8 * width; at++) {
+      if (depth(at) < 3 && [1, width, width + 1, width - 1].some((step) => depth(at - 7 * step) > 7 && depth(at + 7 * step) > 7)) {
+        ridge++;
+      }
+    }
+    assert.ok(ridge < 80, `${ridge} samples of ridge`);
+  });
+
   test('two levels meeting at a fall stay apart, and the upper never spills down the face', () => {
     const grid = createPlanGrid(60, 40, 0);
     const heights = Float32Array.from({ length: 60 * 40 }, (_, at) => {
@@ -132,7 +214,7 @@ suite('Map generator standing water', function () {
     assert.ok(higher.points.every(([x]) => x < 30 * CELL_SIZE), 'the upper water stops at the lip');
   });
 
-  test('a generated river valley has standing water that neither crosses itself nor overlaps, fish 9 above the bed and steam at its falls (key test)', () => {
+  test('a generated river valley has standing water that neither crosses itself nor overlaps, fish 9 above the bed and gushes at its falls (key test)', () => {
     const terrain = getTerrain({ archetype: 'riverValley' });
     const { standing } = terrain.shaped.water;
 
@@ -151,8 +233,10 @@ suite('Map generator standing water', function () {
 
     assert.ok(fish.length > 0);
     assert.ok(fish.every((each) => each.z === FISH_HEIGHT));
-    assert.ok(objects.some((object) => object.template === 'WtrflSteam'));
-    assert.ok(!objects.some((object) => object.template === 'WtrflHaze' || object.template === 'WtrRiplsSmall'), 'templates whose particles the game never shows');
+    const gushes = new Set(built.world!.spray.map(({ proxy }) => proxy));
+
+    assert.ok(objects.some((object) => object.template === 'WtrflSteam' || gushes.has(object.template)));
+    assert.ok(!objects.some((object) => (object.template === 'WtrflHaze' && !gushes.has('WtrflHaze')) || object.template === 'WtrRiplsSmall'), 'templates whose particles the game never shows');
   });
 
   test('key: a generated lake takes its shape from the ground, with bays and points rather than a disc, and its outline stays one valid loop', function () {

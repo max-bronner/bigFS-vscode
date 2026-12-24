@@ -16,6 +16,7 @@ class FakeUri {
 const errors: string[] = [];
 const warnings: string[] = [];
 let picked: FakeUri | undefined;
+let choice = 'Copy to Mod…';
 
 const fakeVscode = {
   FileType: { File: 1, Directory: 2 },
@@ -23,7 +24,7 @@ const fakeVscode = {
   window: {
     showWarningMessage: async (message: string) => {
       warnings.push(message);
-      return 'Copy to Mod…';
+      return choice;
     },
     showErrorMessage: async (message: string) => void errors.push(message),
     showOpenDialog: async () => (picked ? [picked] : undefined),
@@ -60,11 +61,12 @@ suite('Where a synced asset.dat is written', () => {
     errors.length = 0;
     warnings.length = 0;
     picked = undefined;
+    choice = 'Copy to Mod…';
   });
 
   teardown(() => rm(root, { recursive: true, force: true }));
 
-  test("a mod folder's catalogue is written over itself, an install's never", async () => {
+  test("a mod folder's catalogue is written over itself, an install's not unasked", async () => {
     const sources = [source(install, 'bfme2', true), source(mod, 'mod')];
     const modCatalogue = new FakeUri(path.join(mod, 'asset.dat'));
     const gameCatalogue = new FakeUri(path.join(install, 'asset.dat'));
@@ -87,6 +89,14 @@ suite('Where a synced asset.dat is written', () => {
     await mkdir(picked.fsPath);
     assert.strictEqual(await chooseCatalogueTarget(gameCatalogue as never, sources[0], sources), undefined);
     assert.strictEqual(errors.length, 1);
+  });
+
+  test("an install's catalogue is written over itself when Overwrite is chosen", async () => {
+    const sources = [source(install, 'bfme2', true), source(mod, 'mod')];
+    const gameCatalogue = new FakeUri(path.join(install, 'asset.dat'));
+
+    choice = 'Overwrite';
+    assert.strictEqual(await chooseCatalogueTarget(gameCatalogue as never, sources[0], sources), gameCatalogue);
   });
 
   test('a folder holding the game is an install even when no source names it', async () => {

@@ -13,6 +13,8 @@ import { getEffectConditions } from './objectEffects';
 import type { ObjectEffect } from './objectEffects';
 import { readStateScript } from './subObjectScripts';
 import type { CreatedSubObjects, ScriptedSubObjects } from './subObjectScripts';
+import { createLight, readLightField } from './lightDraw';
+import type { SceneLight } from './lightDraw';
 import { l10n } from '../../core/l10n';
 
 export type StateKind = 'model' | 'animation';
@@ -93,6 +95,7 @@ export interface ObjectScene {
   detailDraws?: string[];
   cliplessStates?: SceneState[];
   floors?: SceneFloor[];
+  lights?: SceneLight[];
   damageSubObjects: Record<BodyDamageState, SubObjectRule[]>;
   luaEventLists: string[];
   created: CreatedSubObjects;
@@ -132,6 +135,7 @@ const SPAWN_BEHAVIOR = /^spawnbehavior$/i;
 const SPAWN_POINT_EXIT = /^spawnpointproductionexitupdate$/i;
 const FLOOR_DRAW = /^w3dfloordraw$/i;
 const TRUCK_DRAW = /^w3dtruckdraw$/i;
+const LIGHT_DRAW = /^w3dlightdraw$/i;
 const MODEL_STATE = /^(default)?(model)?conditionstate$/i;
 const UPGRADE_MIXIN = /upgrade$|^dynamicportalbehaviou?r$/i;
 const DEFAULT_WEAPON_SET_FLAG = 'PLAYER_UPGRADE';
@@ -349,6 +353,7 @@ export const readObjectScene = (
   const upgrades = new Map<SageBlock, SceneUpgrade>();
   const grants = new Map<SageBlock, CreationGrant>();
   const floors = new Map<SageBlock, SceneFloor>();
+  const lights = new Map<SageBlock, SceneLight>();
   const upgradeOf = (block: SageBlock) => {
     let upgrade = upgrades.get(block);
 
@@ -678,6 +683,17 @@ export const readObjectScene = (
       if (values.length > 1) {
         (owner.textures ??= []).push({ from: values[0], to: values[1] });
       }
+      continue;
+    }
+    if (draw && !state && LIGHT_DRAW.test(draw.moduleType ?? '')) {
+      let light = lights.get(draw);
+
+      if (!light) {
+        light = createLight(getDrawTag(draw));
+        lights.set(draw, light);
+        (scene.lights ??= []).push(light);
+      }
+      readLightField(light, key, values);
       continue;
     }
     if (draw && !state && key === 'staticmodellodmode') {

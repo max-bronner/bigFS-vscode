@@ -29,7 +29,7 @@ export const HIGHLAND_PLATEAUS: Archetype = {
   routes: { entrances: [1, 3], defaultEntrances: 2, chokes: 'normal' },
   rims: { weights: { steepBank: 3, cliff: 2, brokenCliff: 1, woodedBank: 1 } },
   mountains: 'medium',
-  water: { crossings: 2, crossingKind: 'fords', ponds: [2, 4], pondLayer: 0.5, streams: 3 },
+  water: { crossings: 2, crossingKind: 'fords', ponds: [2, 4], pondLayer: 0.5, streams: 3, chances: { river: { none: 0.54, narrow: 0.32, wide: 0.14 }, forms: { gorge: 3, winding: 2, brook: 2, broad: 1, braided: 0.5 }, confluence: 0.2, lake: 0.34, lakeForms: { tarn: 3, chain: 2, large: 1.5, isle: 1, marsh: 0.7 }, secondLake: 0.25 } },
   biomes: ['dry', 'dunland', 'rohan', 'dale', 'alpine', 'temperate'],
   trails: 0.3,
   references: ['Fall Back', 'Weather Hills', 'Anfalas', 'Dol Guldur'],

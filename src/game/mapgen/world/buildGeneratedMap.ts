@@ -1,24 +1,28 @@
 import { buildNewMapBody, planGollumSpawns, type PlannedStart } from '../../../formats/map/mapBuilder';
 import { parseMap, parseMapBody, writeMap, type MapFile } from '../../../formats/map/mapFile';
 import { isPassable } from '../../../formats/map/mapGround';
-import { buildSideProperties, getStartWaypointName, type SkirmishFaction } from '../../../formats/map/mapSides';
+import { CIVILIAN_FACTION, buildSideProperties, getStartWaypointName, type SkirmishFaction } from '../../../formats/map/mapSides';
 import { applyTerrainPatch, countTerrainBlendRecords } from '../../../formats/map/mapTerrain';
 import { getMapTerrain, withTerrain } from '../../../formats/map/mapTerrainEdit';
 import { addTextureClass, readTextureClassList } from '../../../formats/map/mapTextureClasses';
 import type { Catalogue } from '../catalogue/buildCatalogue';
 import { resolveGroundSets } from './groundSets';
 import { paintForestFloor } from './paintForestFloor';
+import { paintWornGround } from './paintWornGround';
 import { paintGround, type PaintedGround } from './paintGround';
+import { softenGround } from './softenGround';
 import { GROUND_PARTS, planGroundTypes, type GroundPlan } from './planGroundTypes';
 import type { ShapedTerrain } from '../terrain/shapedTerrain';
 import type { CarvedStandingWater, CarvedWater } from '../terrain/carveWater';
 import { createRandom } from '../noise';
 import { buildCliffRecords, CLIFF_RECORD_RANGE, SHEER_RANGE } from '../../terrain/cliffRecords';
-import type { WaterLookKind } from '../waterLooks';
+import { getFlowSpeed, type WaterLookKind } from '../waterLooks';
+import { getLoopArea } from '../waterBodies';
 import { pickBiomeWaterLook } from '../biomes/biomeProfiles';
 import { DEFAULT_LAKE, DEFAULT_RIVER, DEFAULT_WAVE } from '../../../formats/map/mapWaterEdit';
 import type { MapRiver, MapStandingWater, MapStandingWave } from '../../../formats/map/mapWater';
 import type { ResolvedObjectSets } from './objectSets';
+import { paintFields } from './paintFields';
 import { populateWorld, type GeneratedWorld, type WorldBudget } from './populateWorld';
 
 export interface MapBuildOptions {
@@ -48,16 +52,15 @@ const ENVIRONMENT_VERSION = 3;
 
 const WATER_ALPHA: Record<CarvedWater['mainKind'], { depth: [number, number]; alpha: [number, number] }> = {
   none: { depth: [3, 3], alpha: [1, 1] },
-  river: { depth: [3, 5], alpha: [0.72, 1] },
-  lake: { depth: [9, 13], alpha: [0.66, 0.84] },
+  river: { depth: [3, 5], alpha: [0.86, 1] },
+  lake: { depth: [6, 9], alpha: [0.86, 0.95] },
   sea: { depth: [20, 25], alpha: [1, 1] },
 };
 
 const SHALLOW_WATER_ALPHA = { depth: [3, 3] as [number, number], alpha: [0.9, 1] as [number, number] };
 
 const RIBBON_ALPHA: [number, number] = [0.86, 1];
-const FORD_ALPHA: [number, number] = [0.67, 0.75];
-const RIBBON_SCROLL: [number, number] = [0.03, 0.06];
+const FORD_ALPHA: [number, number] = [0.75, 0.88];
 
 const BODY_NAMES: Record<CarvedStandingWater['kind'], string> = { river: 'River water', stream: 'Stream water', lake: 'Lake', sea: 'Sea' };
 const BODY_LOOKS: Record<CarvedStandingWater['kind'], WaterLookKind> = { river: 'river', stream: 'stream', lake: 'lake', sea: 'sea' };
@@ -87,16 +90,18 @@ const buildEnvironment = (terrain: ShapedTerrain): Uint8Array => {
 
 const toWaterRecords = (terrain: ShapedTerrain): { areas: MapStandingWater[]; waves: MapStandingWave[]; rivers: MapRiver[] } => {
   const { standing, shores, ribbons } = terrain.water;
-  const { seed, biomes, players } = terrain.settings;
+  const { seed, biomes } = terrain.settings;
   const random = createRandom(seed, 0x7a1e);
-  const deepAlpha = within(RIBBON_ALPHA, random.next());
-  const fordAlpha = within(FORD_ALPHA, random.next());
-  const scroll = within(RIBBON_SCROLL, random.next());
+  const lowest = Math.min(...standing.map((body) => body.height), ...ribbons.map((ribbon) => ribbon.height));
+  const getBodyWidth = (points: CarvedStandingWater['points']) =>
+    (2 * Math.abs(getLoopArea(points))) / Math.max(1, points.reduce((sum, [x, y], at) => sum + Math.hypot(points[(at + 1) % points.length][0] - x, points[(at + 1) % points.length][1] - y), 0));
+  const getRibbonWidth = (lines: (typeof ribbons)[number]['lines']) => lines.reduce((sum, { a, b }) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0) / Math.max(1, lines.length);
 
   return {
     areas: standing.map((body, at) => ({
       ...DEFAULT_LAKE,
       ...pickBiomeWaterLook(seed, biomes[0] ?? '', BODY_LOOKS[body.kind]),
+      uvScrollSpeed: getFlowSpeed(BODY_LOOKS[body.kind], getBodyWidth(body.points), body.height - lowest, random.next()),
       id: at + 1,
       name: `${BODY_NAMES[body.kind]} ${at + 1}`,
       points: body.points.map(([x, y]): [number, number] => [x, y]),
@@ -105,7 +110,7 @@ const toWaterRecords = (terrain: ShapedTerrain): { areas: MapStandingWater[]; wa
     waves: shores.map((points, at) => ({
       ...DEFAULT_WAVE,
       settings: { ...DEFAULT_WAVE.settings },
-      pcaWave: players >= 2 ? 1 : 0,
+      pcaWave: 1,
       id: standing.length + at + 1,
       name: `Shore ${at + 1}`,
       points: points.map(([x, y]): [number, number] => [x, y]),
@@ -113,8 +118,8 @@ const toWaterRecords = (terrain: ShapedTerrain): { areas: MapStandingWater[]; wa
     rivers: ribbons.map((ribbon, at) => ({
       ...DEFAULT_RIVER,
       color: [...DEFAULT_RIVER.color],
-      alpha: Math.fround(ribbon.isFord ? fordAlpha : deepAlpha),
-      uvScrollSpeed: Math.fround(scroll),
+      alpha: Math.fround(within(ribbon.isFord ? FORD_ALPHA : RIBBON_ALPHA, random.next())),
+      uvScrollSpeed: getFlowSpeed(ribbon.kind, getRibbonWidth(ribbon.lines), ribbon.height - lowest, random.next()),
       id: standing.length + shores.length + at + 1,
       name: ribbon.name,
       height: ribbon.height,
@@ -175,7 +180,9 @@ export const buildGeneratedMap = (terrain: ShapedTerrain, options: MapBuildOptio
   const planned = options.plan ?? planGroundTypes(terrain, sets);
   const world = options.world && populateWorld(terrain, planned, options.world.objects, options.world.budget);
   const trees = (world?.objects ?? []).filter((object) => object.role === 'tree' || object.role === 'deadTree').map((object): [number, number] => [object.x, object.y]);
-  const plan = trees.length ? paintForestFloor(planned, terrain, trees, sets) : planned;
+  const worn = world ? paintWornGround(planned, terrain, world.objects, sets) : planned;
+  const softened = softenGround(trees.length ? paintForestFloor(worn, terrain, trees, sets) : worn, terrain, sets);
+  const plan = paintFields(softened, terrain, world?.fields ?? [], options.hasType);
   const widthOf = (name: string) => options.classWidths?.get(name.toLowerCase()) ?? FALLBACK_CLASS_WIDTH;
   const starts: PlannedStart[] = terrain.graph.anchors.starts.map(([x, y], at) => ({ name: getStartWaypointName(at + 1), x, y }));
   const body = buildNewMapBody({
@@ -200,7 +207,10 @@ export const buildGeneratedMap = (terrain: ShapedTerrain, options: MapBuildOptio
       sides:
         settings.players >= 2
           ? { sides: [buildSideProperties({ name: '', faction: '' }), buildSideProperties({ name: 'PlyrNeutral', faction: 'FactionNeutral' })], teams: [] }
-          : undefined,
+          : terrain.graph.places.some((place) => place.marker)
+            ?
+              { sides: [buildSideProperties({ name: '', faction: '' }), buildSideProperties({ name: 'PlyrNeutral', faction: 'FactionNeutral' }), buildSideProperties({ name: 'PlyrCivilian', faction: CIVILIAN_FACTION }), buildSideProperties({ name: 'PlyrCreeps', faction: CIVILIAN_FACTION })], teams: [] }
+            : undefined,
     },
   });
   const built = parseMapBody(body, 'ear');
@@ -218,6 +228,9 @@ export const buildGeneratedMap = (terrain: ShapedTerrain, options: MapBuildOptio
     if (plan.parts[at] === cliffPart) {
       return plan.types[at];
     }
+    if (plan.steps?.[at]) {
+      return undefined;
+    }
     const beside = [at - 1, at + 1, at - width, at + width].find((next) => next >= 0 && next < plan.parts.length && plan.parts[next] === cliffPart);
 
     return beside === undefined ? undefined : plan.types[beside];
@@ -225,7 +238,7 @@ export const buildGeneratedMap = (terrain: ShapedTerrain, options: MapBuildOptio
   const isSteep = (at: number) => {
     const x = at % width;
 
-    if (x >= width - 1 || at >= (settings.height - 1) * width) {
+    if (plan.steps?.[at] || x >= width - 1 || at >= (settings.height - 1) * width) {
       return false;
     }
     const corners = [samples[at], samples[at + 1], samples[at + width], samples[at + width + 1]];
@@ -239,7 +252,7 @@ export const buildGeneratedMap = (terrain: ShapedTerrain, options: MapBuildOptio
     faced = paintFacesAlike(faced, cliffs.cliffs, cliffPart, isSteep);
     cliffs = recordFaces((at) => (faced.parts[at] === cliffPart ? faced.types[at] : undefined));
   }
-  const painted = paintGround(faced, classes);
+  const painted = paintGround(faced, classes, undefined, cliffs.cliffs);
 
   store = applyTerrainPatch(store, {
     rect: { x: 0, y: 0, width: settings.width, height: settings.height },

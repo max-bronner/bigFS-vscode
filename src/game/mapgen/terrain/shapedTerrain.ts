@@ -1,4 +1,8 @@
+import type { ShapedFall } from './dressFalls';
+import type { RiverNature } from '../plan/riverNature';
+import type { SketchMasks } from '../sketch/sketchPlan';
 import type { CarvedWater } from './carveWater';
+import type { CliffShore } from './listCliffShores';
 import type { BarrierPlan } from '../plan/planBarriers';
 import type { LayoutGraph, PlanRules } from '../plan/planLayoutGraph';
 import type { TerracePlan } from '../plan/planTerraces';
@@ -22,6 +26,10 @@ export interface ShapedTerrain {
   hasNaturalDetails?: boolean;
   hasRouteTrails?: boolean;
   sea?: Uint8Array;
+  cliffShores?: CliffShore[];
+  falls?: readonly ShapedFall[];
+  river?: { nature: RiverNature; seed: number };
+  sketch?: SketchMasks;
 }
 
 export const listGroundWater = (water: CarvedWater): GroundWater[] => [

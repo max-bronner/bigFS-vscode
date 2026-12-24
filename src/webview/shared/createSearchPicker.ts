@@ -3,6 +3,8 @@ import { l10n } from '../../core/l10n';
 
 const MAX_SHOWN = 200;
 
+const MAX_LIST_HEIGHT = 240;
+
 export const filterChoices = (names: readonly string[], query: string, limit = MAX_SHOWN): string[] => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
 
@@ -39,11 +41,12 @@ export interface SearchPickerOptions {
   placeholder: string;
   label: string;
   onPick?(name: string): void;
+  isFreeText?: boolean;
 }
 
 let pickerCount = 0;
 
-export const createSearchPicker = ({ placeholder, label, onPick }: SearchPickerOptions): SearchPicker => {
+export const createSearchPicker = ({ placeholder, label, onPick, isFreeText }: SearchPickerOptions): SearchPicker => {
   const root = element('div', undefined, 'search-picker');
   const input = element('input');
   const list = element('div', undefined, 'search-picker-list');
@@ -52,7 +55,7 @@ export const createSearchPicker = ({ placeholder, label, onPick }: SearchPickerO
   let shown: string[] = [];
   let active = -1;
 
-  input.type = 'search';
+  input.type = isFreeText ? 'text' : 'search';
   input.placeholder = placeholder;
   input.setAttribute('aria-label', label);
   input.setAttribute('role', 'combobox');
@@ -64,9 +67,24 @@ export const createSearchPicker = ({ placeholder, label, onPick }: SearchPickerO
   list.hidden = true;
   root.append(input, list);
 
+  const place = () => {
+    const box = input.getBoundingClientRect();
+    const below = window.innerHeight - box.bottom;
+    const isAbove = below < Math.min(MAX_LIST_HEIGHT, list.scrollHeight) && box.top > below;
+
+    list.style.position = 'fixed';
+    list.style.left = `${box.left}px`;
+    list.style.width = `${box.width}px`;
+    list.style.right = 'auto';
+    list.style.top = isAbove ? 'auto' : `${box.bottom}px`;
+    list.style.bottom = isAbove ? `${window.innerHeight - box.top}px` : 'auto';
+    list.style.maxHeight = `${Math.min(MAX_LIST_HEIGHT, isAbove ? box.top : below)}px`;
+  };
+  const follow = (event: Event) => event.target !== list && place();
   const close = () => {
     list.hidden = true;
     input.setAttribute('aria-expanded', 'false');
+    window.removeEventListener('scroll', follow, true);
   };
   const mark = (at: number) => {
     active = at;
@@ -78,8 +96,8 @@ export const createSearchPicker = ({ placeholder, label, onPick }: SearchPickerO
     close();
     onPick?.(name);
   };
-  const open = () => {
-    shown = filterChoices(choices, input.value);
+  const open = (isWhole = false) => {
+    shown = filterChoices(choices, isWhole ? '' : input.value, isWhole ? choices.length : undefined);
     list.replaceChildren(
       ...shown.map((name, index) => {
         const option = element('div', name, 'search-picker-option');
@@ -98,24 +116,36 @@ export const createSearchPicker = ({ placeholder, label, onPick }: SearchPickerO
     }
     list.hidden = !choices.length;
     input.setAttribute('aria-expanded', String(!list.hidden));
-    mark(shown.length ? 0 : -1);
+    if (isFreeText && !list.hidden) {
+      place();
+      window.addEventListener('scroll', follow, true);
+    }
+    if (isFreeText) {
+      const current = input.value.trim().toLowerCase();
+
+      mark(shown.findIndex((name) => name.toLowerCase() === current));
+    } else {
+      mark(shown.length ? 0 : -1);
+    }
   };
 
-  input.addEventListener('input', open);
-  input.addEventListener('focus', open);
+  input.addEventListener('input', () => open());
+  input.addEventListener('focus', () => open(isFreeText));
   input.addEventListener('blur', close);
   input.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       if (list.hidden) {
-        open();
+        open(isFreeText);
       } else if (shown.length) {
-        mark((active + (event.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length);
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+
+        mark(active < 0 ? (step > 0 ? 0 : shown.length - 1) : (active + step + shown.length) % shown.length);
       }
       event.preventDefault();
     } else if (event.key === 'Enter') {
-      const name = shown[active] ?? input.value.trim();
+      const name = (list.hidden && isFreeText ? undefined : shown[active]) ?? input.value.trim();
 
-      if (name) {
+      if (name || isFreeText) {
         pick(name);
       }
       event.preventDefault();
@@ -124,6 +154,30 @@ export const createSearchPicker = ({ placeholder, label, onPick }: SearchPickerO
       event.stopPropagation();
     }
   });
+
+  if (isFreeText) {
+    const toggle = element('button', '▾', 'search-picker-toggle');
+
+    toggle.type = 'button';
+    toggle.tabIndex = -1;
+    toggle.setAttribute('aria-hidden', 'true');
+    toggle.onpointerdown = (event) => {
+      event.preventDefault();
+      if (input.disabled) {
+        return;
+      }
+      const wasOpen = !list.hidden;
+
+      input.focus();
+      if (wasOpen) {
+        close();
+      } else {
+        open(true);
+      }
+    };
+    input.addEventListener('pointerdown', () => document.activeElement === input && list.hidden && open(true));
+    root.append(toggle);
+  }
 
   return {
     element: root,

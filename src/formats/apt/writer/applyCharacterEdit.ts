@@ -1,7 +1,9 @@
+import { parseSpriteFrames } from '../aptMovie';
 import type { AptMovie } from '../aptMovie';
 import type { AptEdit, EditResult } from './aptEdit';
 import { AptImage } from './aptImage';
 import { changeCharacter } from './changeCharacter';
+import { createRecordCopier } from './copyRecords';
 import { l10n } from '../../../core/l10n';
 
 export type CharacterEdit = Extract<
@@ -76,11 +78,25 @@ export const applyCharacterEdit = (
       }
 
       if (source.type === 'sprite') {
-        image.growArray(copy + 12, source.frameCount * 2, 0);
+        createRecordCopier(image).copyTimeline(
+          copy + 12,
+          parseSpriteFrames(image.bytes, source),
+        );
       }
 
       if (source.type === 'button') {
         image.growArray(copy + 48, source.records.length * 17, 0);
+
+        const actions = image.growArray(copy + 56, source.actions.length * 2, 0);
+        const { copyBlock } = createRecordCopier(image);
+
+        source.actions.forEach((action, index) =>
+          image.setU32(actions + index * 8 + 4, copyBlock(action.block)),
+        );
+      }
+
+      if (source.type === 'text') {
+        image.growArray(copy + 52, source.records.length * 14, 0);
       }
 
       return { character: id };

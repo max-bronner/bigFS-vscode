@@ -6,6 +6,7 @@ import { getMapCliffClass } from '../../../game/terrain/cellCliff';
 import { rebuildCliffRecords, setCliffTexture } from '../../../game/terrain/cliffRecords';
 import type { TileLayout } from '../../../game/terrain/tileLayout';
 import type { BrushFootprint, CellRect } from './brushCore';
+import { hashPoint } from '../../../game/mapgen/noise';
 
 export interface SculptGrid {
   width: number;
@@ -102,13 +103,7 @@ export const smoothSamples = (grid: SculptGrid, footprint: BrushFootprint, rate:
   return footprint.rect;
 };
 
-const hashLattice = (x: number, y: number, seed: number): number => {
-  let hash = Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(seed | 0, 0x9e3779b1);
-
-  hash = Math.imul(hash ^ (hash >>> 15), 0x85ebca6b);
-  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
-  return ((hash ^ (hash >>> 16)) >>> 0) / 0xffffffff;
-};
+const hashLattice = (x: number, y: number, seed: number): number => hashPoint(x, y, seed) / 0xffffffff;
 
 export const getValueNoise = (x: number, y: number, scale: number, seed: number): number => {
   const fx = x / Math.max(scale, 0.0001);

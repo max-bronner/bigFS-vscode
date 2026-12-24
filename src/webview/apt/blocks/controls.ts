@@ -1,13 +1,11 @@
+import { packArgb, unpackArgb } from '../../../formats/apt/aptColor';
 import type { PlacementChange } from '../../../formats/apt/writer/aptEdit';
 import { describeCharacter } from '../describeCharacter';
 import { movie } from '../state';
-import {
-  cssColour,
-  hexColour,
-  matchesSearch,
-  parseHexColour,
-} from './blockModel';
+import { matchesSearch } from './blockModel';
 import { l10n } from '../../../core/l10n';
+import type { RgbaColour } from '../../../core/rgbaColour';
+import { createColourPicker } from '../../shared/createColourPicker';
 
 export const createField = (label: string, ...controls: Node[]): HTMLDivElement => {
   const element = document.createElement('div');
@@ -126,7 +124,7 @@ export const hexField = (
 
   element.type = 'text';
   element.className = 'bk-input bk-hex';
-  element.value = '0x' + (value >>> 0).toString(16).padStart(8, '0');
+  element.value = formatHexWord(value);
   element.onchange = () => {
     const parsed = parseInt(element.value.trim().replace(/^0x/i, ''), 16);
 
@@ -140,28 +138,44 @@ export const hexField = (
   return element;
 };
 
+export const formatHexWord = (value: number): string => '0x' + (value >>> 0).toString(16).padStart(8, '0');
+
+export interface ColourFieldOptions {
+  label: string;
+  onInput?: (channels: [number, number, number, number]) => void;
+}
+
 export const colourField = (
   channels: readonly [number, number, number, number],
   onCommit: (channels: [number, number, number, number]) => void,
+  options: ColourFieldOptions,
 ): HTMLSpanElement => {
   const element = document.createElement('span');
-  const swatch = document.createElement('span');
-  const picker = document.createElement('input');
   const current = [...channels] as [number, number, number, number];
-  const paint = () => {
-    swatch.style.setProperty(
-      '--bk-swatch',
-      cssColour(current[0], current[1], current[2], current[3]),
-    );
-    picker.value = hexColour(current[0], current[1], current[2]);
-  };
+  const toColour = (): RgbaColour => ({ red: current[0] / 255, green: current[1] / 255, blue: current[2] / 255, alpha: current[3] / 255 });
+  const picker = createColourPicker({
+    value: toColour(),
+    label: options.label,
+    hasAlpha: true,
+    shouldCommitOnClose: true,
+    onInput: (colour) => {
+      const bytes = [colour.red, colour.green, colour.blue, colour.alpha].map((channel) => Math.round(channel * 255)) as [number, number, number, number];
+
+      bytes.forEach((byte, index) => (inputs[index].value = String(byte)));
+      options.onInput?.(bytes);
+    },
+    onChange: (colour) => {
+      [colour.red, colour.green, colour.blue, colour.alpha].forEach((channel, index) => (current[index] = Math.round(channel * 255)));
+      onCommit([...current] as [number, number, number, number]);
+    },
+  });
   const inputs = current.map((value, index) => {
     const each = numberField(
       value,
       (next) => {
         current[index] = Math.max(0, Math.min(255, Math.round(next)));
         each.value = String(current[index]);
-        paint();
+        picker.value = toColour();
         onCommit([...current] as [number, number, number, number]);
       },
       'RGBA'[index] + l10n.t(', 0 to 255'),
@@ -172,23 +186,7 @@ export const colourField = (
   });
 
   element.className = 'bk-colour';
-  swatch.className = 'bk-swatch';
-  picker.type = 'color';
-  picker.className = 'bk-picker';
-  picker.title = l10n.t('Pick the colour; alpha is the A box');
-  picker.onchange = () => {
-    const rgb = parseHexColour(picker.value);
-
-    if (rgb) {
-      current.splice(0, 3, ...rgb);
-      rgb.forEach((byte, index) => (inputs[index].value = String(byte)));
-      paint();
-      onCommit([...current] as [number, number, number, number]);
-    }
-  };
-  swatch.append(picker);
-  paint();
-  element.append(swatch, ...inputs);
+  element.append(picker.element, ...inputs);
   return element;
 };
 
@@ -333,23 +331,9 @@ export const placementColour = (
   term: 'colorTransform' | 'colorAdd',
   word: number,
   onChange: (change: PlacementChange) => void,
+  label: string,
 ): HTMLSpanElement => {
-  const shifts = term === 'colorTransform' ? [0, 8, 16, 24] : [16, 8, 0, 24];
-
-  return colourField(
-    shifts.map((shift) => (word >>> shift) & 255) as [
-      number,
-      number,
-      number,
-      number,
-    ],
-    (channels) => {
-      let next = 0;
-
-      channels.forEach((byte, index) => (next |= byte << shifts[index]));
-      onChange({ [term]: next >>> 0 });
-    },
-  );
+  return colourField(unpackArgb(word), (channels) => onChange({ [term]: packArgb(channels) }), { label });
 };
 
 export const tupleFields = <T extends number[]>(

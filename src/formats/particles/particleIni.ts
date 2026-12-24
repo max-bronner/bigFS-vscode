@@ -13,22 +13,35 @@ export interface FxNugget {
   radius: Range;
   height: Range;
   initialDelay: Range;
+  systemLife?: number;
 }
 
 export interface FxSound {
   name: string;
   module: number;
-  initialDelay: Range;
 }
+
+interface FxListEntryBase {
+  module: number;
+  stopsList: boolean;
+  isMuted?: boolean;
+}
+
+export type FxListEntry =
+  | (FxListEntryBase & { kind: 'particleSystem'; nugget: FxNugget })
+  | (FxListEntryBase & { kind: 'sound'; sound: FxSound })
+  | (FxListEntryBase & { kind: 'effect'; effect: FxEffect });
 
 export interface FxListDef {
   name: string;
+  entries: FxListEntry[];
   nuggets: FxNugget[];
   sounds: FxSound[];
   effects: FxEffect[];
 }
 
 const RANGE_ZERO: Range = { low: 0, high: 0 };
+const MAX_NUGGET_COUNT = 16;
 const RANGE_ONE: Range = { low: 1, high: 1 };
 
 const readRange = (values: SageToken[]): Range | undefined => {
@@ -436,89 +449,91 @@ export const readParticleDef = (definition: IniDefinition): ParticleDef => {
   return def;
 };
 
-export const readFxList = (definition: IniDefinition): FxListDef => {
-  const nuggets = definition.modules.flatMap((module, index) => {
-    if (!/^particlesystem$/i.test(module.slot)) {
-      return [];
-    }
+const readFxListEntry = (
+  slot: string,
+  module: number,
+  fields: Map<string, SageToken[]>,
+): FxListEntry => {
+  const stopsList = flagOf(fields.get('stopifnuggetplayed') ?? []);
+  const name = fields.get('name')?.[0]?.text;
 
-    const fields = createFieldMap(
-      definition.lines.filter((line) => line.moduleIndex === index),
-    );
-    const system = fields.get('name')?.[0]?.text;
+  if (name && /^particlesystem$/i.test(slot)) {
+    const systemLife = numberOf(fields.get('systemlife') ?? [], NaN);
 
-    if (!system) {
-      return [];
-    }
-    return [
-      {
-        system,
-        module: index,
-        count: Math.max(1, Math.round(numberOf(fields.get('count') ?? [], 1))),
+    return {
+      kind: 'particleSystem',
+      module,
+      stopsList,
+      nugget: {
+        system: name,
+        module,
         offset: coordOf(fields.get('offset') ?? []),
         radius: readRange(fields.get('radius') ?? []) ?? { ...RANGE_ZERO },
         height: readRange(fields.get('height') ?? []) ?? { ...RANGE_ZERO },
         initialDelay: readRange(fields.get('initialdelay') ?? []) ?? {
           ...RANGE_ZERO,
         },
+        count: Math.min(
+          MAX_NUGGET_COUNT,
+          Math.max(1, Math.round(numberOf(fields.get('count') ?? [], 1))),
+        ),
+        ...(isNaN(systemLife) ? {} : { systemLife }),
       },
-    ];
-  });
+    };
+  }
+  if (name && /^sound$/i.test(slot)) {
+    return { kind: 'sound', module, stopsList, sound: { name, module } };
+  }
+  return {
+    kind: 'effect',
+    module,
+    stopsList,
+    effect: readFxEffect(slot, module, fields, parseIniNumber),
+  };
+};
 
-  const sounds = definition.modules.flatMap((module, index) => {
-    if (!/^sound$/i.test(module.slot)) {
-      return [];
-    }
-
-    const fields = createFieldMap(
-      definition.lines.filter((line) => line.moduleIndex === index),
-    );
-    const name = fields.get('name')?.[0]?.text;
-
-    return name
-      ? [
-          {
-            name,
-            module: index,
-            initialDelay: readRange(fields.get('initialdelay') ?? []) ?? {
-              ...RANGE_ZERO,
-            },
-          },
-        ]
-      : [];
-  });
-
-  const effects = definition.modules.flatMap((module, index) => {
-    if (/^(particlesystem|sound)$/i.test(module.slot)) {
-      return [];
-    }
-
-    const fields = createFieldMap(
-      definition.lines.filter((line) => line.moduleIndex === index),
-    );
-
-    return [
-      readFxEffect(
-        module.slot,
-        index,
-        fields,
-        readRange(fields.get('initialdelay') ?? []) ?? { ...RANGE_ZERO },
-        parseIniNumber,
+export const readFxList = (definition: IniDefinition): FxListDef => {
+  const entries = definition.modules.map((module, index) =>
+    readFxListEntry(
+      module.slot,
+      index,
+      createFieldMap(
+        definition.lines.filter((line) => line.moduleIndex === index),
       ),
-    ];
-  });
+    ),
+  );
 
-  return { name: definition.name, nuggets, sounds, effects };
+  return {
+    name: definition.name,
+    entries,
+    nuggets: entries.flatMap((entry) =>
+      entry.kind === 'particleSystem' ? [entry.nugget] : [],
+    ),
+    sounds: entries.flatMap((entry) =>
+      entry.kind === 'sound' ? [entry.sound] : [],
+    ),
+    effects: entries.flatMap((entry) =>
+      entry.kind === 'effect' ? [entry.effect] : [],
+    ),
+  };
 };
 
 export const findStartedNames = (
   def: ParticleDef | FxListDef,
 ): { systems: string[]; fxLists: string[] } =>
   'nuggets' in def
-    ? { systems: def.nuggets.map((nugget) => nugget.system), fxLists: [] }
+    ? {
+        systems: def.nuggets.map((nugget) => nugget.system),
+        fxLists: def.effects.flatMap((effect) =>
+          effect.fxList ? [effect.fxList] : [],
+        ),
+      }
     : {
         systems: [def.slaveSystem, def.perParticleSystem].filter(
           (name): name is string => !!name,
         ),
         fxLists: def.event?.fx ? [def.event.fx] : [],
       };
+
+export const readFxDefinition = (definition: IniDefinition): ParticleDef | FxListDef =>
+  definition.keyword === 'FXList' ? readFxList(definition) : readParticleDef(definition);

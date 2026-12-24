@@ -2,17 +2,17 @@ import { CELL_SIZE } from '../../../formats/map/mapGround';
 import type { PlannedObject } from '../../../formats/map/mapBuilder';
 import type { WorldPoint } from '../layoutAnchors';
 import type { PlanGrid } from '../plan/planGrid';
-import { getSegmentDistance } from '../plan/planLayoutGraph';
+import { getSegmentDistance } from '../../../core/getSegmentDistance';
 import type { TerraceWater } from '../plan/planWaterLayers';
-import { WATER_BELOW_BANK, type CarvedRibbon, type CarvedStandingWater } from './carveWater';
-import { FALL_MODELS, readGameHeight } from './dressFalls';
+import { getRiverSurface, type CarvedRibbon, type CarvedStandingWater } from './carveWater';
+import { FALL_MODELS, readGameHeight, type ShapedFall } from './dressFalls';
 
 export const MOST_FALL_GAP = 8;
 
 const MOST_MODEL_DOWNSTREAM = 35;
 const MOST_MODEL_UPSTREAM = 5;
 
-const FACE_REACH = 40;
+const FACE_REACH = 16;
 const WATER_REACH = 120;
 
 export interface ShortFall {
@@ -32,11 +32,12 @@ export interface WaterCheck {
 export interface WaterCheckInput {
   grid: PlanGrid;
   heights: Float32Array;
-  water: Pick<TerraceWater, 'courses' | 'layers'>;
+  water: Pick<TerraceWater, 'courses' | 'layers' | 'sunk'>;
   levels: readonly number[];
   standing: readonly CarvedStandingWater[];
   ribbons: readonly CarvedRibbon[];
   objects: readonly PlannedObject[];
+  falls: readonly ShapedFall[];
 }
 
 const isInside = (points: readonly WorldPoint[], [x, y]: WorldPoint): boolean => {
@@ -53,7 +54,7 @@ const isInside = (points: readonly WorldPoint[], [x, y]: WorldPoint): boolean =>
   return inside;
 };
 
-export const checkWater = ({ grid, heights, water, levels, standing, ribbons, objects }: WaterCheckInput): WaterCheck => {
+export const checkWater = ({ grid, heights, water, levels, standing, ribbons, objects, falls }: WaterCheckInput): WaterCheck => {
   const { courses, layers } = water;
   const outer = grid.border * CELL_SIZE;
   const playable: [number, number] = [(grid.width - 2 * grid.border) * CELL_SIZE, (grid.height - 2 * grid.border) * CELL_SIZE];
@@ -62,8 +63,9 @@ export const checkWater = ({ grid, heights, water, levels, standing, ribbons, ob
     ...ribbons.map((ribbon) => ({ kind: ribbon.kind, surface: ribbon.height, points: [...ribbon.lines.map(({ a }) => a), ...ribbon.lines.map(({ b }) => b).reverse()] })),
   ];
   const flowing = bodies.slice(standing.length);
+  const isOnStill = (point: WorldPoint, surface: number, kind: string) => bodies.slice(0, standing.length).some((body) => body.kind === kind && Math.abs(body.surface - surface) <= 1.5 && isInside(body.points, point));
   const isOnRibbon = (point: WorldPoint, surface: number, kind: string) => flowing.some((body) => body.kind === kind && Math.abs(body.surface - surface) <= 1.5 && isInside(body.points, point));
-  const surfaceOf = (course: number, station: number) => levels[layers[course][station]] - WATER_BELOW_BANK;
+  const surfaceOf = (course: number, station: number) => getRiverSurface(levels, water, layers[course][station]);
 
   const isOnCourse = (index: number, point: WorldPoint, isLower?: (at: number) => boolean) =>
     courses[index].stations.some((each, at, stations) => {
@@ -90,7 +92,6 @@ export const checkWater = ({ grid, heights, water, levels, standing, ribbons, ob
   const doubled = courses.filter((course, index) => courses.some((_, other) => other < index && course.stations.filter(({ point }) => isOnCourse(other, point)).length * 2 > course.stations.length)).length;
   const looseEnds: WorldPoint[] = [];
   const shortFalls: ShortFall[] = [];
-  let falls = 0;
   const models = new Set(FALL_MODELS.map((model) => model.template));
 
   courses.forEach((course, index) => {
@@ -105,17 +106,10 @@ export const checkWater = ({ grid, heights, water, levels, standing, ribbons, ob
     if (course.kind === 'river' && !hasOutlet(index, 0)) {
       looseEnds.push(stations[0].point);
     }
-    for (let at = 1; at < stations.length; at++) {
-      if (layers[index][at] === layers[index][at - 1]) {
-        continue;
-      }
-      const [upper, lower] = layers[index][at - 1] > layers[index][at] ? [at - 1, at] : [at, at - 1];
-      const a = stations[upper].point;
-      const b = stations[lower].point;
-      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      const flow: [number, number] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-      const step: WorldPoint = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      const along = (distance: number): WorldPoint => [step[0] + flow[0] * distance, step[1] + flow[1] * distance];
+  });
+  for (const { kind, upper, flow, tiers } of falls) {
+    tiers.forEach(({ lip, upper: above, lower: below }) => {
+      const along = (distance: number): WorldPoint => [lip[0] + flow[0] * distance, lip[1] + flow[1] * distance];
       const ground = (distance: number) => readGameHeight(grid, heights, along(distance));
       let face = 0;
       let steepest = -Infinity;
@@ -128,31 +122,30 @@ export const checkWater = ({ grid, heights, water, levels, standing, ribbons, ob
           face = distance;
         }
       }
-      const gapTo = (surface: number, direction: number) => {
+      const gapTo = (surface: number, direction: number, isWet = isOnRibbon) => {
         for (let distance = 0; distance <= WATER_REACH; distance += 2) {
-          if (isOnRibbon(along(face + direction * distance), surface, course.kind)) {
+          if (isWet(along(face + direction * distance), surface, kind)) {
             return distance;
           }
         }
         return Infinity;
       };
-      const upperGap = gapTo(surfaceOf(index, upper), -1);
-      const lowerSurface = surfaceOf(index, lower);
+      const stillGap = gapTo(above, -1, isOnStill);
+      const upperGap = Math.max(gapTo(above, -1), stillGap === Infinity ? 0 : stillGap);
       const lowerGap = Math.min(
-        gapTo(lowerSurface, 1),
-        bodies.some((body) => (body.kind === 'lake' || body.kind === 'sea') && Math.abs(body.surface - lowerSurface) <= 1.5 && isInside(body.points, along(face + MOST_FALL_GAP))) ? 0 : Infinity,
+        gapTo(below, 1),
+        bodies.some((body) => (body.kind === 'lake' || body.kind === 'sea') && Math.abs(body.surface - below) <= 1.5 && isInside(body.points, along(face + MOST_FALL_GAP))) ? 0 : Infinity,
       );
       const nearest = objects
         .filter((object) => models.has(object.template))
-        .map((object) => ({ offset: (object.x - step[0]) * flow[0] + (object.y - step[1]) * flow[1] - face, sideways: Math.abs((object.x - step[0]) * -flow[1] + (object.y - step[1]) * flow[0]) }))
-        .filter(({ offset, sideways }) => Math.abs(offset) <= WATER_REACH && sideways <= stations[upper].halfWidth + 40)
+        .map((object) => ({ offset: (object.x - lip[0]) * flow[0] + (object.y - lip[1]) * flow[1] - face, sideways: Math.abs((object.x - lip[0]) * -flow[1] + (object.y - lip[1]) * flow[0]) }))
+        .filter(({ offset, sideways }) => Math.abs(offset) <= WATER_REACH && sideways <= upper.halfWidth + 40)
         .sort((first, second) => Math.abs(first.offset) - Math.abs(second.offset))[0];
 
-      falls++;
       if (upperGap > MOST_FALL_GAP || lowerGap > MOST_FALL_GAP || !nearest || nearest.offset > MOST_MODEL_DOWNSTREAM || nearest.offset < -MOST_MODEL_UPSTREAM) {
-        shortFalls.push({ point: step, upperGap, lowerGap, modelOffset: nearest?.offset });
+        shortFalls.push({ point: lip, upperGap, lowerGap, modelOffset: nearest?.offset });
       }
-    }
-  });
-  return { looseEnds, doubled, falls, shortFalls };
+    });
+  }
+  return { looseEnds, doubled, falls: falls.length, shortFalls };
 };

@@ -1,5 +1,6 @@
 import * as assert from 'assert';
-import { TEXTURE_THUMBNAIL_PIXELS, sendTextureThumbnails, shrinkImage } from '../../features/map/terrainTextures';
+import { sendTerrainThumbnails } from '../../features/map/terrainTextures';
+import { TEXTURE_THUMBNAIL_PIXELS, shrinkImage } from '../../services/textureThumbnails';
 import type { TerrainTextureSources } from '../../game/terrain/resolveClassWidth';
 import type { TextureThumbnailMessage } from '../../webview/map/protocol';
 
@@ -33,10 +34,16 @@ suite('Map texture thumbnails', () => {
       }
     }
 
-    const shrunk = shrinkImage({ width: 4, height: 2, pixels }, 2);
+    const shrunk = shrinkImage({ width: 4, height: 2, pixels }, 2, true);
 
     assert.deepStrictEqual([...shrunk.pixels], [128, 128, 128, 255, 255, 0, 0, 255, 128, 128, 128, 255, 255, 0, 0, 255]);
-    assert.deepStrictEqual([...shrinkImage({ width: 1, height: 1, pixels: Uint8Array.from([1, 2, 3, 4]) }, 2).pixels], [1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255]);
+    assert.deepStrictEqual([...shrinkImage({ width: 1, height: 1, pixels: Uint8Array.from([1, 2, 3, 4]) }, 2, true).pixels], [1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255]);
+  });
+
+  test('a thumbnail for an FX texture averages alpha too', () => {
+    const pixels = Uint8Array.from([255, 255, 255, 0, 255, 255, 255, 200]);
+
+    assert.deepStrictEqual([...shrinkImage({ width: 2, height: 1, pixels }, 1, false).pixels], [255, 255, 255, 100]);
   });
 
   test('each terrain type is answered with a small thumbnail of its texture as a Uint8Array, or why there is none (key test)', async () => {
@@ -55,7 +62,7 @@ suite('Map texture thumbnails', () => {
     };
     const posted: TextureThumbnailMessage[] = [];
 
-    await sendTextureThumbnails(['Grass', 'Broken', 'Lost', 'Unknown'], sources, (message) => posted.push(message));
+    await sendTerrainThumbnails(['Grass', 'Broken', 'Lost', 'Unknown'], sources, (message) => posted.push(message));
 
     const [grass, broken, lost, unknown] = posted;
 

@@ -209,7 +209,7 @@ suite('planDefinitionCopy', () => {
     assert.strictEqual(planDefinitionCopy(request({ rewired: [] })), 'Nothing writable names the definition, so a copy would not be used');
     assert.strictEqual(
       planDefinitionCopy(request({ rewired: [{ uri: 'file:///mod/unit.ini', version: 3, lines: ['', '', '    Weapon = PRIMARY TestSpear'], ports: UNIT_PORTS }] })),
-      'The file changed since the graph was drawn',
+      'The file changed since it was read',
     );
   });
 

@@ -1,6 +1,6 @@
 import type { ArchetypeId } from './archetypes/archetypeTypes';
 import { ARCHETYPES, getArchetype } from './archetypes/listArchetypes';
-import type { GenerationOptions, OptionChoice, ResolvedSettings } from './generationSettings';
+import { hasRiverChoice, type GenerationOptions, type OptionChoice, type ResolvedSettings } from './generationSettings';
 import type { PanelSettings } from './panelGenerator';
 import { l10n } from '../../core/l10n';
 
@@ -21,6 +21,10 @@ const named = <T extends string | number | boolean>(value: T, label: string) => 
 const range = (low: number, high: number) => Array.from({ length: high - low + 1 }, (_, at) => named(low + at, String(low + at)));
 
 const listTypes = (archetype: ArchetypeId | 'random') => (archetype === 'random' ? ARCHETYPES : [getArchetype(archetype)]);
+
+const hasRiver = (archetype: ArchetypeId | 'random') => listTypes(archetype).some((type) => hasRiverChoice(type.water.chances));
+const hasLake = (archetype: ArchetypeId | 'random') => listTypes(archetype).some((type) => type.water.chances?.lakeForms);
+const hasSea = (archetype: ArchetypeId | 'random') => listTypes(archetype).some((type) => type.water.sea);
 
 export const OPTION_FIELDS: readonly OptionField[] = [
   {
@@ -90,6 +94,37 @@ export const OPTION_FIELDS: readonly OptionField[] = [
     label: l10n.t('Mountains'),
     title: l10n.t('How high the mountains on the wild ground rise'),
     listValues: () => [named('low', l10n.t('Low')), named('medium', l10n.t('Medium')), named('high', l10n.t('High'))],
+  },
+  {
+    key: 'sea',
+    group: 'Water',
+    label: l10n.t('Sea'),
+    title: l10n.t('How far a coast\'s sea reaches in: a strip along the edges, or a bay or gulf wide enough for ships to fight in and for harbours'),
+    listValues: (archetype) => (hasSea(archetype) ? [named('narrow', l10n.t('Along the edges')), named('wide', l10n.t('Wide bay'))] : []),
+  },
+  {
+    key: 'coast',
+    group: 'Water',
+    label: l10n.t('Coast'),
+    title: l10n.t('How a coast\'s land meets the sea: on beaches, or high over it on cliffs with a few coves'),
+    listValues: (archetype) => (hasSea(archetype) ? [named('beaches', l10n.t('Beaches')), named('cliffs', l10n.t('Cliffs'))] : []),
+  },
+  {
+    key: 'river',
+    group: 'Water',
+    label: l10n.t('River'),
+    title: l10n.t('The river a map holds beside its streams; a delta splits into arms before the sea'),
+    listValues: (archetype) =>
+      hasRiver(archetype)
+        ? [named('none', l10n.t('None')), named('narrow', l10n.t('Narrow')), named('wide', l10n.t({ message: 'Wide', comment: 'of a river' })), ...(hasSea(archetype) ? [named('delta', l10n.t('Delta'))] : [])]
+        : [],
+  },
+  {
+    key: 'lake',
+    group: 'Water',
+    label: l10n.t('Lake'),
+    title: l10n.t('Whether a map holds a lake beside its ponds'),
+    listValues: (archetype) => (hasLake(archetype) ? [named(true, l10n.t('On')), named(false, l10n.t('Off'))] : []),
   },
   {
     key: 'crossings',

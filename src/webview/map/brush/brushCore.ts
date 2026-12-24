@@ -41,6 +41,24 @@ export interface CellRect {
   height: number;
 }
 
+export const growRect = (rect: CellRect, cells: number, width: number, height: number): CellRect => {
+  const x = Math.max(rect.x - cells, 0);
+  const y = Math.max(rect.y - cells, 0);
+
+  return { x, y, width: Math.min(rect.x + rect.width + cells, width) - x, height: Math.min(rect.y + rect.height + cells, height) - y };
+};
+
+export const copyRect = (values: ArrayLike<number>, width: number, rect: CellRect): number[] => {
+  const out = new Array<number>(rect.width * rect.height);
+
+  for (let row = 0; row < rect.height; row++) {
+    for (let column = 0; column < rect.width; column++) {
+      out[row * rect.width + column] = values[(rect.y + row) * width + rect.x + column];
+    }
+  }
+  return out;
+};
+
 export interface BrushFootprint {
   rect: CellRect;
   weights: Float32Array;

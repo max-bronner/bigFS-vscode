@@ -1,3 +1,6 @@
+import type { ScriptChoices } from '../../game/mapScripts/listScriptChoices';
+import type { ScriptInfo } from '../../game/mapScripts/readScriptInfo';
+import type { WaterChoices } from '../../game/terrain/waterAssetChoices';
 import type { PlaySoundRequest, SoundReply } from '../../core/soundClip';
 import type { MapCheckFacts, ObjectLimits } from '../../formats/map/mapCheck';
 import type { MapCliffRecord, MapTextureClass } from '../../formats/map/mapBlendTiles';
@@ -14,7 +17,7 @@ import type { ScriptReference } from '../../formats/map/mapScriptRefs';
 import type { MapRiver, MapStandingWater, MapStandingWave } from '../../formats/map/mapWater';
 import type { FxListDef } from '../../formats/particles/particleIni';
 import type { ParticleDef } from '../../formats/particles/particleDef';
-import type { RgbaImage } from '../../formats/texture/textureTools';
+import type { TextureThumbnailMessage } from '../shared/textureThumbnails';
 import type { StaticModel } from '../../formats/w3d/bakeStaticModel';
 import type { W3dAnimation } from '../../formats/w3d/w3dAnimation';
 import type { PlayerColour } from '../../formats/w3d/w3dHouseColour';
@@ -43,6 +46,7 @@ import type { ResolvedObjectSets } from '../../game/mapgen/world/objectSets';
 import type { RetailUsageTable } from '../../game/mapgen/catalogue/retailUsageTable';
 import type { Catalogue } from '../../game/mapgen/catalogue/buildCatalogue';
 import type { PanelSettings } from '../../game/mapgen/panelGenerator';
+import type { LayoutSketch } from '../../game/mapgen/sketch/layoutSketch';
 import type { TextureOverrideMessage } from '../shared/textureOverrideMessage';
 
 export type { GeneratorBiomeChoice, GeneratorPresetList };
@@ -52,7 +56,9 @@ export interface CreateStateMessage {
   isUntitled: boolean;
   setup: BaseSetup;
   isGenerationOn: boolean;
+  isGenerated: boolean;
   settings?: PanelSettings;
+  sketch?: LayoutSketch;
   isOpening?: boolean;
   refusal?: string;
   addToMapCache: boolean;
@@ -114,6 +120,7 @@ export interface MapView {
   lights: MapLight[] | undefined;
   teams: DictEntryView[][];
   scripts: ScriptTreeNode[][];
+  cameras: string[];
   triggerAreas: TriggerAreaView[];
   waypointLinks: MapWaypointLink[];
   sides: DictEntryView[][];
@@ -193,12 +200,7 @@ export interface TerrainAssetMessage {
   missing: string | undefined;
 }
 
-export interface TextureThumbnailMessage {
-  kind: 'textureThumbnail';
-  name: string;
-  image?: RgbaImage;
-  missing?: string;
-}
+export type { TextureThumbnailMessage };
 
 export interface TerrainTypeTextureMessage extends Omit<TerrainTextureMessage, 'kind' | 'textureClass' | 'isReplacing'> {
   kind: 'terrainTypeTexture';
@@ -353,6 +355,16 @@ export interface WaterMessage {
   water: WaterView[];
   rivers: MapRiver[];
   waves: MapStandingWave[];
+  views?: Pick<MapView, 'water' | 'rivers' | 'waves'>;
+}
+
+export interface WaterChoicesMessage {
+  kind: 'waterChoices';
+  choices: WaterChoices;
+}
+
+export interface ScriptInfoMessage extends ScriptInfo {
+  kind: 'scriptInfo';
 }
 
 export interface MapStringsMessage {
@@ -398,10 +410,15 @@ export type MapToPage =
   | MapCheckFactsMessage
   | { kind: 'critters'; critters: CritterTemplate[] }
   | MapStringsMessage
+  | ScriptInfoMessage
+  | { kind: 'scriptChoices'; choices: ScriptChoices }
+  | { kind: 'openScripts'; search: boolean; test?: boolean }
+  | { kind: 'showScript'; path: number[] }
   | TerrainClassesMessage
   | TextureClassWidthMessage
   | TerrainTypeTextureMessage
   | WaterMessage
+  | WaterChoicesMessage
   | { kind: 'terrainTypes'; names: string[] }
   | { kind: 'terrainImages'; files: TerrainImageFile[] }
   | { kind: 'importTargets'; targets: ImportTargetView[]; takenTextures: string[] }
@@ -418,11 +435,13 @@ export type MapToPage =
   | CreateGeneratorMessage
   | { kind: 'createPresets'; presets: GeneratorPresetList; selected?: string }
   | CreateDoneMessage
+  | { kind: 'createSketchImage'; name: string; bytes: Uint8Array }
   | SoundReply;
 
 export type FromMapPage =
   | { kind: 'ready' }
   | { kind: 'edit'; edit: MapEdit; id?: number }
+  | { kind: 'openScriptText'; path: number[] }
   | {
       kind: 'terrainPatch';
       id: number;
@@ -433,7 +452,6 @@ export type FromMapPage =
     }
   | { kind: 'copyToWorkspace' }
   | { kind: 'newMap' }
-  | { kind: 'revealScript'; path: number[] }
   | { kind: 'keepSettings'; settings: Record<string, unknown> }
   | { kind: 'popOut' }
   | { kind: 'writeClipboard'; text: string }
@@ -448,6 +466,7 @@ export type FromMapPage =
   | { kind: 'editTerrainTexture'; name: string }
   | { kind: 'newTerrainTexture' }
   | { kind: 'loadTerrainAssets'; names: string[] }
+  | { kind: 'loadWaterChoices' }
   | { kind: 'loadTextureThumbnails'; names: string[] }
   | { kind: 'loadObjectModels'; templates: string[]; forThumbnail?: boolean }
   | { kind: 'loadRoads'; names: string[] }
@@ -471,6 +490,8 @@ export type FromMapPage =
   | { kind: 'importPalettes' }
   | { kind: 'exportPalettes'; names: string[] }
   | { kind: 'loadTemplateSortings' }
+  | { kind: 'loadScriptChoices' }
+  | { kind: 'addMapString'; label: string; text: string }
   | { kind: 'saveMapStrings'; name: string; description: string }
   | { kind: 'savePreview' }
   | { kind: 'createSetup'; setup: BaseSetup }
@@ -478,6 +499,9 @@ export type FromMapPage =
   | { kind: 'createGenerate'; settings: PanelSettings }
   | { kind: 'createPresetSave'; settings: PanelSettings }
   | { kind: 'createPresetDelete'; name: string }
+  | { kind: 'createSketch'; sketch?: LayoutSketch }
+  | { kind: 'createSketchImport' }
+  | { kind: 'createSketchExport'; sketch: LayoutSketch; width: number; height: number }
   | { kind: 'saveMapTo' }
   | { kind: 'createMapCache'; addToMapCache: boolean }
   | PlaySoundRequest;

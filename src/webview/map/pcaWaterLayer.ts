@@ -5,7 +5,7 @@ import {
   buildPcaWaterMesh,
   getGerstnerReach,
   getPcaUniforms,
-  listPcaWaveLines,
+  listPcaWaveSegments,
   type PcaMaterial,
 } from '../../game/terrain/pcaWater';
 import { WATER_TINT, getDefaultWaterParams, type WaterMaterial } from '../../game/terrain/waterShader';
@@ -206,14 +206,14 @@ export const createPcaWaterLayer = (host: PcaWaterHost) => {
         return;
       }
 
-      const lines = listPcaWaveLines(waves, bed);
+      const segments = listPcaWaveSegments(waves);
 
       for (const { index, points, height } of list) {
         if (bodies.has(index)) {
           continue;
         }
 
-        const mesh = buildPcaWaterMesh(points, height, lines, bed);
+        const mesh = buildPcaWaterMesh(points, height, segments, bed);
 
         if (!mesh || !mesh.indices.length) {
           continue;
@@ -305,5 +305,3 @@ export const createPcaWaterLayer = (host: PcaWaterHost) => {
     },
   };
 };
-
-export type PcaWaterLayer = ReturnType<typeof createPcaWaterLayer>;

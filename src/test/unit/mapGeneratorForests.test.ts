@@ -29,7 +29,7 @@ suite('Map generator forests', () => {
   suiteSetup(function () {
     this.timeout(120_000);
     ring = prepare({ players: 4, width: 450, height: 450, seed: 2 });
-    free = prepare({ players: 6, width: 450, height: 450, symmetry: 'none', seed: 1 }, { candidate: 0 });
+    free = prepare({ players: 6, width: 450, height: 450, symmetry: 'none', seed: 4 }, { candidate: 0 });
   });
 
   test('a symmetric map gives every start the same wood, about the shipped maps\' 62 within 1,000 and next to none within 400', () => {

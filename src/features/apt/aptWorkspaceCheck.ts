@@ -1,11 +1,12 @@
 import * as vscode from 'vscode';
 import { formatCount } from '../../core/messages';
 import { checkMovie } from '../../formats/apt/aptIntegrity';
-import type { Problem } from '../../formats/apt/aptIntegrity';
+import type { MovieAccess, Problem } from '../../formats/apt/aptIntegrity';
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import { describeError } from '../../core/errors';
 import { createMovieAccess, findWorkspaceMovies } from './aptAccess';
 import type { AptDocument } from './aptDocument';
+import type { AptGameServices } from './aptMovieImports';
 
 export const showProblems = (
   problems: vscode.DiagnosticCollection,
@@ -31,20 +32,31 @@ export const showProblems = (
   );
 };
 
+export const readTextFinder = async (
+  { index, gameLanguage }: Pick<AptGameServices, 'index' | 'gameLanguage'>,
+  from: vscode.Uri,
+): Promise<MovieAccess['findText']> => {
+  await Promise.all([index.whenReady(), gameLanguage.ensure()]);
+
+  return index.stringCount ? (label) => index.findString(label, from)?.text : undefined;
+};
+
 export const checkAptDocument = async (
   problems: vscode.DiagnosticCollection,
   document: AptDocument,
   unresolved: string[],
+  findText?: MovieAccess['findText'],
 ): Promise<Problem[]> => {
   const found = [
-    ...(await checkMovie(
-      createMovieAccess(
+    ...(await checkMovie({
+      ...createMovieAccess(
         document.uri,
         document.name,
         document.image.bytes,
         document.editedFiles,
       ),
-    )),
+      findText,
+    })),
     ...unresolved.map(
       (entry): Problem => ({
         severity: 'warning',
@@ -61,6 +73,7 @@ export const checkAptWorkspace = async (
   archiveModel: ArchiveModel,
   problems: vscode.DiagnosticCollection,
   findDocument: (key: string) => AptDocument | undefined,
+  game: Pick<AptGameServices, 'index' | 'gameLanguage'>,
 ): Promise<void> => {
   await vscode.window.withProgress(
     {
@@ -90,20 +103,12 @@ export const checkAptWorkspace = async (
         let found: Problem[];
 
         try {
-          found = await checkMovie(
-            open
-              ? createMovieAccess(
-                  uri,
-                  open.name,
-                  open.image.bytes,
-                  open.editedFiles,
-                )
-              : createMovieAccess(
-                  uri,
-                  name,
-                  await vscode.workspace.fs.readFile(uri),
-                ),
-          );
+          found = await checkMovie({
+            ...(open
+              ? createMovieAccess(uri, open.name, open.image.bytes, open.editedFiles)
+              : createMovieAccess(uri, name, await vscode.workspace.fs.readFile(uri))),
+            findText: await readTextFinder(game, uri),
+          });
         } catch (error) {
           found = [
             {

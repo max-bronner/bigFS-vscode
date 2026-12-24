@@ -30,6 +30,7 @@ import {
   colourField,
   createField,
   flagToggles,
+  formatHexWord,
   hexField,
   listField,
   numberField,
@@ -37,6 +38,7 @@ import {
   textField,
   tupleFields,
 } from './blocks/controls';
+import { packAbgr, unpackAbgr } from '../../formats/apt/aptColor';
 import { scriptBlock } from './blocks/scriptBlock';
 import { BUTTON_CONDITIONS, CLIP_EVENTS, formatBitNames } from './scriptSites';
 import { movie } from './state';
@@ -139,6 +141,7 @@ const placementBody = (item: PlaceItem): Node[] => {
     scriptBlock({
       label: l10n.t('on {0}', formatBitNames(clip.events, CLIP_EVENTS)),
       block: clip.block,
+      events: clip.events,
       tab: l10n.t('{0} @{1} on {2}', movie().name, item.depth, formatBitNames(clip.events, CLIP_EVENTS)),
       remove: { kind: 'removeClipAction', offset: item.offset, index },
       when: () =>
@@ -181,9 +184,10 @@ const placementBody = (item: PlaceItem): Node[] => {
         'colorTransform',
         item.colorTransform ?? 0xffffffff,
         placement,
+        l10n.t('Multiply'),
       ),
     ),
-    createField(l10n.t({ message: 'Add', comment: 'colour transform' }), placementColour('colorAdd', item.colorAdd ?? 0, placement)),
+    createField(l10n.t({ message: 'Add', comment: 'colour transform' }), placementColour('colorAdd', item.colorAdd ?? 0, placement, l10n.t({ message: 'Add', comment: 'colour transform' }))),
     createField(
       l10n.t('Ratio'),
       numberField(item.ratio ?? 0, (ratio) => placement({ ratio })),
@@ -243,13 +247,10 @@ export const frameItemBlock = (
         body: () => placementBody(item),
         onDuplicate: () =>
           send({
-            kind: 'placeObject',
+            kind: 'duplicateItem',
             ...at,
-            depth: item.depth + 1,
-            character: item.character ?? 1,
-            matrix: item.matrix,
-            translate: item.translate,
-            name: item.name,
+            offset: item.offset,
+            change: { depth: item.depth + 1 },
           }),
       });
     case 'frameLabel':
@@ -279,7 +280,7 @@ export const frameItemBlock = (
           ),
         ],
         onDuplicate: () =>
-          send({ kind: 'addFrameLabel', ...at, label: item.label }),
+          send({ kind: 'duplicateItem', ...at, offset: item.offset }),
       });
     case 'removeObject':
       return blockCard({
@@ -296,33 +297,23 @@ export const frameItemBlock = (
     case 'backgroundColor':
       return blockCard({
         ...common,
-        body: () => [
-          createField(
-            l10n.t('Colour'),
-            colourField(
-              [
-                (item.color >>> 16) & 255,
-                (item.color >>> 8) & 255,
-                item.color & 255,
-                (item.color >>> 24) & 255,
-              ],
-              ([r, g, b, a]) =>
-                send({
-                  kind: 'backgroundColor',
-                  offset: item.offset,
-                  color: ((a << 24) | (r << 16) | (g << 8) | b) >>> 0,
-                }),
+        body: () => {
+          const hex = hexField(item.color, (color) => send({ kind: 'backgroundColor', offset: item.offset, color }));
+
+          return [
+            createField(
+              l10n.t('Colour'),
+              colourField(
+                unpackAbgr(item.color),
+                (channels) => send({ kind: 'backgroundColor', offset: item.offset, color: packAbgr(channels) }),
+                { label: l10n.t('Colour'), onInput: (channels) => (hex.value = formatHexWord(packAbgr(channels))) },
+              ),
             ),
-          ),
-          createField(
-            'ARGB',
-            hexField(item.color, (color) =>
-              send({ kind: 'backgroundColor', offset: item.offset, color }),
-            ),
-          ),
-        ],
+            createField('ABGR', hex),
+          ];
+        },
         onDuplicate: () =>
-          send({ kind: 'addBackgroundColor', ...at, color: item.color }),
+          send({ kind: 'duplicateItem', ...at, offset: item.offset }),
       });
     case 'initAction':
       return blockCard({
@@ -429,9 +420,7 @@ export const buttonRecordBlock = (
       ),
       createField(
         l10n.t('Colour'),
-        colourField(floatsToBytes(record.color), (bytes) =>
-          write({ color: bytesToFloats(bytes) }),
-        ),
+        colourField(floatsToBytes(record.color), (bytes) => write({ color: bytesToFloats(bytes) }), { label: l10n.t('Colour') }),
       ),
       createField(
         l10n.t('Unknown'),
@@ -458,7 +447,7 @@ export const textRunBlock = (
     summary: l10n.t('font #{0} · {1} glyphs', record.font, record.glyphs.length),
     onRemove: () => send({ kind: 'removeTextRecord', id: character.id, index }),
     onDuplicate: () =>
-      send({ kind: 'addTextRecord', id: character.id, font: record.font }),
+      send({ kind: 'duplicateTextRecord', id: character.id, index }),
     body: () => [
       createField(
         l10n.t('Font'),
@@ -466,9 +455,7 @@ export const textRunBlock = (
       ),
       createField(
         l10n.t('Colour'),
-        colourField(floatsToBytes(record.color), (bytes) =>
-          write({ color: bytesToFloats(bytes) }),
-        ),
+        colourField(floatsToBytes(record.color), (bytes) => write({ color: bytesToFloats(bytes) }), { label: l10n.t('Colour') }),
       ),
       createField(
         l10n.t('Pen'),

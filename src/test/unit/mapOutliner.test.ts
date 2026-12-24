@@ -33,6 +33,7 @@ const buildView = (): MapView => ({
   lights: undefined,
   teams: [],
   scripts: [],
+  cameras: [],
   triggerAreas: [
     { name: 'Ford', id: 0, points: [[0, 0], [30, 0], [0, 30]] },
     { name: 'Gate', id: 1, points: [[0, 0], [10, 0], [10, 10]] },

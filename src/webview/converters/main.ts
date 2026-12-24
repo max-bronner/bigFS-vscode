@@ -129,6 +129,7 @@ const addDropped = async (dataTransfer: DataTransfer, converter?: ConverterKind)
       cursor: getDropKeys('cursor'),
       video: getDropKeys('video'),
       strings: getDropKeys('strings'),
+      model: getDropKeys('model'),
     },
     converter,
   );
@@ -244,6 +245,7 @@ document.body.append(
   createCard('cursor', l10n.t('Cursor'), l10n.t('PNG images to .cur cursors, with the pixel that points.')),
   createCard('video', l10n.t('Movie to VP6'), l10n.t('Videos or numbered frames to the VP6 movie the game plays.')),
   createCard('strings', l10n.t('String table'), l10n.t('A .str to .csf, or a .csf to .str.')),
+  createCard('model', l10n.t('Model to W3D'), l10n.t('A Blender file, glTF, FBX, OBJ or Collada model to a W3D model, its animations and textures.')),
   pageNote,
 );
 

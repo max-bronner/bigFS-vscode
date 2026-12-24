@@ -16,7 +16,7 @@ export const OBJECT_BUDGET: ObjectBudget = {
   templates: 600,
   templateTriangles: 100_000,
   triangles: 3_000_000,
-  textureBytes: 384 * 1024 * 1024,
+  textureBytes: 512 * 1024 * 1024,
 };
 
 export type PlacementKind = 'object' | 'waypoint' | 'road';

@@ -2,7 +2,6 @@ import * as vscode from 'vscode';
 import { OUTPUT_FIELD, createReview } from '../../core/converterDialog';
 import { CONVERTER_FILE_TYPES } from '../../core/converterFileTypes';
 import type { ConverterValues } from '../../core/converterDialog';
-import { describeError } from '../../core/errors';
 import { decodeIniText, encodeWindows1252 } from '../../core/windows1252';
 import { collectConverterFiles } from '../../platform/collectConverterFiles';
 import { noteDroppedCopies } from '../../platform/noteDroppedCopies';
@@ -11,6 +10,7 @@ import { openConverterDialog } from '../../platform/webview/openConverterDialog'
 import type { ArchiveModel } from '../../services/archives/archiveModel';
 import { toUris } from '../../services/archives/commandTarget';
 import { csfToStr, strToCsf } from './sageStrLanguage';
+import { convertEachFile } from '../../platform/webview/convertEachFile';
 
 const getFileName = (uri: vscode.Uri) => uri.path.slice(uri.path.lastIndexOf('/') + 1);
 
@@ -91,28 +91,12 @@ export const convertStringTables = async (
           canWriteBeside,
         );
 
-        if (!outputs) {
-          return vscode.l10n.t('Nothing written');
-        }
+        return convertEachFile(files.accepted, outputs, run, { name: getFileName }, async (source, target) => {
+          const notes = await convertOne(source, target);
 
-        let written = 0;
-
-        for (const [at, source] of files.accepted.entries()) {
-          if (run.isCancelled()) {
-            break;
-          }
-          run.progress(vscode.l10n.t('Converting {0}', getFileName(source)), at / files.accepted.length);
-          try {
-            const notes = await convertOne(source, outputs[at]);
-
-            written++;
-            run.log(`${getFileName(source)} → ${getFileName(outputs[at])}`);
-            notes.forEach((note) => run.log(`${getFileName(source)}: ${note}`));
-          } catch (error) {
-            run.log(`${getFileName(source)}: ${describeError(error)}`, true);
-          }
-        }
-        return vscode.l10n.t('{0} of {1} converted', written, files.accepted.length);
+          run.log(`${getFileName(source)} → ${getFileName(target)}`);
+          notes.forEach((note) => run.log(`${getFileName(source)}: ${note}`));
+        });
       },
     },
     values,

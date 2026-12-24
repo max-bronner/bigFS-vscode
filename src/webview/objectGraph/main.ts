@@ -1,15 +1,18 @@
 import { l10n } from '../../core/l10n';
+import { createButton } from '../shared/createButton';
 import type { FromObjectGraphPage, ObjectGraphMessage } from './protocol';
 import type { GraphNode } from '../../game/objects/objectGraph';
 import type { NodeViewHandlers } from './nodeView';
 import { NO_FACTS } from '../../game/objects/objectFacts';
 import { resolveDrawing } from './resolveDrawing';
 import { getVsCodeApi } from '../shared/vscodeApi';
-import { createPlane, getWheelZoomFactor } from './plane';
+import { ZOOM_LIMITS, createPlane, getWheelZoomFactor } from '../shared/plane/plane';
+import { createZoomControl, type ZoomControl } from '../shared/createZoomControl';
 import { createPageElements, createPageState } from './pageState';
 import { createEditQueue } from './editQueue';
 import { createWires } from './wires';
-import { createViewFit } from './viewFit';
+import { createGraphViewFit } from './graphViewFit';
+import { createPlacedNodes } from './placedNodes';
 import { createDrawPlane } from './drawPlane';
 import { createMenus } from './menus';
 import { createWiring } from './wiring';
@@ -31,16 +34,14 @@ import { createContextMenu } from './contextMenu';
 
 const vscode = getVsCodeApi<FromObjectGraphPage>();
 const elements = createPageElements();
-const { root, toolbar, detailBar, viewport, world, wireLayer, minimap, status, overviewHost, heading, emptyState, zoomLabel } = elements;
+const { root, toolbar, detailBar, viewport, world, wireLayer, minimap, status, overviewHost, heading, emptyState } = elements;
 const state = createPageState(vscode.getState());
 const page = { state, elements, vscode };
+const nodes = createPlacedNodes(state);
 
-const plane = createPlane(viewport, world, (zoom) => {
-  const percent = `${Math.round(zoom * 100)}%`;
-
-  if (zoomLabel.textContent !== percent) {
-    zoomLabel.textContent = percent;
-  }
+let zoomControl: ZoomControl | undefined;
+const plane = createPlane(viewport, world, () => {
+  zoomControl?.refresh();
   if (state.isShowingStartHint && state.graph) {
     state.isShowingStartHint = false;
     notify(levels.describeGraph(state.graph));
@@ -53,7 +54,21 @@ const { notify, post } = editQueue;
 const postRequest = createPostRequest({ ...page, ...editQueue });
 const moduleDrop = createModuleDrop({ ...page, notify, moveModuleTo: (module, target, mode) => structure.moveModuleTo(module, target, mode) });
 const wires = createWires({ ...page, plane, startWireDrag: (port, event) => wiring.startWireDrag(port, event) });
-const viewFit = createViewFit({ ...page, plane, notify, findPort: wires.findPort });
+const viewFit = createGraphViewFit({ ...page, plane, nodes, notify, findPort: wires.findPort });
+zoomControl = createZoomControl({
+  getScale: () => plane.zoom,
+  setScale: (scale, around) => (around ? plane.zoomAt(around.x, around.y, scale / plane.zoom) : viewFit.zoomToLevel(scale)),
+  fit: () => viewFit.fitView(),
+  min: ZOOM_LIMITS[0],
+  max: ZOOM_LIMITS[1],
+});
+const writeTarget = createButton('', l10n.t('Choose the mod archive or folder new and changed definitions go into'), () => vscode.postMessage({ kind: 'writeTarget' }));
+const showWriteTarget = () => {
+  const mod = state.ownership?.mod;
+
+  writeTarget.textContent = mod ? l10n.t('Writes to {0}', mod) : l10n.t('Choose where to write…');
+  writeTarget.hidden = !state.sentGraph;
+};
 
 const setSelection = (ids: Iterable<string>, wire?: string) => {
   wires.setSelection(ids, wire);
@@ -151,7 +166,7 @@ const contextMenu = createContextMenu({
   isExtended: (node) => state.layout.extended[node.id] ?? false,
   unpin: (node) => unpinNode(page, node),
 });
-const drags = createPlaneDrags({ ...page, ...wires, ...drawPlane, setSelection, plane, closeMenu: menus.closeMenu, moduleDrop });
+const drags = createPlaneDrags({ ...page, ...wires, ...drawPlane, setSelection, plane, nodes, closeMenu: menus.closeMenu, moduleDrop });
 const navigation = createNavigation({
   ...page,
   notify,
@@ -225,7 +240,7 @@ const setUp = () => {
   world.append(wireLayer);
   emptyState.hidden = true;
   viewport.append(world, minimap, emptyState, inspector.element);
-  buildToolbar({ ...page, ...menus, ...viewFit, ...levels, ...navigation });
+  buildToolbar({ ...page, ...menus, ...viewFit, ...levels, ...navigation, zoomControl, writeTarget });
   drawPlane.applyMinimapChoice();
   root.replaceChildren(toolbar, detailBar, ownershipBanner.element, viewport, overviewHost, navigation.searchBar, status);
 
@@ -323,7 +338,6 @@ const setUp = () => {
     event.preventDefault();
     structure.paste(event.clipboardData?.getData('text/plain') || undefined);
   });
-  minimap.addEventListener('pointerdown', drawPlane.onMinimapDown);
   document.addEventListener('keydown', onKey);
   window.addEventListener('resize', () => {
     inspector.applyWidth();
@@ -361,6 +375,7 @@ const receive = (data: ObjectGraphMessage): void => {
       state.sentGraph = undefined;
       state.ownership = undefined;
       ownershipBanner.show(undefined);
+      showWriteTarget();
       state.queuedEdit = undefined;
       state.appliedEdit = undefined;
       menus.closeMenu();
@@ -432,6 +447,7 @@ const receive = (data: ObjectGraphMessage): void => {
       state.sentFacts = data.facts ?? NO_FACTS;
       state.ownership = data.ownership;
       ownershipBanner.show(data.ownership);
+      showWriteTarget();
       ({ level: state.viewState.level, isOverviewSetAside: state.isOverviewSetAside } = chooseRootLevel(
         { level: state.viewState.level, isOverviewSetAside: state.isOverviewSetAside },
         data.graph.keyword,

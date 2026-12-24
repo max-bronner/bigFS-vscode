@@ -31,6 +31,7 @@ export interface TerrainPlanSettings extends GeneratorSettings {
   streams: boolean;
   denseWoods: number;
   details: DetailLevel;
+  chosenBiomes?: readonly string[];
   crossings: number;
   crossingKind: CrossingKind;
 }

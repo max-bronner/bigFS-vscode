@@ -1,7 +1,8 @@
 import type { Dict, MapFile } from '../../formats/map/mapFile';
 import { countMapPositions } from '../../formats/map/mapPositions';
 import { toPassabilityView } from './terrainSync';
-import { toWaterViews } from './waterSync';
+import { toWaterThingViews, toWaterViews } from './waterSync';
+import { listNamedCameras } from '../../formats/map/mapScriptExtras';
 import { markSounds } from '../../formats/map/mapScriptSounds';
 import { findScriptReferences } from '../../formats/map/mapScriptRefs';
 import { getVerticalScale } from '../../game/terrain/verticalScale';
@@ -56,6 +57,7 @@ export const toMapMessage = (
     lights: map.lighting?.terrainSuns,
     teams: map.teams.map(toEntryViews),
     scripts: map.scripts.map(markSounds),
+    cameras: listNamedCameras(map),
     triggerAreas: map.triggerAreas.map(({ name, id, points }) => ({
       name,
       id,
@@ -74,9 +76,7 @@ export const toMapMessage = (
       properties: toEntryViews(object.properties),
     })),
     scriptReferences: findScriptReferences(map),
-    water: (map.standingWater ?? []).map(({ name, height, points }) => ({ name, height, points: points.length })),
-    rivers: (map.rivers ?? []).map(({ name, height, lines }) => ({ name, height, points: lines.length })),
-    waves: (map.waves ?? []).map(({ name, points }) => ({ name, height: undefined, points: points.length })),
+    ...toWaterThingViews(map),
     allLights: map.lighting?.allLights,
     lightingFacts: map.lighting && { shadowColor: map.lighting.shadowColor, noCloudFactor: map.lighting.noCloudFactor },
     environment: map.environment,

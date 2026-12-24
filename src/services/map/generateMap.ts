@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import { buildMapInWorker } from '../../node/buildMapInWorker';
+import { buildRequestedMap, type MapBuildRequest } from '../../game/mapgen/buildRequestedMap';
 import { getMapStringKey } from '../../formats/map/mapStrings';
 import { BIOME_CHOICE_IDS } from '../../game/mapgen/biomeChoices';
 import type { Catalogue } from '../../game/mapgen/catalogue/buildCatalogue';
@@ -19,6 +21,12 @@ export interface MapGeneratorSources {
   listTerrainTypes(): string[];
   readCatalogue?(): Promise<Catalogue>;
 }
+
+let workerScript: string | undefined;
+
+export const provideMapBuildWorker = (script: string | undefined): void => {
+  workerScript = script;
+};
 
 export const readGeneratorRules = async (facts: MapCheckFactSources): Promise<{ rules: GeneratorRules; note: string }> => {
   const read = await readRuleFacts(facts).catch(() => undefined);
@@ -85,10 +93,10 @@ export const generateMap = async (
   objects: ResolvedObjectSets,
   catalogue: Catalogue | undefined,
   sources: MapGeneratorSources,
+  signal?: AbortSignal,
 ): Promise<GeneratedMap> => {
   const types = sources.listTerrainTypes();
   const known = new Set(types.map((type) => type.toLowerCase()));
-  const hasType = (type: string) => known.has(type.toLowerCase());
 
   if (!types.length) {
     throw new Error(vscode.l10n.t('No terrain.ini Terrain types are indexed. Add a game install to bigFS to paint the ground'));
@@ -96,7 +104,7 @@ export const generateMap = async (
   const classWidths = new Map<string, number>();
 
   for (const type of PANEL_GENERATOR.listTerrainTypes(settings, catalogue)) {
-    const width = hasType(type) ? await resolveClassWidth(type, sources.terrain).catch(() => undefined) : undefined;
+    const width = known.has(type.toLowerCase()) ? await resolveClassWidth(type, sources.terrain).catch(() => undefined) : undefined;
 
     if (width) {
       classWidths.set(type.toLowerCase(), width);
@@ -105,24 +113,34 @@ export const generateMap = async (
   const factions = await listSkirmishFactions(sources.facts);
   const factionSides = await readFactionSides(sources.facts, [...factions.map((faction) => faction.faction), 'FactionCivilian', 'FactionNeutral']);
 
-  return PANEL_GENERATOR.build(settings, {
-    mapName: getMapStringKey(undefined, name),
-    rules,
-    classWidths,
-    hasType,
-    factions,
-    factionSides,
-    objects,
-    budget: readWorldBudget(),
-    catalogue,
-    now: () => Date.now(),
-  });
+  const request: MapBuildRequest = {
+    settings,
+    context: {
+      mapName: getMapStringKey(undefined, name),
+      rules,
+      classWidths,
+      terrainTypes: types,
+      factions,
+      factionSides,
+      objects,
+      budget: readWorldBudget(),
+      catalogue,
+    },
+  };
+
+  return workerScript ? buildMapInWorker(workerScript, request, signal) : buildRequestedMap(request);
 };
 
-export const generateInLoadOrder = async (settings: PanelSettings, name: string, sources: MapGeneratorSources, rules?: GeneratorRules): Promise<GeneratedMap> => {
+export const generateInLoadOrder = async (
+  settings: PanelSettings,
+  name: string,
+  sources: MapGeneratorSources,
+  rules?: GeneratorRules,
+  signal?: AbortSignal,
+): Promise<GeneratedMap> => {
   const read = rules ?? (await readGeneratorRules(sources.facts)).rules;
   const catalogue = await sources.readCatalogue?.().catch(() => undefined);
   const objects = await readWorldObjects(sources.facts, catalogue);
 
-  return generateMap(settings, name, read, objects, catalogue, sources);
+  return generateMap(settings, name, read, objects, catalogue, sources, signal);
 };

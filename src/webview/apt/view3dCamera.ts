@@ -1,18 +1,14 @@
+import { normalize } from '../../core/vec3';
 import type { BoneTransform, Vec3 } from '../../formats/w3d/w3dPose';
-import { rotate } from '../../formats/w3d/w3dPose';
+import { rotateVector } from '../../core/rigidTransform';
 import type { ModelScene, SceneSkeleton } from '../../formats/w3d/w3dScene';
-import { composeViewProjection } from '../shared/viewProjection';
+import { composeViewProjection } from '../../core/composeViewProjection';
 
 const HALF_WIDE_TANGENT = 0.46630766;
 const NEAR = 1;
 const FAR = 100000;
 const FRAMING_FIELD = 0.1;
 
-const normalize = (v: Vec3): Vec3 => {
-  const length = Math.hypot(...v) || 1;
-
-  return [v[0] / length, v[1] / length, v[2] / length];
-};
 
 export const findCameraBone = (skeleton: SceneSkeleton): number =>
   skeleton.names.findIndex((name) => name.toLowerCase() === 'camera');
@@ -23,8 +19,8 @@ export const lookThroughBone = (
 ): Float32Array =>
   composeViewProjection({
     eye: t,
-    towardsEye: normalize(rotate(q, [0, 0, 1])),
-    up: normalize(rotate(q, [0, 1, 0])),
+    towardsEye: normalize(rotateVector(q, [0, 0, 1])),
+    up: normalize(rotateVector(q, [0, 1, 0])),
     focalLength: aspect / HALF_WIDE_TANGENT,
     aspect,
     near: NEAR,

@@ -28,7 +28,7 @@ export const RIVER_VALLEY: Archetype = {
   routes: { entrances: [2, 3], defaultEntrances: 2, chokes: 'normal' },
   rims: { weights: { cliff: 3, steepBank: 2, brokenCliff: 1, slopeBand: 1 } },
   mountains: 'medium',
-  water: { crossings: 3, crossingKind: 'fords', ponds: [0, 1], pondLayer: 1, streams: 2 },
+  water: { crossings: 3, crossingKind: 'fords', ponds: [0, 1], pondLayer: 1, streams: 2, chances: { river: { none: 1 }, forms: {}, confluence: 0, lake: 0.36, lakeForms: { oxbow: 3, marsh: 2, chain: 1, large: 1, isle: 0.7, tarn: 0.5 }, secondLake: 0.2 } },
   biomes: ['temperate', 'rohan', 'ithilien', 'shire', 'dunland', 'woodland'],
   trails: 0.4,
   references: ['Fords of Isen II', 'Argonath', 'Weathertop', 'Rhun'],

@@ -11,7 +11,7 @@ export interface Catalogue {
 }
 
 export interface CatalogueInput {
-  textures: readonly (TerrainFacts & { colour?: readonly [number, number, number] })[];
+  textures: readonly (TerrainFacts & Pick<TextureEntry, 'colour' | 'tones'>)[];
   templates: readonly TemplateFacts[];
   usage: RetailUsage;
 }
@@ -43,7 +43,7 @@ export const buildCatalogue = (input: CatalogueInput, overrides: Readonly<Record
   const textures = input.textures.slice(0, MAX_CATALOGUE_TEXTURES).map((terrain) => {
     const key = terrain.name.toLowerCase();
 
-    return applyOverride(classifyTexture({ name: terrain.name, terrain, colour: terrain.colour, usage: input.usage.textures[key] }), overrides[key]);
+    return applyOverride(classifyTexture({ name: terrain.name, terrain, colour: terrain.colour, tones: terrain.tones, usage: input.usage.textures[key] }), overrides[key]);
   });
   const objects = input.templates.slice(0, MAX_CATALOGUE_OBJECTS).map((template) => {
     const key = template.name.toLowerCase();

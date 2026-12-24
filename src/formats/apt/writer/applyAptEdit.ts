@@ -3,10 +3,12 @@ import { applyButtonEdit } from './applyButtonEdit';
 import { applyCharacterEdit } from './applyCharacterEdit';
 import { applyFrameItemEdit } from './applyFrameItemEdit';
 import { applyImportExportEdit } from './applyImportExportEdit';
+import { applyInstanceEdit } from './applyInstanceEdit';
 import { applyTextRecordEdit } from './applyTextRecordEdit';
 import { applyTimelineEdit, computeEditedTimelineFrames } from './applyTimelineEdit';
 import type { AptEdit, EditResult } from './aptEdit';
 import type { AptImage } from './aptImage';
+import { l10n } from '../../../core/l10n';
 
 export const applyAptEdit = (
   image: AptImage,
@@ -30,6 +32,7 @@ export const applyAptEdit = (
     case 'initAction':
     case 'removeObjectDepth':
     case 'placeObject':
+    case 'duplicateItem':
     case 'removeObject':
     case 'addFrameLabel':
     case 'removeItem':
@@ -46,10 +49,12 @@ export const applyAptEdit = (
     case 'addButtonAction':
     case 'buttonAction':
     case 'removeButtonAction':
+    case 'buttonHitMesh':
       return applyButtonEdit(image, movie, edit);
     case 'textRecord':
     case 'addTextRecord':
     case 'removeTextRecord':
+    case 'duplicateTextRecord':
       return applyTextRecordEdit(image, movie, edit);
     case 'export':
     case 'addExport':
@@ -58,6 +63,18 @@ export const applyAptEdit = (
     case 'addImport':
     case 'removeImport':
       return applyImportExportEdit(image, movie, edit);
+    case 'removeInstances':
+    case 'duplicateInstances':
+    case 'groupInstances':
+      return applyInstanceEdit(image, movie, edit);
+    case 'batch':
+      for (const each of edit.edits) {
+        if (each.kind === 'batch') {
+          throw new Error(l10n.t('A batch cannot hold a batch'));
+        }
+        applyAptEdit(image, movieOffset, each);
+      }
+      return {};
     case 'swapDepths':
     case 'setTimeline':
     case 'addFrame':

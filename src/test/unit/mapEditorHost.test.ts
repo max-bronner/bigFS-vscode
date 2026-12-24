@@ -7,6 +7,7 @@ import type { SnapshotDocument } from '../../platform/webview/snapshotEditor';
 import type { FromMapPage } from '../../webview/map/protocol';
 import { buildBlendTilePayload, buildMap, buildTerrainMap, type SynthBlendTiles } from './mapSynth';
 import { requireWithVscode } from './requireWithVscode';
+import { readRetailUsageFile } from '../../node/readRetailUsageFile';
 
 class Uri {
   private constructor(
@@ -102,6 +103,8 @@ const createHost = () => {
     window: {
       registerCustomEditorProvider: subscribe,
       showErrorMessage: (message: string) => errors.push(message),
+      showWarningMessage: async () => 'Replace',
+      withProgress: async (_options: unknown, task: () => Promise<unknown>) => task(),
       tabGroups: {
         get all() {
           return [{ tabs }];
@@ -128,6 +131,7 @@ const createHost = () => {
         }
       },
     },
+    ProgressLocation: { Notification: 15 },
     env: { clipboard: { readText: async () => '', writeText: async () => undefined } },
     workspace: {
       textDocuments: [],
@@ -153,6 +157,7 @@ const createHost = () => {
           }
         },
         createDirectory: async () => undefined,
+        delete: async (uri: Uri) => void files.delete(uri.toString()),
         stat: async (uri: Uri) => {
           const bytes = files.get(uri.toString());
 
@@ -165,19 +170,23 @@ const createHost = () => {
       },
     },
   };
-  const { MapEditorProvider: Provider } = requireWithVscode(
-    api,
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    () => require('../../features/map/mapEditorProvider') as typeof import('../../features/map/mapEditorProvider'),
-  );
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { Provider, generator } = requireWithVscode(api, () => {
+    (require('../../game/mapgen/catalogue/retailUsageTable') as typeof import('../../game/mapgen/catalogue/retailUsageTable')).provideRetailUsageTable(() => readRetailUsageFile(process.cwd()));
+    return {
+      Provider: (require('../../features/map/mapEditorProvider') as typeof import('../../features/map/mapEditorProvider')).MapEditorProvider,
+      generator: (require('../../game/mapgen/panelGenerator') as typeof import('../../game/mapgen/panelGenerator')).PANEL_GENERATOR,
+    };
+  });
+  /* eslint-enable @typescript-eslint/no-require-imports */
   const index = {
     whenReady: async () => undefined,
-    getNames: () => [],
+    getNames: (keyword: string) => (keyword === 'Terrain' ? ['GrassB'] : []),
     findDefinitions: (keyword: string, name: string) =>
       keyword === 'Terrain' && name === 'GrassB' ? [{ uri: Uri.parse('file:/ini/terrain.ini'), line: 0, endLine: 2 }] : [],
     findMacro: () => undefined,
   };
-  const locator = { read: async (path: string) => (path.toLowerCase().endsWith('grassb.tga') ? TGA_128 : undefined), revision: 0 };
+  const locator = { read: async (path: string) => (path.toLowerCase().endsWith('grassb.tga') ? TGA_128 : undefined), revision: 0, getStackKey: () => 'one' };
   const memento = { get: (key: string) => stored.get(key), update: async (key: string, value: unknown) => void stored.set(key, value), keys: () => [...stored.keys()] };
   const provider: MapEditorProvider = new Provider(
     index as never,
@@ -232,7 +241,9 @@ const createHost = () => {
     };
   };
 
-  return { open, files, folders, unreadable, dropped, errors, stored, steps, provider, commands, tabs, events };
+  const uri = (text: string) => Uri.parse(text) as unknown as vscode.Uri;
+
+  return { uri, open, files, folders, unreadable, dropped, errors, stored, steps, provider, commands, tabs, events, generator };
 };
 
 const GRASS = { firstTile: 0, tileCount: 4, width: 2, name: 'GrassA' };
@@ -634,5 +645,113 @@ suite('Map editor host', () => {
     assert.match(String(refused.find((message) => message.kind === 'notice')?.message), /too old to edit terrain/);
     assert.match(String(refused.find((message) => message.kind === 'textureClassWidth' && message.name === 'GrassB')?.refusal), /too old to edit terrain/);
     assert.strictEqual(host.steps.length, 1);
+  });
+});
+
+suite("Map editor host: a generated map's map.ini", () => {
+  const BEGIN = '; >>> bigFS cliff spray: written by Generate, replaced when it runs again';
+  const partOf = (name: string) => `${BEGIN}\nObject ${name}\nEnd\n; <<< bigFS cliff spray\n`;
+  const OWN = 'Object Mine\nEnd\n';
+  const MAP = '/work/maps/a/a.map';
+  const INI = 'file:/work/maps/a/map.ini';
+
+  type Host = ReturnType<typeof createHost>;
+
+  const openSaved = async (part: string | undefined, earlier: string | undefined = partOf('Earlier')) => {
+    const host = createHost();
+    const bytes = buildBlendMap();
+
+    host.files.set(`file:${MAP}`, bytes);
+    host.files.set(INI, Buffer.from(`${OWN}${earlier ?? ''}`));
+    host.generator.build = () => ({ bytes, map: parseMap(bytes), report: 'built', ...(part && { mapIni: part }) });
+
+    const document = await host.provider.openCustomDocument(host.uri(`file:${MAP}`), {} as never);
+    const page = await openReady(host, document);
+
+    return { host, document, page };
+  };
+  const generate = async (page: { posted: { kind: string; [key: string]: unknown }[]; send(message: FromMapPage): Promise<void> }) => {
+    const answers = () => page.posted.filter((message) => message.kind === 'createDone');
+    const before = answers().length;
+
+    await page.send({ kind: 'createGenerate', settings: { seed: 1, players: 2 } } as unknown as FromMapPage);
+    while (answers().length === before) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.ok(answers().at(-1)?.isGenerated, String(answers().at(-1)?.report));
+  };
+  const readIni = (host: Host, at = INI) => Buffer.from(host.files.get(at) ?? []).toString();
+
+  test('key: revert after Generate leaves map.ini as it is on the next save', async function () {
+    this.timeout(60_000);
+    const { host, document, page } = await openSaved(partOf('Generated'));
+
+    await generate(page);
+    await host.provider.revertCustomDocument(document);
+    await host.provider.saveCustomDocument(document);
+    assert.strictEqual(readIni(host), `${OWN}${partOf('Earlier')}`);
+  });
+
+  test('key: an undone Generate puts the earlier part back with the next save', async function () {
+    this.timeout(60_000);
+    for (const [part, earlier] of [[partOf('Generated'), partOf('Earlier')], [undefined, partOf('Earlier')], [partOf('Generated'), undefined]]) {
+      const { host, document, page } = await openSaved(part, earlier);
+
+      host.files.set(INI, Buffer.from(`${OWN}${earlier ?? ''}`));
+      await generate(page);
+      await host.provider.saveCustomDocument(document);
+      assert.strictEqual(readIni(host), `${OWN}${part ?? ''}`);
+      host.steps[0].undo();
+      await host.provider.saveCustomDocument(document);
+      assert.strictEqual(readIni(host), `${OWN}${earlier ?? ''}`);
+    }
+  });
+
+  test('key: a map opened from its backup still saves the part Generate made, and deleting the backup deletes it', async function () {
+    this.timeout(60_000);
+    const { host, document, page } = await openSaved(partOf('Generated'));
+
+    await generate(page);
+
+    const backup = await host.provider.backupCustomDocument(document, { destination: host.uri('file:/backups/one') });
+    const reopened = await host.provider.openCustomDocument(host.uri(`file:${MAP}`), { backupId: backup.id } as never);
+
+    await host.provider.saveCustomDocument(reopened);
+    assert.strictEqual(readIni(host), `${OWN}${partOf('Generated')}`);
+
+    host.files.set(INI, Buffer.from(OWN));
+    const untitled = await host.provider.openCustomDocument(host.uri('untitled:Untitled-1.map'), { backupId: backup.id } as never);
+
+    await host.provider.saveCustomDocumentAs(untitled, host.uri('file:/other/b.map'));
+    assert.strictEqual(readIni(host, 'file:/other/map.ini'), partOf('Generated'));
+
+    backup.delete();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepStrictEqual([...host.files.keys()].filter((key) => key.startsWith('file:/backups/')), []);
+  });
+
+  test('key: Save As of a saved map takes its part along, the regenerated one before any save', async function () {
+    this.timeout(60_000);
+    const { host, document, page } = await openSaved(partOf('Generated'));
+
+    host.files.set('file:/other/map.ini', Buffer.from('Object Theirs\nEnd\n'));
+    await host.provider.saveCustomDocumentAs(document, host.uri('file:/other/b.map'));
+    assert.strictEqual(readIni(host, 'file:/other/map.ini'), `Object Theirs\nEnd\n${partOf('Earlier')}`);
+    await generate(page);
+    await host.provider.saveCustomDocumentAs(document, host.uri('file:/other/b.map'));
+    assert.strictEqual(readIni(host, 'file:/other/map.ini'), `Object Theirs\nEnd\n${partOf('Generated')}`);
+    assert.strictEqual(readIni(host), `${OWN}${partOf('Earlier')}`, "the original map's file changed");
+  });
+
+  test('key: after a Generate with no part, a copy of the map is given none', async function () {
+    this.timeout(60_000);
+    const { host, document, page } = await openSaved(undefined);
+
+    await generate(page);
+    await host.provider.saveCustomDocumentAs(document, host.uri('file:/other/b.map'));
+    assert.strictEqual(host.files.has('file:/other/map.ini'), false);
+    const readMapIniOf = (host.provider as unknown as { readMapIniOf(of: unknown): Promise<string | undefined> }).readMapIniOf.bind(host.provider);
+
+    assert.strictEqual(await readMapIniOf(document), OWN);
   });
 });

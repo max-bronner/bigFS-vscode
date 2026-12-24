@@ -19,6 +19,7 @@ export interface TextureFacts {
   name: string;
   terrain?: TerrainFacts;
   colour?: readonly [number, number, number];
+  tones?: TextureEntry['tones'];
   usage?: TextureUsage;
 }
 
@@ -48,6 +49,7 @@ const NAME_TYPES: readonly [RegExp, TextureType][] = [
   [/ice\b|frozen/i, 'ice'],
   [/snow/i, 'snow'],
   [/crop|farm|field/i, 'farmland'],
+  [/^DirtShire(01|05|07|08|09|10)$/i, 'farmland'],
   [/road|path|trail|parking/i, 'path'],
   [/cobble|stone(?!wall)|concrete|conc[A-Z]|brick|tile|paving|asphalt/i, 'paved'],
   [/^Con[A-Z]/, 'paved'],
@@ -110,7 +112,7 @@ const getSlopeRange = (slope: readonly number[]): [number, number] => {
 
 const TYPE_SLOPES: Partial<Record<TextureType, [number, number]>> = { cliff: [0.98, 3], rock: [0.35, 3], snow: [0, 3], riverbed: [0, 0.98] };
 
-export const classifyTexture = ({ name, terrain, colour, usage }: TextureFacts): TextureEntry => {
+export const classifyTexture = ({ name, terrain, colour, tones, usage }: TextureFacts): TextureEntry => {
   const evidence: CatalogueEvidence[] = [];
   const classType = terrain?.classType;
   const nameType = NAME_TYPES.find(([pattern]) => pattern.test(name))?.[1];
@@ -232,6 +234,7 @@ export const classifyTexture = ({ name, terrain, colour, usage }: TextureFacts):
     slope,
     weight: Number(weight.toFixed(3)),
     colour: colour && [colour[0], colour[1], colour[2]],
+    ...(tones ? { tones } : {}),
     confidence: rounded,
     isUsable: rounded >= USABLE_CONFIDENCE && type !== 'special',
     evidence,

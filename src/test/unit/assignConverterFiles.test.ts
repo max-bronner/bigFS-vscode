@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import { assignConverterFiles } from '../../core/assignConverterFiles';
 import type { GivenConverterFile } from '../../core/assignConverterFiles';
 
-const NONE_LISTED = { image: [], upscale: [], cursor: [], video: [], strings: [] };
+const NONE_LISTED = { image: [], upscale: [], cursor: [], video: [], strings: [], model: [] };
 
 const give = (path: string, folder?: string): GivenConverterFile<string> => ({
   file: path,

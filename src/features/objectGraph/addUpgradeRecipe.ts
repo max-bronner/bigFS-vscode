@@ -1,6 +1,4 @@
 import * as vscode from 'vscode';
-import { planObjectBlockEdit } from '../../game/objects/objectBlockEdits';
-import { readCommandSetButtons } from '../../game/objects/objectFacts';
 import { getDefinitionNodeId, listAddableFields } from '../../game/objects/objectGraph';
 import type { BuiltObjectGraph } from '../../game/objects/objectGraph';
 import { findModulePurpose } from '../../game/objects/modulePurposes';
@@ -16,15 +14,12 @@ import {
   planUpgradeRecipe,
 } from '../../game/objects/planUpgradeRecipe';
 import type { UpgradeRecipeAnswers, UpgradeType } from '../../game/objects/planUpgradeRecipe';
-import { checkTargetName, describeTakenNames, pickWriteTarget, suggestFreeLabel } from './copyDefinitionIntoMod';
+import { checkTargetName, pickWriteTarget } from '../../services/definitions/copyDefinitionIntoMod';
 import { openModGame } from '../../services/archives/modGame';
-import { writeModEdits } from '../../services/archives/writeModEdits';
-import { getTargetPrefix } from './writeTarget';
-import type { CopyOutcome, CopyServices } from './copyDefinitionIntoMod';
-import { createDefinitionFinder } from '../../services/ini/definitionLookups';
-import { createTargetReader, findDefinitionFile, listWholeCopies, readDocument, readLabelsTarget, readRecipeCommandSet } from './addAbilityRecipe';
+import { getTargetPrefix } from '../../services/definitions/writeTarget';
+import type { CopyOutcome, CopyServices } from '../../services/definitions/copyDefinitionIntoMod';
+import { askRecipeName, createTargetReader, findDefinitionFile, findRecipeObject, readRecipeObject, refuse, writeRecipe } from './recipeTargets';
 
-const refuse = (reason: string): CopyOutcome => ({ kind: 'refused', reason });
 
 const MAX_NAME = 200;
 
@@ -65,26 +60,15 @@ export const addUpgradeRecipe = async (
   from: vscode.Uri,
   asked: UpgradeRecipeAnswers = {},
 ): Promise<CopyOutcome> => {
-  const { index, parses } = services;
-  const { graph, snapshots } = built;
-  const object = graph.nodes[0];
+  const { index } = services;
+  const { graph } = built;
   const isAsking = asked.name === undefined;
+  const found = findRecipeObject(built, (title) => vscode.l10n.t("{0} names no command set the graph could load, which the upgrade's button goes into", title));
 
-  if (!object?.place || object.place.isReadOnly) {
-    return refuse(
-      object?.title
-        ? vscode.l10n.t('{0} is read-only: edit it in your mod first', object.title)
-        : vscode.l10n.t('The object is read-only: edit it in your mod first'),
-    );
+  if (!('object' in found)) {
+    return found;
   }
-
-  const commandSetRow = object.rows.find((row) => row.keyword.toLowerCase() === 'commandset');
-  const commandSet = graph.nodes.find((node) => node.id === commandSetRow?.ports[0]?.target);
-
-  if (!commandSetRow || !commandSet?.place) {
-    return refuse(vscode.l10n.t("{0} names no command set the graph could load, which the upgrade's button goes into", object.title));
-  }
-
+  const { object, commandSet } = found;
   const modules = (graph.moduleTypes.Behavior ?? []).filter((type) => Object.hasOwn(UPGRADE_MODULES, type));
 
   if (asked.module !== undefined && !modules.includes(asked.module)) {
@@ -99,45 +83,36 @@ export const addUpgradeRecipe = async (
 
   const { mod } = picked;
   const prefix = getTargetPrefix(mod);
-  const describeTaken = (base: string) => {
-    const { upgrade, button, displayLabel } = nameUpgrade(base);
-
-    return (
-      describeTakenNames(services, [
-        ['Upgrade', upgrade],
-        ['CommandButton', button],
-      ]) ?? (index.findString(displayLabel, from) !== undefined ? vscode.l10n.t('{0} already exists in a string table', displayLabel) : undefined)
-    );
-  };
-  const check = (plain: string) => {
-    const base = deriveAbilityName(prefix, object.title, plain);
-
-    return !base ? vscode.l10n.t('Give it a name with a letter or a digit') : describeTaken(base);
-  };
   const title = vscode.l10n.t('Add an upgrade to {0}', object.title);
-  const typed =
-    asked.name ??
-    (await vscode.window.showInputBox({
+  const plain = await askRecipeName(
+    services,
+    from,
+    object.title,
+    prefix,
+    {
       title,
       prompt: vscode.l10n.t('What the upgrade is called, as players read it on its button'),
       placeHolder: vscode.l10n.t('Sharpened Blades'),
-      value: suggestFreeLabel(vscode.l10n.t('New Upgrade'), (label) => check(label) !== undefined),
-      validateInput: (value) => {
-        const problem = check(value);
-        const { upgrade, button } = nameUpgrade(deriveAbilityName(prefix, object.title, value));
+      suggested: vscode.l10n.t('New Upgrade'),
+      names: (base) => {
+        const { upgrade, button, displayLabel } = nameUpgrade(base);
 
-        return problem ?? { message: vscode.l10n.t('Writes {0} and {1}', upgrade, button), severity: vscode.InputBoxValidationSeverity.Info };
+        return {
+          definitions: [
+            ['Upgrade', upgrade],
+            ['CommandButton', button],
+          ],
+          textLabel: displayLabel,
+          shown: [upgrade, button],
+        };
       },
-    }));
+    },
+    asked.name,
+  );
 
-  if (!typed?.trim()) {
-    return { kind: 'cancelled' };
+  if (typeof plain !== 'string') {
+    return plain;
   }
-  if (check(typed)) {
-    return refuse(check(typed)!);
-  }
-
-  const plain = typed.trim();
   const type: UpgradeType | undefined = isAsking
     ? (
         await vscode.window.showQuickPick(
@@ -227,42 +202,18 @@ export const addUpgradeRecipe = async (
     return refuse(held);
   }
 
-  const displayName = readObjectValue(graph, 'DisplayName')?.split(/\s+/)[0];
-  const labels = await readLabelsTarget(services, mod, game, from, displayName);
+  const read = await readRecipeObject(services, built, from, { mod, game, prefix, read: readTarget }, commandSet, moduleType);
 
-  if (typeof labels === 'string') {
-    return refuse(labels);
+  if (!('slot' in read)) {
+    return read;
   }
-
-  const objectFile = await readDocument(parses, from);
-
-  if (!objectFile) {
-    return { kind: 'stale' };
-  }
-
-  const module = moduleType
-    ? planObjectBlockEdit(objectFile.lines, objectFile.parsed, snapshots[object.id], { kind: 'addModule', slot: 'Behavior', moduleType })
-    : undefined;
-
-  if (module && module.kind !== 'edit') {
-    return module.kind === 'stale' ? { kind: 'stale' } : refuse(module.reason);
-  }
-
-  const slot = await readRecipeCommandSet(services, built, from, objectFile, prefix, readTarget);
-
-  if (slot.kind !== 'edit' && slot.kind !== 'copy') {
-    return slot;
-  }
-
-  const findText = (label: string) => index.findString(label, from)?.text;
-  const buttons = await readCommandSetButtons(commandSet, createDefinitionFinder(index, parses, from), findText);
-  const unit = (displayName && findText(displayName)) || object.title;
+  const { labels, objectFile, module, slot, buttons, unit } = read;
   const planned = planUpgradeRecipe({
     name: base,
     type,
     cost,
     time,
-    module: module && moduleType ? { uri: from.toString(), version: objectFile.version, edit: module.edit, type: moduleType } : undefined,
+    module: module && moduleType ? { uri: from.toString(), version: objectFile.version, edit: module, type: moduleType } : undefined,
     upgradeTarget,
     buttonTarget,
     commandSet: slot,
@@ -277,21 +228,15 @@ export const addUpgradeRecipe = async (
     return refuse(planned);
   }
 
-  const wholeCopies = await listWholeCopies(game, targets, labels);
-
-  if (isAsking && wholeCopies.length) {
-    const answer = await vscode.window.showWarningMessage(
-      vscode.l10n.t('Add the upgrade {0} to {1}?', plain, object.title),
-      { modal: true, detail: vscode.l10n.t('Writing it into the mod {0}.', wholeCopies.join('; ')) },
-      vscode.l10n.t('Add'),
-    );
-
-    if (!answer) {
-      return { kind: 'cancelled' };
-    }
-  }
-
-  const written = await writeModEdits(services, mod, planned.edits, vscode.l10n.t('Add the upgrade {0}', plain), isAsking);
+  const written = await writeRecipe(
+    services,
+    mod,
+    game,
+    { targets, labels },
+    planned.edits,
+    { question: vscode.l10n.t('Add the upgrade {0} to {1}?', plain, object.title), undoLabel: vscode.l10n.t('Add the upgrade {0}', plain) },
+    isAsking,
+  );
 
   if (written !== 'applied') {
     return written;

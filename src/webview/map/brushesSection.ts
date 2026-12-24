@@ -12,6 +12,7 @@ import { addToBrush, createBrushFrom, describeBrushAddOutcome, readBrushAddition
 import type { BrushAdditions } from '../../game/mapbrush/addToBrush';
 import type { PaletteItem } from '../../game/mapbrush/mapPalette';
 import { element } from '../shared/element';
+import { createCheckMenu } from './checkMenu';
 import { createBrushBandsForm } from './brushBandsForm';
 import { createBrushTextureForm } from './brushTextureForm';
 import type { BrushTexturePicker } from './brushTextureForm';
@@ -185,7 +186,7 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
       say(result.error);
       return;
     }
-    say(l10n.t('Made the map brush {0}: Edit sets it up', result.brush.name));
+    say(l10n.t('Made the map brush {0}: double-click it to set it up', result.brush.name));
     save([...brushes, result.brush], result.brush.name);
   });
 
@@ -201,8 +202,8 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
         row.setAttribute('aria-selected', String(mapBrush.name === picked));
         row.tabIndex = 0;
         row.title = isArmed
-          ? l10n.t('Armed in the Map brush tool · Click to pick it and arm the Map brush tool (7) · drag into a palette · drop objects and textures from the Palette here to add them')
-          : l10n.t('Click to pick it and arm the Map brush tool (7) · drag into a palette · drop objects and textures from the Palette here to add them');
+          ? l10n.t('Armed in the Map brush tool · Click to pick it and arm the Map brush tool (7) · double-click to edit · drag into a palette · drop objects and textures from the Palette here to add them')
+          : l10n.t('Click to pick it and arm the Map brush tool (7) · double-click to edit · drag into a palette · drop objects and textures from the Palette here to add them');
         row.classList.toggle('armed', isArmed);
         row.dataset.drop = `brush:${mapBrush.name}`;
         row.addEventListener(ITEM_DROP_EVENT, (event) => {
@@ -220,17 +221,21 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
           host.arm(mapBrush.name);
         };
         row.onpointerdown = (event) => startItemDrag(event, { item: { kind: 'brush', name: mapBrush.name } }, mapBrush.name);
+        row.ondblclick = () => edit();
         row.onkeydown = (event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             row.click();
+          } else if (event.key === 'Delete') {
+            event.preventDefault();
+            remove();
           }
         };
         return row;
       }),
     );
     if (!brushes.length) {
-      list.append(element('div', l10n.t('No map brushes yet: New makes one, from the selected objects’ templates when any are selected; Capture area makes one from a piece of the map'), 'muted'));
+      list.append(element('div', l10n.t('No map brushes yet. New makes one from the selected objects; Capture area makes one from a piece of the map.'), 'muted'));
     }
   };
 
@@ -424,8 +429,64 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
     name.focus();
   };
 
+  const duplicate = () => {
+      const mapBrush = getPicked();
+
+      if (!mapBrush) {
+        say(l10n.t('Pick a map brush first'));
+      } else if (brushes.length < MAX_MAP_BRUSHES) {
+        const copy = { ...structuredClone(mapBrush), name: makeUniqueBrushName(l10n.t('{0} copy', mapBrush.name), brushes) };
+
+        save([...brushes, copy], copy.name);
+      }
+    };
+  const edit = () => {
+      const mapBrush = getPicked();
+
+      if (mapBrush) {
+        openForm(structuredClone(mapBrush), false);
+      } else {
+        say(l10n.t('Pick a map brush first'));
+      }
+    };
+  const remove = (isFromMenu = false) => {
+      const mapBrush = getPicked();
+
+      if (!mapBrush) {
+        say(l10n.t('Pick a map brush first'));
+        return;
+      }
+      if (!deleteTimer) {
+        if (!isFromMenu) {
+          say(l10n.t('Delete again to delete {0}', mapBrush.name));
+        }
+        deleteTimer = setTimeout(() => {
+          deleteTimer = undefined;
+          say('');
+        }, DELETE_CONFIRM_MS);
+        return;
+      }
+      clearTimeout(deleteTimer);
+      deleteTimer = undefined;
+      say(l10n.t('Deleted {0}', mapBrush.name));
+      picked = undefined;
+      save(brushes.filter((each) => each !== mapBrush));
+    };
+  const manage = createCheckMenu(
+    l10n.t('Manage'),
+    l10n.t('Edit, duplicate, delete, import and export map brushes'),
+    () => [
+      { label: l10n.t('Edit…'), onSelect: edit },
+      { label: l10n.t('Duplicate'), onSelect: duplicate },
+      { label: deleteTimer ? l10n.t('Delete? Click again') : l10n.t('Delete'), keepsOpen: !deleteTimer && !!getPicked(), onSelect: () => remove(true) },
+      { label: l10n.t('Import…'), isSeparated: true, onSelect: () => host.importBrushes() },
+      { label: l10n.t('Export…'), onSelect: () => host.exportBrushes(picked ? [picked] : []) },
+    ],
+    'below-end',
+  );
+
   actions.append(
-    createButton(l10n.t('New'), l10n.t('A new map brush, filled with the selected objects\' templates when any are selected'), () => {
+    createButton(l10n.t('New'), l10n.t('New map brush, holding the selected objects\' templates when any are selected'), () => {
       if (brushes.length >= MAX_MAP_BRUSHES) {
         say(l10n.t('Up to {0} map brushes are kept', MAX_MAP_BRUSHES));
         return;
@@ -438,14 +499,14 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
         true,
       );
     }),
-    createButton(l10n.t('Capture area'), l10n.t('A new map brush of the objects and textures in an area: the selected trigger area or objects, else drag a rectangle on the map'), () => {
+    createButton(l10n.t('Capture area'), l10n.t('New map brush from the objects and textures in an area: the selected trigger area or objects, else a rectangle you drag on the map'), () => {
       if (brushes.length >= MAX_MAP_BRUSHES) {
         say(l10n.t('Up to {0} map brushes are kept', MAX_MAP_BRUSHES));
       } else {
         host.capture();
       }
     }),
-    createButton(l10n.t('Add selection'), l10n.t("Adds the selected objects' templates to the picked map brush, each weighed by how often it is selected"), () => {
+    createButton(l10n.t('Add selection'), l10n.t("Add the selected objects' templates to the picked map brush, each weighed by how often it is selected"), () => {
       const mapBrush = getPicked();
       const templates = host.listSelectedTemplates();
 
@@ -463,55 +524,8 @@ export const createBrushesSection = (host: BrushesSectionHost): BrushesSection =
         }
       }
     }),
-    createButton(l10n.t('Duplicate'), l10n.t('A copy of the picked map brush'), () => {
-      const mapBrush = getPicked();
-
-      if (!mapBrush) {
-        say(l10n.t('Pick a map brush first'));
-      } else if (brushes.length < MAX_MAP_BRUSHES) {
-        const copy = { ...structuredClone(mapBrush), name: makeUniqueBrushName(l10n.t('{0} copy', mapBrush.name), brushes) };
-
-        save([...brushes, copy], copy.name);
-      }
-    }),
-    createButton(l10n.t('Edit'), l10n.t('The picked map brush\'s objects, options and texture'), () => {
-      const mapBrush = getPicked();
-
-      if (mapBrush) {
-        openForm(structuredClone(mapBrush), false);
-      } else {
-        say(l10n.t('Pick a map brush first'));
-      }
-    }),
-    createButton(l10n.t('Delete'), l10n.t('Delete the picked map brush; press twice'), () => {
-      const mapBrush = getPicked();
-      const button = actions.querySelector<HTMLButtonElement>('button[data-delete]')!;
-
-      if (!mapBrush) {
-        say(l10n.t('Pick a map brush first'));
-        return;
-      }
-      if (!deleteTimer) {
-        button.textContent = l10n.t('Delete?');
-        say(l10n.t('Press Delete again to delete {0}', mapBrush.name));
-        deleteTimer = setTimeout(() => {
-          deleteTimer = undefined;
-          button.textContent = l10n.t('Delete');
-          say('');
-        }, DELETE_CONFIRM_MS);
-        return;
-      }
-      clearTimeout(deleteTimer);
-      deleteTimer = undefined;
-      button.textContent = l10n.t('Delete');
-      say(l10n.t('Deleted {0}', mapBrush.name));
-      picked = undefined;
-      save(brushes.filter((each) => each !== mapBrush));
-    }),
-    createButton(l10n.t('Import…'), l10n.t('Add map brushes from JSON files'), () => host.importBrushes()),
-    createButton(l10n.t('Export…'), l10n.t('Save the picked map brush, or every map brush when none is picked, as JSON'), () => host.exportBrushes(picked ? [picked] : [])),
   );
-  [...actions.querySelectorAll('button')].find((button) => button.textContent === l10n.t('Delete'))!.setAttribute('data-delete', '');
+  summary.append(manage.element);
   root.open = true;
   root.append(summary, list, actions, form, message);
   showList();

@@ -2,7 +2,11 @@ import type { W3dFacing } from "./w3dFacing";
 import type { Tool } from "../../core/toolRegistry";
 import { createView, readChunks, readFloats, readName } from "./w3dChunks";
 import { readMeshMaterials } from "./w3dMaterialChunks";
+import { readW3dEmitters } from "./w3dEmitters";
+import type { W3dEmitter } from "./w3dEmitters";
 import { pickMeshBlend } from "./pickMeshBlend";
+import { getCollisionTypes, parseMeshUserText } from "./w3dMeshProperties";
+import type { CollisionType, UserTextEntry } from "./w3dMeshProperties";
 import { resolveMaterialDraws } from "./resolveMaterialDraws";
 import type { W3dBlend, W3dMaterialDraw } from "./w3dMaterialTypes";
 import { l10n } from '../../core/l10n';
@@ -27,6 +31,8 @@ export interface W3dMesh {
   blend: W3dBlend;
   pickProxy: boolean;
   draws: W3dMaterialDraw[];
+  collisionTypes?: CollisionType[];
+  userText?: UserTextEntry[];
 }
 
 export interface W3dPivot {
@@ -73,10 +79,12 @@ export interface W3dFile {
   boxes: W3dBox[];
   hierarchy?: W3dHierarchy;
   hlod?: W3dHlod;
+  emitters: W3dEmitter[];
 }
 
 const CHUNK = {
   MESH: 0x000,
+  MESH_USER_TEXT: 0x00c,
   VERTICES: 0x002,
   VERTEX_NORMALS: 0x003,
   VERTEX_INFLUENCES: 0x00e,
@@ -140,6 +148,7 @@ const readMesh = (payload: Uint8Array): W3dMesh | undefined => {
   let weights: Uint16Array | undefined;
   let secondPositions: Float32Array | undefined;
   let secondNormals: Float32Array | undefined;
+  let userText: UserTextEntry[] | undefined;
   const chunks = readChunks(payload);
 
   for (const chunk of chunks) {
@@ -183,6 +192,9 @@ const readMesh = (payload: Uint8Array): W3dMesh | undefined => {
         }
         break;
       }
+      case CHUNK.MESH_USER_TEXT:
+        userText = parseMeshUserText(chunk.payload);
+        break;
       case CHUNK.VERTICES_2:
         secondPositions = readFloats(chunk.payload);
         break;
@@ -208,6 +220,7 @@ const readMesh = (payload: Uint8Array): W3dMesh | undefined => {
 
   const attributes = createView(header).getUint32(4, true);
   const name = readName(header, 8, 16);
+  const collisionTypes = getCollisionTypes(attributes);
   const draws = resolveMaterialDraws(readMeshMaterials(chunks), {
     indices,
     vertexCount,
@@ -238,6 +251,8 @@ const readMesh = (payload: Uint8Array): W3dMesh | undefined => {
     blend: pickMeshBlend(firstPass.map((draw) => draw.surface)),
     pickProxy: isPickProxy(name),
     draws,
+    collisionTypes: collisionTypes.length ? collisionTypes : undefined,
+    userText: userText?.length ? userText : undefined,
   };
 };
 
@@ -353,9 +368,11 @@ const readBox = (payload: Uint8Array): W3dBox => {
 };
 
 export const parseW3d = (bytes: Uint8Array): W3dFile => {
-  const file: W3dFile = { meshes: [], boxes: [] };
+  const file: W3dFile = { meshes: [], boxes: [], emitters: [] };
+  const chunks = readChunks(bytes);
 
-  for (const chunk of readChunks(bytes)) {
+  file.emitters = readW3dEmitters(chunks);
+  for (const chunk of chunks) {
     switch (chunk.type) {
       case CHUNK.MESH: {
         const mesh = readMesh(chunk.payload);

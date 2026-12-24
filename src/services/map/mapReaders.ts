@@ -5,7 +5,7 @@ import type { Catalogue } from '../../game/mapgen/catalogue/buildCatalogue';
 import { createCatalogueCache, readLoadOrderCatalogue, type CatalogueSources } from '../../game/mapgen/catalogue/readLoadOrderCatalogue';
 import { mergeUserCatalogue, readUserCatalogue, type MergedCatalogue } from '../../game/mapgen/catalogue/userCatalogue';
 import { readStoredPresets, type GeneratorPreset } from '../../game/mapgen/generatorPresets';
-import { composeLineage, type LineageStep } from '../../game/objects/effectiveObject';
+import { composeLineage, findOwnDefinition, type LineageStep } from '../../game/objects/effectiveObject';
 import { sliceDefinition } from '../../game/objects/sliceDefinition';
 import type { TerrainTextureSources } from '../../game/terrain/resolveClassWidth';
 import type { CatalogueStore } from '../../node/catalogueStore';
@@ -48,7 +48,7 @@ export type DefinitionReader = (keywords: readonly string[], name: string) => Pr
 export interface MapReaders {
   getTerrainTextureSources(near: vscode.Uri): TerrainTextureSources;
   createDefinitionReader(near: vscode.Uri): DefinitionReader;
-  createTemplateReader(near: vscode.Uri): (name: string) => Promise<string[] | undefined>;
+  createTemplateReader(near: vscode.Uri, readOwnIni?: () => Promise<string | undefined>): (name: string) => Promise<string[] | undefined>;
   getCheckFactSources(near: vscode.Uri): MapCheckFactSources;
   listTemplates(): string[];
   getLoadOrderKey(near: vscode.Uri): string;
@@ -88,7 +88,7 @@ export const createMapReaders = ({ index, documents, locator, state, catalogueSt
     };
   };
 
-  const createTemplateReader = (near: vscode.Uri) => {
+  const createTemplateReader = (near: vscode.Uri, readOwnIni?: () => Promise<string | undefined>) => {
     const readDefinition = createDefinitionReader(near);
 
     return async (name: string): Promise<string[] | undefined> => {
@@ -113,6 +113,11 @@ export const createMapReaders = ({ index, documents, locator, state, catalogueSt
         header ||= lines[0].trim();
         lineage.unshift({ name: step.name, lines, block, statements: parsed.statements });
         next = step.parent;
+      }
+      const own = lineage.length ? findOwnDefinition(await readOwnIni?.(), name, schema) : undefined;
+
+      if (own) {
+        lineage.push(own);
       }
       return lineage.length ? composeLineage(lineage, header).split('\n') : undefined;
     };

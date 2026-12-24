@@ -16,6 +16,7 @@ import { watchSavedModels } from '../../node/watchSavedModels';
 import { createGltfBuilder } from '../../formats/gltf/createGltfBuilder';
 import type { GltfDocument, GltfFile } from '../../formats/gltf/gltfDocument';
 import { readGltf } from '../../formats/gltf/readGltf';
+import { writeGlb } from '../../formats/gltf/writeGlb';
 import { readGltfAccessor } from '../../formats/gltf/readGltfAccessor';
 import { parseW3dAnimations } from '../../formats/w3d/w3dAnimation';
 import { writeW3dAnimation } from '../../formats/w3d/w3dAnimationEdit';
@@ -188,25 +189,7 @@ const buildSet = (): W3dOriginalSet => {
   return { model: toSource('unit_skn.w3d', model), clips: [toSource('unit_idla.w3d', clip)] };
 };
 
-const repack = (document: GltfDocument, binary: Uint8Array): Uint8Array => {
-  const json = new TextEncoder().encode(JSON.stringify(document));
-  const jsonLength = Math.ceil(json.length / 4) * 4;
-  const binLength = Math.ceil(binary.length / 4) * 4;
-  const out = new Uint8Array(12 + 8 + jsonLength + 8 + binLength);
-  const view = new DataView(out.buffer);
-
-  view.setUint32(0, 0x46546c67, true);
-  view.setUint32(4, 2, true);
-  view.setUint32(8, out.length, true);
-  view.setUint32(12, jsonLength, true);
-  view.setUint32(16, 0x4e4f534a, true);
-  out.fill(0x20, 20, 20 + jsonLength);
-  out.set(json, 20);
-  view.setUint32(20 + jsonLength, binLength, true);
-  view.setUint32(24 + jsonLength, 0x004e4942, true);
-  out.set(binary, 28 + jsonLength);
-  return out;
-};
+const repack = (document: GltfDocument, binary: Uint8Array): Uint8Array => writeGlb(document, binary);
 
 const readBack = (glb: Uint8Array): GltfFile => {
   const read = readGltf(glb);

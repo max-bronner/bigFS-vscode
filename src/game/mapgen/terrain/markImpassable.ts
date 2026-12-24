@@ -1,4 +1,4 @@
-import { findStandingCell, labelRegions } from '../../../formats/map/mapCheck';
+import { findReachedRegions, labelRegions } from '../../../formats/map/mapCheck';
 import { CLIFF, DEEP, WET, readGround, type GroundWater, type MapGround } from '../../../formats/map/mapGround';
 import { isCliffCell } from '../../../formats/map/mapTerrain';
 import type { WorldPoint } from '../layoutAnchors';
@@ -68,25 +68,8 @@ export const markImpassable = (input: ImpassableInput): ImpassablePlane => {
 
   if (input.markUnreachable !== false) {
     const labels = labelRegions(walkOverDecks(ground, input.decks, width));
-    const reached = new Set<number>();
+    const reached = findReachedRegions(ground, labels, input.origins);
 
-    for (const [x, y] of input.origins) {
-      const cell = findStandingCell(ground, x, y);
-
-      if (cell >= 0 && labels[cell]) {
-        reached.add(labels[cell]);
-      }
-    }
-    if (!reached.size) {
-      const sizes = new Map<number, number>();
-
-      labels.forEach((label) => label && sizes.set(label, (sizes.get(label) ?? 0) + 1));
-      const largest = [...sizes].sort((a, b) => b[1] - a[1])[0];
-
-      if (largest) {
-        reached.add(largest[0]);
-      }
-    }
     labels.forEach((label, cell) => {
       if (label && !reached.has(label)) {
         const column = cell % ground.columns;

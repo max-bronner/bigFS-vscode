@@ -1,5 +1,6 @@
 import type { StaticModel } from '../../formats/w3d/bakeStaticModel';
 import { isSurfaceAnimated } from '../../formats/w3d/isSurfaceAnimated';
+import type { SceneTexture } from '../../formats/w3d/w3dSceneDraws';
 import { createSceneReceiver } from '../../formats/w3d/w3dSceneTransfer';
 import {
   OBJECT_BUDGET,
@@ -36,6 +37,7 @@ import { getPartLighting, type ObjectRig, type Vec3 } from '../../game/terrain/t
 import { applyBlend } from '../shared/applyBlend';
 import { orderDraws } from '../shared/orderDraws';
 import { getDistance } from '../../core/rigidTransform';
+import { countNewBytes, fitTextures } from '../../game/terrain/shrinkTextures';
 import { releaseTextures, uploadTextures } from '../shared/uploadTextures';
 import { getFrustumPlanes, isBoxVisible } from './frustum';
 import { getOwnerColour, isWaypoint } from './mapModel';
@@ -88,6 +90,7 @@ export interface PlacedParticles {
   index: number;
   system: string;
   origin: Vec3;
+  turn: number;
 }
 
 export interface ObjectStats {
@@ -141,13 +144,13 @@ interface GpuModel {
   idle?: { rig: IdleRig; playback: IdlePlayback; palette: Float32Array; frame?: number };
   reach: number;
   triangles: number;
-  textureBytes: number;
 }
 
 interface TemplateState {
   group: TemplateGroup;
   status: 'waiting' | 'asked' | 'model' | 'marker';
   reason?: string;
+  isOverBudget?: boolean;
   anchor?: [number, number];
   sways?: boolean;
   model?: StaticModel;
@@ -252,7 +255,6 @@ export const createObjectPass = (host: ObjectPassHost): ObjectPass => {
   let isModelsOn = true;
   let houseColours: HouseColourMode = 'none';
   let placements: (ObjectPlacement | undefined)[] = [];
-  let spentTextureBytes = 0;
   let firstAsked: number | undefined;
   let isDisposed = false;
   let ambient: AmbientMotion = 'still';
@@ -442,7 +444,6 @@ export const createObjectPass = (host: ObjectPassHost): ObjectPass => {
       scrolls: draws.some((draw) => isSurfaceAnimated(draw.surface)),
       reach: rig ? Math.max(getModelReach(model.bounds), getIdleReach(rig, model.bounds)) : getModelReach(model.bounds),
       triangles: model.triangles,
-      textureBytes: 0,
     };
   };
 
@@ -456,14 +457,43 @@ export const createObjectPass = (host: ObjectPassHost): ObjectPass => {
     releaseTextures(gl as unknown as WebGLRenderingContext, gpu.textures);
   };
 
-  const getSpent = () => {
+  const listHeldImages = () => new Set([...templates.values()].flatMap((state) => (state.gpu ? state.model!.textures : [])));
+
+  const getSpent = (held: ReadonlySet<SceneTexture>) => {
     const loaded = [...templates.values()].filter((state) => state.gpu);
 
     return {
       templates: loaded.length,
       triangles: loaded.reduce((sum, state) => sum + state.gpu!.triangles, 0),
-      textureBytes: spentTextureBytes,
+      textureBytes: [...held].reduce((sum, image) => sum + image.pixels.byteLength, 0),
     };
+  };
+
+  const releaseUnplaced = () => {
+    for (const [key, state] of templates) {
+      if (!state.group.placements.length && (state.status === 'model' || state.status === 'marker')) {
+        freeModel(state.gpu);
+        templates.delete(key);
+      }
+    }
+  };
+
+  const fitModel = (model: StaticModel): { model: StaticModel } | { refusal: string } => {
+    const tryFit = () => {
+      const held = listHeldImages();
+      const spent = getSpent(held);
+      const textures = fitTextures(model.textures, OBJECT_BUDGET.textureBytes - spent.textureBytes, held);
+      const newTextureBytes = countNewBytes(textures ?? model.textures, held);
+
+      return { textures, refusal: admitModel(spent, { triangles: model.triangles, newTextureBytes }, OBJECT_BUDGET) };
+    };
+    let { textures, refusal } = tryFit();
+
+    if (refusal || textures?.some((image, at) => image !== model.textures[at])) {
+      releaseUnplaced();
+      ({ textures, refusal } = tryFit());
+    }
+    return refusal ? { refusal } : { model: textures ? { ...model, textures } : model };
   };
 
   const updateStats = () => {
@@ -731,6 +761,15 @@ export const createObjectPass = (host: ObjectPassHost): ObjectPass => {
           writeInstances(state);
         }
       }
+      const refused = [...templates.values()].filter((state) => state.isOverBudget && state.group.placements.length);
+
+      if (refused.length && [...templates.values()].some((state) => state.gpu && !state.group.placements.length)) {
+        releaseUnplaced();
+        refused.forEach((state) => {
+          state.status = 'waiting';
+          state.isOverBudget = false;
+        });
+      }
       updateStats();
       askNext();
       host.onChange();
@@ -746,16 +785,16 @@ export const createObjectPass = (host: ObjectPassHost): ObjectPass => {
       state.particles = message.particles;
       listedParticles = undefined;
       if (message.model) {
-        const newBytes = message.model.textures.reduce((sum, { image }) => sum + (image?.pixels.byteLength ?? 0), 0);
-        const model = receiver.receive<StaticModel>(message.model);
-        const refusal = model.meshes.length
-          ? admitModel(getSpent(), { triangles: model.triangles, newTextureBytes: newBytes }, OBJECT_BUDGET)
-          : l10n.t('its model has no mesh shown at rest');
+        const received = receiver.receive<StaticModel>(message.model);
+        const fitted = received.meshes.length ? fitModel(received) : { refusal: l10n.t('its model has no mesh shown at rest') };
 
-        if (refusal) {
+        if ('refusal' in fitted) {
           state.status = 'marker';
-          state.reason = refusal;
+          state.reason = fitted.refusal;
+          state.isOverBudget = received.meshes.length > 0;
         } else {
+          const { model } = fitted;
+
           state.status = 'model';
           state.model = model;
           const rig = message.idle && model.meshes.some((mesh) => mesh.bones) ? createIdleRig(message.idle.skeleton, message.idle.animation) : undefined;
@@ -764,8 +803,6 @@ export const createObjectPass = (host: ObjectPassHost): ObjectPass => {
           if (rig) {
             state.gpu.idle = { rig, playback: message.idle!, palette: new Float32Array(MAX_POSED_BONES * BONE_FLOATS) };
           }
-          state.gpu.textureBytes = newBytes;
-          spentTextureBytes += newBytes;
           writeInstances(state);
         }
       } else {
@@ -826,6 +863,7 @@ export const createObjectPass = (host: ObjectPassHost): ObjectPass => {
             listedParticles.push({
               index,
               system,
+              turn: Math.atan2(m[1], m[0]),
               origin: [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]],
             });
           }

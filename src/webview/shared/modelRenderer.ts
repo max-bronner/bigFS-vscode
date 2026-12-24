@@ -15,6 +15,7 @@ import { DEFAULT_SURFACE } from "../../formats/w3d/w3dMaterialTypes";
 import type { W3dBlend, W3dSurface } from "../../formats/w3d/w3dMaterialTypes";
 import { parseUvMapper, sampleBumpMatrix, UV_MAPPER } from "../../formats/w3d/w3dUvMapper";
 import { DEFAULT_HOUSE_COLOUR } from "../../formats/w3d/w3dHouseColour";
+import type { PointLight } from "../../game/objects/lightDraw";
 import { applyBlend } from "./applyBlend";
 import { applyMapper, DETAIL_UV_UNIFORMS, UV_UNIFORMS } from "./applyMapper";
 import { applySurface } from "./applySurface";
@@ -55,6 +56,7 @@ export interface DrawOptions {
   fade?: number;
   tint?: Vec3;
   clipPlane?: readonly number[];
+  pointLight?: PointLight;
 }
 
 export interface ModelCamera {
@@ -462,6 +464,7 @@ export const createModelRenderer = (
       fade = 1,
       tint = WHITE,
       clipPlane,
+      pointLight,
     }: DrawOptions,
   ) => {
     if (!scene) {
@@ -475,6 +478,12 @@ export const createModelRenderer = (
     gl.uniform3fv(uniform("lightDirection"), light);
     gl.uniform3fv(uniform("houseColour"), houseColour ?? DEFAULT_HOUSE_COLOUR);
     gl.uniform3fv(uniform("tint"), tint);
+    gl.uniform1f(uniform("pointLightRadius"), pointLight?.radius ?? 0);
+    if (pointLight) {
+      gl.uniform3fv(uniform("pointLightPosition"), pointLight.position);
+      gl.uniform3fv(uniform("pointLightDiffuse"), pointLight.diffuse);
+      gl.uniform3fv(uniform("pointLightAmbient"), pointLight.ambient);
+    }
     const eye: Vec3 = camera?.eye ?? [light[0] * FAR_EYE, light[1] * FAR_EYE, light[2] * FAR_EYE];
 
     gl.uniform3fv(uniform("eye"), eye);

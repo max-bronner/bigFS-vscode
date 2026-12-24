@@ -11,7 +11,8 @@ import { resolveGroundSets } from '../../game/mapgen/world/groundSets';
 import { getShippedObjectSets } from '../../game/mapgen/world/objectSets';
 import { getWorldBudget } from '../../game/mapgen/world/populateWorld';
 import { ARCHETYPES } from '../../game/mapgen/archetypes/listArchetypes';
-import { PANEL_GENERATOR, generatePanelTerrain, pickArchetype, readPanelSettings, type PanelSettings } from '../../game/mapgen/panelGenerator';
+import { PANEL_GENERATOR, generatePanelTerrain, pickArchetype, readPanelSettings, resolvePanelSettings, type PanelSettings } from '../../game/mapgen/panelGenerator';
+import { DEFAULT_PLAN_RULES, planAnchors } from '../../game/mapgen/plan/planMap';
 import { OPTION_FIELDS, getOptionChoice, readChoiceValue, setOptionChoice, toChoiceValue } from '../../game/mapgen/optionFields';
 import { BUILT_IN_PRESETS, applyPreset, deletePreset, readStoredPresets, savePreset } from '../../game/mapgen/generatorPresets';
 import { readRetailUsageFile } from '../../node/readRetailUsageFile';
@@ -41,6 +42,21 @@ suite('Map generator in the Create panel', function () {
     assert.deepStrictEqual(settings.biomes, ['snow', 'alpine']);
     assert.strictEqual(settings.weather, 1);
     assert.deepStrictEqual(read({ symmetry: 'mirror' as never }).symmetry, { mode: 'auto' });
+  });
+
+  test('a map is not symmetric unless asked: Auto copies nothing and free starts stand unevenly, far enough apart (key test)', () => {
+    const spreads = Array.from({ length: 12 }, (_, seed) => {
+      const settings = resolvePanelSettings(read({ archetype: 'openSteppe', players: 4, layout: 'free', width: 450, height: 450, seed }));
+      const anchors = planAnchors(settings, DEFAULT_PLAN_RULES);
+      const nearest = anchors.starts.map(([x, y], at) => Math.min(...anchors.starts.filter((_, other) => other !== at).map(([ox, oy]) => Math.hypot(x - ox, y - oy))));
+
+      assert.deepStrictEqual([settings.symmetry, settings.layout, anchors.imageKind], ['none', 'free', 'none']);
+      assert.ok(Math.min(...nearest) >= 900, `seed ${seed}: starts ${Math.min(...nearest)} apart`);
+      return Math.max(...nearest) / Math.min(...nearest);
+    });
+
+    assert.ok(spreads.filter((spread) => spread > 1.1).length >= 8, `nearest distances vary by ${spreads.map((spread) => spread.toFixed(2)).join(', ')}`);
+    assert.strictEqual(resolvePanelSettings(read({ players: 4, layout: 'free', symmetry: { mode: 'set', value: 'rotational' } })).symmetry, 'rotational');
   });
 
   test('a map past 700 a side is read at its size and planned at it, up to the 1500 cap (key test)', () => {
@@ -139,7 +155,7 @@ suite('Map generator in the Create panel', function () {
     }
     assert.deepStrictEqual(readChoiceValue('set:{bad'), { mode: 'auto' });
 
-    let settings = read({});
+    let settings = read({ archetype: 'coastAndIsles' });
 
     for (const field of OPTION_FIELDS) {
       const [first] = field.listValues(settings.archetype);

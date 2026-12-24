@@ -1,4 +1,5 @@
-import type { SageBlock, SageStatement } from '../../formats/ini/sageIniParser';
+import { parseSageIni, type SageBlock, type SageStatement } from '../../formats/ini/sageIniParser';
+import type { SageIniSchema } from '../../formats/ini/sageIniSchema';
 import { l10n } from '../../core/l10n';
 
 export interface LineageStep {
@@ -134,6 +135,23 @@ const editBits = (inherited: string[], edits: string[]): string[] => {
     }
   }
   return result;
+};
+
+export const findOwnDefinition = (text: string | undefined, name: string, schema: SageIniSchema): LineageStep | undefined => {
+  if (!text || !text.toLowerCase().includes(name.toLowerCase())) {
+    return undefined;
+  }
+  const lines = text.split(/\r?\n/);
+  const { blocks } = parseSageIni(lines, schema);
+  const found = blocks.find((block) => /^object$/i.test(block.keyword) && block.name?.toLowerCase() === name.toLowerCase());
+
+  if (!found) {
+    return undefined;
+  }
+  const own = lines.slice(found.startLine, found.endLine + 1);
+  const parsed = parseSageIni(own, schema);
+
+  return parsed.blocks[0] && { name: 'map.ini', lines: own, block: parsed.blocks[0], statements: parsed.statements };
 };
 
 export const composeLineage = (

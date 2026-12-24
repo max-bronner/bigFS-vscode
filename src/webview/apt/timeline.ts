@@ -1,4 +1,5 @@
 import type { Character, Frame, Matrix2 } from '../../formats/apt/aptMovie';
+import { unpackArgb } from '../../formats/apt/aptColor';
 import type { PageMovie } from './protocol';
 
 export interface ColorTransform {
@@ -11,20 +12,15 @@ export const IDENTITY_COLOR: ColorTransform = {
   add: [0, 0, 0, 0],
 };
 
-export const colorFromApt = (mult: number, add = 0): ColorTransform => ({
-  mult: [
-    (mult & 255) / 255,
-    ((mult >>> 8) & 255) / 255,
-    ((mult >>> 16) & 255) / 255,
-    (mult >>> 24) / 255,
-  ],
-  add: [
-    ((add >>> 16) & 255) / 255,
-    ((add >>> 8) & 255) / 255,
-    (add & 255) / 255,
-    0,
-  ],
-});
+export const colorFromApt = (mult: number, add = 0): ColorTransform => {
+  const toUnit = (byte: number) => byte / 255;
+  const [red, green, blue] = unpackArgb(add);
+
+  return {
+    mult: unpackArgb(mult).map(toUnit) as ColorTransform['mult'],
+    add: [toUnit(red), toUnit(green), toUnit(blue), 0],
+  };
+};
 
 export const concatColor = (
   parent: ColorTransform,
@@ -36,13 +32,8 @@ export const concatColor = (
   ) as ColorTransform['add'],
 });
 
-export const isPlainColor = ({ mult, add }: ColorTransform): boolean =>
-  mult[0] === 1 &&
-  mult[1] === 1 &&
-  mult[2] === 1 &&
-  add[0] === 0 &&
-  add[1] === 0 &&
-  add[2] === 0;
+export const isPlainColor = ({ mult }: ColorTransform): boolean =>
+  mult[0] === 1 && mult[1] === 1 && mult[2] === 1;
 
 export interface Placement {
   depth: number;

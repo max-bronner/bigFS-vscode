@@ -18,7 +18,10 @@ import { createButton, byId } from './dom';
 import { attachMenu, openMenu } from '../shared/popupMenu';
 import type { MenuEntry } from '../shared/popupMenu';
 import { currentPlayer, goToFrame, render, view } from './stage';
-import { state } from './state';
+import { movie, state } from './state';
+import { getComponentName } from './componentNames';
+import { describeHover } from './describeHover';
+import { resolve } from './resolve';
 import { readTimelineFlow } from '../../formats/apt/aptFlow';
 import type { Jump, TimelineFlow } from '../../formats/apt/aptFlow';
 import { buildDisplayList } from './timeline';
@@ -107,7 +110,27 @@ const cellsOf = memoised((frames: NonNullable<ReturnType<typeof shownTimeline>>)
     return marks;
   });
 
-  return { depths: [...depths].sort((a, b) => a - b), cells };
+  const names = new Map<number, string>();
+  const atDepth = new Map<number, number>();
+
+  for (const frame of frames.frames) {
+    for (const item of frame.items) {
+      if (item.type === 'placeObject') {
+        const character = item.character ?? atDepth.get(item.depth);
+
+        if (character !== undefined) {
+          atDepth.set(item.depth, character);
+        }
+        if (item.name || (!names.has(item.depth) && character !== undefined)) {
+          const found = character === undefined ? undefined : resolve(frames.movie, character);
+
+          names.set(item.depth, item.name ?? (found ? getComponentName(found.movie, found.id) : `#${character}`));
+        }
+      }
+    }
+  }
+
+  return { depths: [...depths].sort((a, b) => a - b), cells, names };
 });
 
 const tweensOf = memoised((timeline) => {
@@ -605,7 +628,7 @@ export const showTimeline = (): void => {
   selection.to = Math.min(selection.to, frameCount - 1);
   selection.from = Math.min(selection.from, selection.to);
 
-  const { depths, cells } = cellsOf(timeline);
+  const { depths, cells, names } = cellsOf(timeline);
   const { tweens, byDepth } = tweensOf(timeline);
   const table = document.createElement('table');
   const flow = flowOf(timeline);
@@ -642,8 +665,21 @@ export const showTimeline = (): void => {
     const line = table.insertRow();
     const name = line.insertCell();
 
-    name.textContent = String(depth);
+    const number = document.createElement('span');
+
+    number.className = 'depth-number';
+    number.textContent = String(depth);
+    name.append(number, names.get(depth) ?? '');
+    const placed = buildDisplayList(timeline.frames, state.frame).find((each) => each.depth === depth);
+
+    name.title = [
+      l10n.t('{0}, depth {1}', names.get(depth) ?? '', depth),
+      placed ? describeHover(movie(), timeline.movie, placed.character) : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
     name.className = 'depth';
+    name.onclick = () => select(selection.from, depth, false);
     cells.forEach((marks, frame) => {
       const cell = line.insertCell();
       const mark = marks.get(depth);

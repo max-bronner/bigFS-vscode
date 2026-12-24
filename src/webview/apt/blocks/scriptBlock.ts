@@ -16,6 +16,7 @@ export interface ScriptSite {
   tab: string;
   remove?: AptEdit;
   when?: () => HTMLElement;
+  events?: number;
   whenLabel?: string;
   onMove?: (by: -1 | 1) => void;
   open?: boolean;
@@ -37,15 +38,23 @@ export const scriptBlock = (site: ScriptSite): HTMLElement => {
   );
   const remove = site.remove;
 
-  open.classList.add('bk-link');
-  open.addEventListener('click', (event) => event.stopPropagation());
+  const copy = action(
+    l10n.t('Copy'),
+    () => vscode.postMessage({ kind: 'copyScript', block: site.block, events: site.events ?? 0 }),
+    l10n.t('Copy this script, to paste it onto a frame, button or item of this or another movie'),
+  );
+
+  for (const link of [copy, open]) {
+    link.classList.add('bk-link');
+    link.addEventListener('click', (event) => event.stopPropagation());
+  }
   return blockCard({
     key: `script:${site.block}`,
     kind: 'script',
     title: site.label,
     summary: '0x' + site.block.toString(16),
     open: site.open,
-    actions: [open],
+    actions: [copy, open],
     onMove: site.onMove,
     onRemove: remove && (() => send(remove)),
     body: () => {

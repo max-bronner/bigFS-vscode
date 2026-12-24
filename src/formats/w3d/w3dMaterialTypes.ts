@@ -1,6 +1,14 @@
 import type { Rgb, W3dTexture } from "./w3dMaterialChunks";
 import type { W3dUvMapper } from "./w3dUvMapper";
 
+export interface FxConstants {
+  diffuse?: Rgb;
+  specular?: Rgb;
+  specularExponent?: number;
+  bumpScale?: number;
+  ambient?: Rgb;
+}
+
 export type W3dBlend =
   | "opaque"
   | "alpha"
@@ -30,6 +38,7 @@ export interface W3dSurface {
   diffuse: Rgb;
   emissive: Rgb;
   opacity: number;
+  untextured: boolean;
   unlit: boolean;
   modulate2x: boolean;
   modulate2xWithOverbright: boolean;
@@ -38,6 +47,7 @@ export interface W3dSurface {
   detailColor: number;
   detailAlpha: number;
   bumpOffset: boolean;
+  addsLighting: boolean;
   specular: Rgb;
   shininess: number;
   bumpScale: number;
@@ -47,6 +57,9 @@ export interface W3dSurface {
 
 export interface W3dMaterialDraw {
   pass: number;
+  vertexMaterial?: number;
+  fxMaterial?: number;
+  fxConstants?: FxConstants;
   indices?: Uint32Array;
   surface: W3dSurface;
   texture?: W3dTexture;
@@ -75,6 +88,7 @@ export const DEFAULT_SURFACE: W3dSurface = {
   diffuse: [1, 1, 1],
   emissive: [0, 0, 0],
   opacity: 1,
+  untextured: false,
   unlit: false,
   modulate2x: false,
   modulate2xWithOverbright: false,
@@ -82,6 +96,7 @@ export const DEFAULT_SURFACE: W3dSurface = {
   detailColor: 0,
   detailAlpha: 0,
   bumpOffset: false,
+  addsLighting: false,
   specular: [0, 0, 0],
   shininess: 1,
   bumpScale: 1,

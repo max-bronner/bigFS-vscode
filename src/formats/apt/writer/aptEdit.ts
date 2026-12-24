@@ -1,4 +1,5 @@
 import type { ConstValue } from '../aptConstant';
+import type { HitMesh } from '../aptHitMesh';
 import type { Matrix2, Rect } from '../aptMovie';
 import type { FrameSpec } from '../aptTimeline';
 import type { TimelineOperation } from '../aptTimelineEdits';
@@ -95,6 +96,7 @@ export type AptEdit =
   | { kind: 'textRecord'; id: number; index: number; change: TextRecordChange }
   | { kind: 'addTextRecord'; id: number; font: number }
   | { kind: 'removeTextRecord'; id: number; index: number }
+  | { kind: 'duplicateTextRecord'; id: number; index: number }
   | { kind: 'movieUnknown36'; value: number }
   | { kind: 'export'; index: number; name?: string; character?: number }
   | { kind: 'addExport'; name: string; character: number }
@@ -127,6 +129,7 @@ export type AptEdit =
     }
   | { kind: 'removeButtonRecord'; id: number; index: number }
   | { kind: 'moveButtonRecord'; id: number; from: number; to: number }
+  | { kind: 'buttonHitMesh'; id: number; mesh: HitMesh }
   | { kind: 'removeCharacter'; id: number }
   | {
       kind: 'placeObject';
@@ -137,6 +140,13 @@ export type AptEdit =
       translate?: [number, number];
       matrix?: Matrix2;
       name?: string;
+    }
+  | {
+      kind: 'duplicateItem';
+      timeline: number;
+      frame: number;
+      offset: number;
+      change?: PlacementChange;
     }
   | { kind: 'removeObject'; timeline: number; frame: number; depth: number }
   | { kind: 'addFrameLabel'; timeline: number; frame: number; label: string }
@@ -156,6 +166,23 @@ export type AptEdit =
   | { kind: 'addClipAction'; offset: number; events: number; block: number }
   | { kind: 'clipAction'; offset: number; index: number; events: number }
   | { kind: 'removeClipAction'; offset: number; index: number }
+  | { kind: 'removeInstances'; timeline: number; frame: number; depths: number[] }
+  | {
+      kind: 'duplicateInstances';
+      timeline: number;
+      frame: number;
+      depths: number[];
+      offset: [number, number];
+      characters?: [number, number][];
+    }
+  | {
+      kind: 'groupInstances';
+      timeline: number;
+      frame: number;
+      depths: number[];
+      translate: [number, number];
+    }
+  | { kind: 'batch'; edits: AptEdit[] }
   | { kind: 'swapDepths'; timeline: number; a: number; b: number }
   | { kind: 'setTimeline'; timeline: number; frames: FrameSpec[] }
   | { kind: 'timeline'; timeline: number; operation: TimelineOperation }
@@ -167,4 +194,5 @@ export type AptEdit =
 
 export interface EditResult {
   character?: number;
+  depths?: number[];
 }

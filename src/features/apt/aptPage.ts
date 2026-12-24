@@ -12,7 +12,52 @@ const STYLE = `
   #kinds .chip { color: var(--vscode-foreground); background: transparent; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border)); border-radius: 10px; padding: 0 7px; font-size: 0.92em; opacity: 0.8; }
   #kinds .chip[aria-pressed=true] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); border-color: transparent; opacity: 1; }
   .chip .count { opacity: 0.75; margin-left: 3px; }
+  #assets { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  #assets[hidden], #layers[hidden] { display: none; }
   #list { overflow: auto; flex: 1; }
+  #layers { overflow: auto; flex: 1; padding: 2px 0; }
+  aside .tabs { padding: 0 6px; }
+  .layer { align-items: center; gap: 3px; }
+  .layer .caret { flex: none; width: 12px; text-align: center; opacity: 0.8; }
+  .layer.hidden-layer .row-name { opacity: 0.45; }
+  .layer.imported .row-name { font-style: italic; }
+  .layer-flag { flex: none; width: 14px; height: 14px; align-self: center; opacity: 0; }
+  .layer-flag svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+  .layer:hover .layer-flag { opacity: 0.5; }
+  .layer .layer-flag.on, .layer .layer-flag:hover { opacity: 1; }
+  .layer-flag .slash { opacity: 0; }
+  .layer-flag.on .slash { opacity: 1; }
+  .layer.editor-hidden .row-name { opacity: 0.45; text-decoration: line-through; }
+  .layer.drop { box-shadow: inset 0 -2px 0 var(--vscode-focusBorder, #007fd4); }
+  .layer .row-detail { flex-basis: 0; }
+  .layer.scope { box-shadow: inset 2px 0 0 var(--vscode-focusBorder, #007fd4); }
+  .row-uses { flex: none; min-width: 2.2em; text-align: right; opacity: 0.6; font-size: 0.9em; }
+  #context { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+  #crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; flex: 1; min-width: 0; }
+  #crumbs .crumb { background: transparent; color: var(--vscode-foreground); padding: 1px 3px; }
+  #crumbs button.crumb { color: var(--vscode-textLink-foreground); }
+  #crumbs span.crumb:last-of-type { font-weight: 600; }
+  #banner { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; padding: 4px 8px; border: 1px solid var(--vscode-inputValidation-warningBorder, #b89500); background: var(--vscode-inputValidation-warningBackground, transparent); border-radius: 3px; }
+  #banner[hidden] { display: none; }
+  #placing { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; padding: 4px 8px; border: 1px solid var(--vscode-focusBorder, #007fd4); border-radius: 3px; }
+  #placing[hidden] { display: none; }
+  .picker.add-dialog { gap: 6px; width: min(720px, 90vw); max-height: 84vh; outline: none; }
+  .add-dialog h3 { margin: 2px 4px; }
+  .add-columns > div:last-child { flex: none; width: 300px; }
+  .add-body { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; padding: 0 4px; }
+  .add-actions { display: flex; gap: 6px; justify-content: flex-end; padding: 4px; }
+  .add-columns { display: flex; gap: 10px; min-height: 0; }
+  .add-list { flex: 1; min-width: 220px; max-height: 46vh; overflow: auto; border: 1px solid var(--vscode-panel-border); }
+  .add-sheet { cursor: crosshair; max-width: none; align-self: flex-start; }
+  #banner button[aria-pressed=true] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  .inspector-name { font-size: 1.15em; font-weight: 600; margin-top: 2px; }
+  .picker-backdrop { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: center; align-items: flex-start; padding-top: 8vh; }
+  .picker { display: flex; flex-direction: column; width: min(640px, 80vw); max-height: 70vh; color: var(--vscode-quickInput-foreground, var(--vscode-foreground)); background: var(--vscode-quickInput-background, var(--vscode-editorWidget-background, Canvas)); border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); border-radius: 6px; box-shadow: 0 4px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.4)); padding: 6px; }
+  .picker-input { padding: 4px 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-focusBorder, #007fd4); font: inherit; }
+  .picker-list { overflow: auto; margin: 6px 0 2px; }
+  .picker-row { padding: 3px 8px; }
+  .picker-tag { flex: none; min-width: 6.5em; opacity: 0.6; font-size: 0.85em; text-transform: uppercase; }
+  .picker-hint { padding: 3px 8px; font-size: 0.85em; }
   .group { margin: 8px 8px 2px; font-size: 0.8em; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.7; }
   .row { display: flex; gap: 6px; align-items: baseline; padding: 1px 8px 1px 4px; cursor: pointer; white-space: nowrap; }
   .row-id { flex: none; min-width: 2.6em; text-align: right; opacity: 0.6; font-variant-numeric: tabular-nums; }
@@ -53,6 +98,14 @@ const STYLE = `
   #inspector:not(:empty) { border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 6px; }
   #inspector:not(:empty) + #inspect-hint { display: none; }
   #atlas:not(:empty) { padding-bottom: 6px; }
+  #drawing:not(:empty) { border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 6px; margin-bottom: 6px; }
+  #drawing p { margin: 4px 0; }
+  #drawing .run-row { display: flex; gap: 4px; align-items: center; margin: 2px 0; }
+  #drawing .run-pick { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  #drawing button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  #drawing button:disabled { opacity: 0.4; cursor: default; }
+  .run-swatch { flex: none; width: 14px; height: 14px; border: 1px solid var(--vscode-panel-border); }
+  #integrity .problem button { margin-left: 8px; }
   canvas.atlas { display: block; max-width: 100%; background: repeating-conic-gradient(#808080 0 25%, #a0a0a0 0 50%) 0 0 / 12px 12px; }
   #integrity .problem { cursor: default; margin: 1px 0; }
   #integrity .problem[data-character] { cursor: pointer; }
@@ -62,7 +115,8 @@ const STYLE = `
   #timeline .grid { overflow-x: auto; max-height: 220px; overflow-y: auto; border: 1px solid var(--vscode-panel-border); }
   #timeline table { border-collapse: collapse; font-size: 10px; }
   #timeline td { min-width: 9px; height: 13px; padding: 0 1px; text-align: center; cursor: pointer; border-right: 1px solid var(--vscode-panel-border); }
-  #timeline td.depth { position: sticky; left: 0; min-width: 34px; background: var(--vscode-editor-background); cursor: default; }
+  #timeline td.depth { position: sticky; left: 0; min-width: 34px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: var(--vscode-editor-background); cursor: pointer; }
+  #timeline .depth-number { display: inline-block; min-width: 16px; margin-right: 3px; opacity: 0.6; }
   #timeline td.frame { opacity: 0.8; }
   #timeline td.held { background: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 35%, transparent); }
   #timeline td.key { background: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 65%, transparent); }
@@ -102,6 +156,10 @@ const STYLE = `
   textarea.code { width: 100%; box-sizing: border-box; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 12px); color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); white-space: pre; tab-size: 2; }
   .field input.invalid { border-color: var(--vscode-inputValidation-errorBorder); }
   .field button, button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; border-radius: 2px; cursor: pointer; }
+  .symbol-uses { margin: 4px 0; flex-basis: 100%; }
+  .symbol-uses summary { cursor: pointer; }
+  .symbol-uses[open] { max-height: 180px; overflow: auto; }
+  .symbol-uses .symbol-use { display: block; width: 100%; text-align: left; margin-top: 2px; background: none; color: var(--vscode-textLink-foreground); }
   select, input[type=range] { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); }
 `;
 
@@ -112,9 +170,23 @@ export const renderAptPage = (
 ): string =>
   renderWebviewPage({
     style: STYLE,
-    body: `${settingsBlock}<aside><input id="filter" placeholder="${l10n.t('Filter characters, exports, text')}"><div id="kinds" role="toolbar" aria-label="${l10n.t('Kinds of character')}"></div><div id="list"></div></aside>
+    body: `${settingsBlock}<aside>
+  <div class="tabs" role="tablist" aria-label="${l10n.t('Movie contents')}">
+    <button role="tab" id="tab-layers" aria-controls="layers" aria-selected="true" title="${l10n.t('What is on the stage now, by name')}">${l10n.t('Layers')}</button>
+    <button role="tab" id="tab-assets" aria-controls="assets" aria-selected="false" title="${l10n.t('Every character of the movie: its own, imported and unused')}">${l10n.t('Assets')}</button>
+  </div>
+  <input id="filter" placeholder="${l10n.t('Filter by name, export, text')}">
+  <div id="layers" role="tree" aria-label="${l10n.t('Layers')}"></div>
+  <div id="assets" hidden><div id="kinds" role="toolbar" aria-label="${l10n.t('Kinds of character')}"></div><div id="list"></div></div>
+</aside>
 <main>
   <p id="progress" class="muted">${l10n.t('Opening the movie…')}</p>
+  <div id="context">
+    <nav id="crumbs" aria-label="${l10n.t('Where you are')}"></nav>
+    <button id="find" title="${l10n.t('Find a name, component, label, text or script (Ctrl+P)')}">${l10n.t('Find…')}</button>
+  </div>
+  <div id="banner" role="status" hidden></div>
+  <div id="placing" role="status" hidden></div>
   <div class="toolbar" id="stage-bar">
     <div class="segmented" role="group" aria-label="${l10n.t('Mode')}">
       <button id="mode-inspect" aria-pressed="true" title="${l10n.t('Inspect: pick, move and edit what is drawn (I)')}">${l10n.t('Inspect')}</button>
@@ -130,6 +202,8 @@ export const renderAptPage = (
     <span class="divider"></span>
     <button id="scripts" class="toggle" aria-pressed="false" title="${l10n.t('Ignore action scripts (S): play every frame in order, as if no frame script stopped or jumped; off, stop() stops and gotoAndPlay jumps, as in the game')}">${l10n.t('Ignore scripts')}</button>
     <button id="overlays" title="${l10n.t('What the stage draws over the movie')}">${l10n.t('Overlays')}</button>
+    <button id="add" class="menu-button" title="${l10n.t('Put a new thing on the stage')}">${l10n.t('Add…')}</button>
+    <span class="divider"></span>
     <select id="zoom" title="${l10n.t('Zoom')}">${ZOOMS.map((zoom) => `<option value="${zoom}">${zoom === 'fit' ? l10n.t('Fit') : `${Number(zoom) * 100}%`}</option>`).join('')}</select>
   </div>
   <div id="frame-label" class="muted"></div>
@@ -146,7 +220,7 @@ export const renderAptPage = (
     <button role="tab" id="tab-engine" aria-controls="engine" aria-selected="false" tabindex="-1">${l10n.t('Engine')}<span id="engine-count" class="badge"></span></button>
   </div>
   <div id="details" class="tab-panel" role="tabpanel" aria-labelledby="tab-details"></div>
-  <div id="inspect" class="tab-panel" role="tabpanel" aria-labelledby="tab-inspector" hidden><div id="inspector"></div><p id="inspect-hint" class="muted">${l10n.t('Click something on the stage to inspect it.')}</p><div id="atlas"></div></div>
+  <div id="inspect" class="tab-panel" role="tabpanel" aria-labelledby="tab-inspector" hidden><div id="inspector"></div><p id="inspect-hint" class="muted">${l10n.t('Click something on the stage to inspect it.')}</p><div id="drawing"></div><div id="atlas"></div></div>
   <div id="engine" class="tab-panel" role="tabpanel" aria-labelledby="tab-engine" hidden></div>
 </section>
 <div id="notice" hidden></div>`,

@@ -1,3 +1,4 @@
+import { unpackAbgr, unpackArgb } from '../aptColor';
 import { formatTypedConst } from '../aptConstant';
 import type { ConstValue } from '../aptConstant';
 import { PLACE_FLAGS } from '../aptMovie';
@@ -45,20 +46,6 @@ const statesText = (flags: number): string => {
   return [...words, ...(rest ? [formatHex(rest)] : [])].join(',') || 'none';
 };
 
-const colorBytes = (value: number): number[] => [
-  value & 255,
-  (value >>> 8) & 255,
-  (value >>> 16) & 255,
-  value >>> 24,
-];
-
-const addBytes = (value: number): number[] => [
-  (value >>> 16) & 255,
-  (value >>> 8) & 255,
-  value & 255,
-  value >>> 24,
-];
-
 const scriptLines = (script: ScriptText, indent: string): string[] => {
   const body = normalizeScript(script.text);
 
@@ -97,8 +84,8 @@ const itemLines = (item: ItemText, indent: string, frame: number): string[] => {
         ...(item.colorTransform !== undefined
           ? [
               'color',
-              `*${colorBytes(item.colorTransform).join(',')}`,
-              `+${addBytes(item.colorAdd ?? 0).join(',')}`,
+              `*${unpackArgb(item.colorTransform).join(',')}`,
+              `+${unpackArgb(item.colorAdd ?? 0).join(',')}`,
             ]
           : []),
         ...(item.ratio !== undefined ? [`ratio=${formatF32(item.ratio)}`] : []),
@@ -120,7 +107,7 @@ const itemLines = (item: ItemText, indent: string, frame: number): string[] => {
     case 'remove':
       return [`${indent}remove depth=${item.depth}`];
     case 'background':
-      return [`${indent}bg #${colorBytes(item.color).map(formatByteHex).join('')}`];
+      return [`${indent}bg #${unpackAbgr(item.color).map(formatByteHex).join('')}`];
     case 'initAction':
       return [
         `${indent}initaction sprite=${item.sprite}`,
@@ -175,7 +162,7 @@ const characterLines = (character: CharacterText): string[] => {
           `${head}edittext bounds=${rectText(character.bounds)}`,
           `font=${character.font}`,
           `align=${character.alignment}`,
-          `color=#${[color >>> 16, color >>> 8, color, color >>> 24].map(formatByteHex).join('')}`,
+          `color=#${unpackArgb(color).map(formatByteHex).join('')}`,
           `height=${formatF32(character.fontHeight)}`,
           `readonly=${character.readonly}`,
           `multiline=${character.multiline}`,

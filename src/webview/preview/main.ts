@@ -28,9 +28,9 @@ const regions = createRegionEditor(
 const showTexture = createTexturePage(main, regions, textureSettings, {
   onPopOut: () => vscode.postMessage({ kind: 'popOut' }),
   onEditImage: () => vscode.postMessage({ kind: 'editImage' }),
+  onNormalMap: () => vscode.postMessage({ kind: 'normalMap' }),
   onUpscale: () => vscode.postMessage({ kind: 'upscale' }),
 });
-document.getElementById('normal-map')?.addEventListener('click', () => vscode.postMessage({ kind: 'normalMap' }));
 let modelPage: ModelPage | undefined;
 let showUses: ((uses: readonly FileUse[]) => void) | undefined;
 let movie: MovieControl | undefined;

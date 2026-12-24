@@ -25,7 +25,9 @@ export interface SceneMessage {
   notes: string[];
   fields: NumericField[];
   values: Record<string, number>;
+  keys: KeyKind[];
   comparing: boolean;
+  isRestored?: boolean;
   budgets: { lod: string; max: number }[];
 }
 
@@ -104,11 +106,16 @@ export type FromPage =
   | { kind: 'loadDecal'; name: string }
   | { kind: 'showState'; state?: number; conditions?: string[] }
   | { kind: 'reset' }
+  | { kind: 'resetValues'; ids: string[] }
+  | { kind: 'resetKeys'; keyKind: KeyKind }
   | { kind: 'apply' }
+  | { kind: 'undo' }
+  | { kind: 'redo' }
   | { kind: 'keys'; keyKind: KeyKind; keys: KeyValue[] }
   | { kind: 'reveal'; line: number }
   | { kind: 'revealDefinition' }
   | { kind: 'showEffectiveDefinition' }
   | { kind: 'openOnMap' }
+  | { kind: 'openInFxEditor'; pending?: 'apply' | 'keep' }
   | { kind: 'keepSettings'; settings: Record<string, unknown> }
   | PlaySoundRequest;

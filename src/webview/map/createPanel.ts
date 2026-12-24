@@ -29,6 +29,9 @@ import { startPreviewWorkerOnce } from './generator/startPreviewWorker';
 import type { CreateGeneratorMessage, FromMapPage, MapToPage } from './protocol';
 import type { TexturePicker } from './texturePicker';
 import { l10n } from '../../core/l10n';
+import { startWorker } from '../shared/startWorker';
+import { listSketchStarts, type LayoutSketch } from '../../game/mapgen/sketch/layoutSketch';
+import { createSketchSection } from './sketchSection';
 
 const REBUILD_DELAY = 300;
 
@@ -58,7 +61,9 @@ export interface CreatePanelHost {
   post(message: FromMapPage): void;
   createTexturePicker(onPick: (name: string) => void): TexturePicker;
   showPreview(canvas: HTMLCanvasElement | undefined): void;
+  showSketchBoard(board: HTMLElement | undefined): void;
   getMapSize(): { width: number; height: number; border: number } | undefined;
+  lockViewSwitch(isLocked: boolean): void;
   announce(text: string): void;
   workerSource?: string;
   showCatalogue(): void;
@@ -66,28 +71,18 @@ export interface CreatePanelHost {
 
 export interface CreatePanel {
   readonly element: HTMLElement;
-  receive(message: Extract<MapToPage, { kind: 'createState' | 'createMapCache' | 'createGenerator' | 'createPresets' | 'createDone' }>): void;
+  receive(message: Extract<MapToPage, { kind: 'createState' | 'createMapCache' | 'createGenerator' | 'createPresets' | 'createDone' | 'createSketchImage' }>): void;
   setActive(isActive: boolean): void;
   refresh(): void;
 }
 
-const startWorker = async (source: string | undefined): Promise<Worker | undefined> => {
-  if (!source) {
-    return undefined;
-  }
-  try {
-    const code = await (await fetch(source)).text();
+const withSketch = (settings: PanelSettings, sketch: LayoutSketch | undefined): PanelSettings => {
+  const next = { ...settings, sketch };
 
-    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-    const worker = new Worker(url);
-    const revoke = () => URL.revokeObjectURL(url);
-
-    worker.addEventListener('message', revoke, { once: true });
-    worker.addEventListener('error', revoke, { once: true });
-    return worker;
-  } catch {
-    return undefined;
+  if (!sketch) {
+    delete next.sketch;
   }
+  return next;
 };
 
 export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
@@ -95,6 +90,7 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
   let setup: BaseSetup = DEFAULT_BASE_SETUP;
   let isUntitled = false;
   let isGenerationOn = false;
+  let isGenerated = false;
   let isActive = false;
   let generator: CreateGeneratorMessage | undefined;
   let settings: PanelSettings | undefined;
@@ -108,6 +104,7 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
   let lastPreview: GeneratorPreview | undefined;
   let generatedAt = 0;
   const canvas = element('canvas', undefined, 'create-preview');
+  let keptSketch: LayoutSketch | undefined;
 
   canvas.id = 'createPreview';
   root.id = 'create';
@@ -135,7 +132,8 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
     setup = { ...setup, baseTexture: name };
     scheduleRebuild();
   });
-  const layoutRow = createFieldRow(l10n.t('Start layout'), layout, l10n.t('Where the starts stand: the corners, a ring, two facing lines or anywhere far enough apart'));
+  const layoutTitle = l10n.t('Where the starts stand: the corners, a ring, two facing lines or anywhere far enough apart');
+  const layoutRow = createFieldRow(l10n.t('Start layout'), layout, layoutTitle);
 
   base.open = true;
   square.type = 'button';
@@ -210,6 +208,32 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
     onSettingChange();
   });
   const groups = element('div');
+  const sketchSection = createSketchSection({
+    onChange: (sketch) => {
+      keptSketch = sketch;
+      host.post({ kind: 'createSketch', sketch });
+      if (!settings) {
+        return;
+      }
+      settings = withSketch(settings, sketch);
+      const count = sketch ? listSketchStarts(sketch).length : 0;
+
+      if (count && count !== setup.players) {
+        setup = { ...setup, players: count };
+        if (isUntitled) {
+          host.post({ kind: 'createSetup', setup });
+        }
+      }
+      showSetup();
+      readSettings();
+      showSettings();
+      schedulePreview();
+    },
+    post: (message) => host.post(message),
+    announce: (text) => host.announce(text),
+    getPreview: () => (lastPreview ? { canvas, border: lastPreview.border } : undefined),
+    showBoard: (board) => host.showSketchBoard(board),
+  });
   const showPlan = element('input');
   const showFarms = element('input');
   const showPreviewButton = element('button', l10n.t('Show preview'));
@@ -238,7 +262,7 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
   for (const button of [catalogueLink, savePreset, deletePreset, dice, showPreviewButton, generate, regenerate]) {
     button.type = 'button';
   }
-  savePreset.title = l10n.t('Save the map type, its options and the biomes as a preset; never the seed, size or players');
+  savePreset.title = l10n.t('Save the map type, its options, the biomes and the layout sketch as a preset; never the seed, size or players');
   deletePreset.title = l10n.t('Delete this saved preset');
   dice.title = l10n.t('A new random seed');
   dice.setAttribute('aria-label', l10n.t('New seed'));
@@ -286,6 +310,7 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
   body.append(loading, existingNote, linkRow, controls);
   controls.append(
     cards,
+    sketchSection.element,
     createFieldRow(l10n.t('Preset'), presetRow, l10n.t('Built-in presets and your own; a preset sets the map type, its options and the biomes')),
     createFieldRow(l10n.t('Seed'), seedRow, l10n.t('The same settings and seed make the same map')),
     groups,
@@ -410,7 +435,17 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
     game.value = setup.game;
     preview.checked = setup.hasPreview;
     square.setAttribute('aria-pressed', String(isSquare));
-    layoutRow.hidden = setup.players < 2;
+    const hasDrawnStarts = !!keptSketch && listSketchStarts(keptSketch).length > 0;
+
+    layoutRow.hidden = setup.players < 2 && !hasDrawnStarts;
+    layout.disabled = hasDrawnStarts;
+    players.disabled = hasDrawnStarts;
+    const symmetrySelect = [...optionSelects].find(([field]) => field.key === 'symmetry')?.[1];
+
+    if (symmetrySelect) {
+      symmetrySelect.disabled = hasDrawnStarts;
+    }
+    layoutRow.title = hasDrawnStarts ? l10n.t('The starts stand where the layout sketch draws them') : layoutTitle;
     showSizeCheck();
   };
   const showSizeCheck = (refusal?: string) => {
@@ -517,6 +552,9 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
         }),
       );
       select.value = toChoiceValue(choice);
+      if (select.parentElement) {
+        select.parentElement.hidden = !field.listValues(current.archetype).length;
+      }
       if (select.selectedIndex < 0) {
         select.value = 'auto';
       }
@@ -528,6 +566,9 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
       summary.classList.toggle('create-group-changed', isChanged);
     }
     biomePicker.setChosen(current.biomes);
+    const base = getBase();
+
+    sketchSection.setArea(base.width - 2 * base.border, base.height - 2 * base.border);
   };
   const readSettings = (): PanelSettings | undefined => {
     if (!settings) {
@@ -556,6 +597,7 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
     showPreviewButton.textContent = isPreviewShown ? l10n.t('Show map') : l10n.t('Show preview');
     showPreviewButton.disabled = !lastPreview;
     host.showPreview(isActive && isGenerationOn && isPreviewShown ? canvas : undefined);
+    host.lockViewSwitch(isUntitled && isGenerationOn && !isGenerated);
   };
 
   const showFarmSummary = (result: GeneratorPreview) => {
@@ -614,6 +656,7 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
     }
     lastPreview = result;
     drawLast();
+    sketchSection.takePreview();
     showFarmSummary(result);
     if (result.id <= generatedAt) {
       showGeneration();
@@ -723,6 +766,9 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
   };
   toggle.onchange = () => {
     isGenerationOn = toggle.checked;
+    if (!isGenerationOn) {
+      sketchSection.closeBoard();
+    }
     host.post({ kind: 'createGeneration', isOn: isGenerationOn });
     if (isGenerationOn) {
       schedulePreview();
@@ -794,6 +840,9 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
     deletePreset.disabled = !presetSelect.value.startsWith('saved:');
     if (chosen && settings) {
       settings = { ...applyPreset(settings, chosen), ...getBase() };
+      keptSketch = settings.sketch;
+      sketchSection.setSketch(settings.sketch);
+      host.post({ kind: 'createSketch', sketch: settings.sketch });
       showSettings();
       schedulePreview();
     }
@@ -813,7 +862,10 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
     }
   };
 
-  const fillBiomes = () => biomePicker.setChoices(generator?.biomes ?? []);
+  const fillBiomes = () => {
+    biomePicker.setChoices(generator?.biomes ?? []);
+    sketchSection.setBiomes(generator?.biomes ?? []);
+  };
 
   showSetup();
   showGeneration();
@@ -826,9 +878,15 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
         setup = message.setup;
         isUntitled = message.isUntitled;
         isGenerationOn = message.isGenerationOn;
+        isGenerated = message.isGenerated;
         if (message.settings) {
           settings = message.settings;
         }
+        keptSketch = sketchSection.isDrawing() ? keptSketch : (message.sketch ?? keptSketch);
+        if (settings) {
+          settings = withSketch(settings, keptSketch);
+        }
+        sketchSection.setSketch(keptSketch);
         isSquare = setup.width === setup.length;
         showSetup();
         showSizeCheck(message.refusal);
@@ -846,7 +904,7 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
         takeUsageTable(message.usage);
         takeCatalogue(message.catalogue);
         sendLists();
-        settings ??= { ...message.defaults, ...getBase(), seed: crypto.getRandomValues(new Uint32Array(1))[0] };
+        settings ??= withSketch({ ...message.defaults, ...getBase(), seed: crypto.getRandomValues(new Uint32Array(1))[0] }, keptSketch);
         rulesNote.textContent = `${message.label} · ${message.rulesNote}`;
         fillBiomes();
         listPresets(isFirst ? NO_PRESET : undefined);
@@ -859,6 +917,8 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
           generator = { ...generator, presets: message.presets };
         }
         listPresets(message.selected ? `saved:${message.selected}` : undefined);
+      } else if (message.kind === 'createSketchImage') {
+        sketchSection.takeImage(message.name, message.bytes);
       } else if (message.kind === 'createDone') {
         report.textContent = message.report;
         report.classList.toggle('warning', !message.isGenerated);
@@ -873,6 +933,9 @@ export const createCreatePanel = (host: CreatePanelHost): CreatePanel => {
     setActive(next) {
       isActive = next;
       root.hidden = !next;
+      if (!next) {
+        sketchSection.closeBoard();
+      }
       showGeneration();
     },
     refresh() {

@@ -12,9 +12,8 @@ import { createNodeViewCache } from './nodeViewCache';
 import { planExtendAll, toggleNodeExtended } from './extendedState';
 import { getNamespaceFamily } from './namespaceStyle';
 import { createFrameView, getFrameBox, placeFrameView } from './frameView';
-import { drawMinimap } from './minimap';
-import { followPointer } from './followPointer';
-import type { Plane } from './plane';
+import { createMinimapView } from '../shared/plane/minimapView';
+import type { Plane } from '../shared/plane/plane';
 import type { DrawnWire, PageContext } from './pageState';
 
 const LAYOUT_DELAY = 400;
@@ -66,10 +65,6 @@ export const createDrawPlane = ({
 }: DrawPlaneContext) => {
   let layoutTimer: ReturnType<typeof setTimeout> | undefined;
   const keptViews = createNodeViewCache<HTMLElement>();
-  let mapToPlane: ((x: number, y: number) => Point) | undefined;
-  let minimapFrame = 0;
-  let minimapFrameColour: string | undefined;
-  let minimapSize = { width: 0, height: 0 };
   const framesByGraph = new WeakMap<ObjectGraph, GraphFrame[]>();
   let laidConcepts = '';
 
@@ -94,47 +89,26 @@ export const createDrawPlane = ({
     layoutTimer = setTimeout(postLayout, LAYOUT_DELAY);
   };
 
+  const minimapView = createMinimapView(
+    minimap,
+    plane,
+    () =>
+      [...state.views.values()].map(({ node, measure }) => ({
+        ...state.positions[node.id],
+        width: NODE_WIDTH,
+        height: measure.height,
+        color: getMinimapColour(node),
+      })),
+    () => !minimap.hidden && !viewport.hidden,
+    () => (minimap.style.right = `${MINIMAP_MARGIN + plane.getReservedRight('minimap')}px`),
+  );
+
   const measureMinimap = () => {
-    minimapSize = { width: minimap.clientWidth, height: minimap.clientHeight };
+    minimapView.measure();
     plane.reserveRight('minimap', minimap.hidden || !minimap.offsetWidth ? 0 : minimap.offsetWidth + 2 * MINIMAP_MARGIN);
   };
 
-  const scheduleMinimap = () => {
-    if (minimapFrame || minimap.hidden || viewport.hidden) {
-      return;
-    }
-    minimap.style.right = `${MINIMAP_MARGIN + plane.getReservedRight('minimap')}px`;
-    minimapFrame = requestAnimationFrame(() => {
-      minimapFrame = 0;
-      minimapFrameColour ??= getComputedStyle(document.body).getPropertyValue('--vscode-focusBorder').trim() || '#3794ff';
-      mapToPlane = drawMinimap(
-        minimap,
-        minimapSize,
-        [...state.views.values()].map(({ node, measure }) => ({
-          ...state.positions[node.id],
-          width: NODE_WIDTH,
-          height: measure.height,
-          color: getMinimapColour(node),
-        })),
-        plane.getVisibleBounds(),
-        minimapFrameColour,
-      );
-    });
-  };
-
-  const onMinimapDown = (event: PointerEvent) => {
-    event.stopPropagation();
-
-    const centre = (at: PointerEvent) => {
-      const box = minimap.getBoundingClientRect();
-
-      if (mapToPlane) {
-        plane.centreOn(mapToPlane(at.clientX - box.left, at.clientY - box.top));
-      }
-    };
-    centre(event);
-    followPointer(centre, () => undefined);
-  };
+  const scheduleMinimap = minimapView.schedule;
 
   const moveNodeView = (id: string) => {
     const shown = state.views.get(id);
@@ -224,7 +198,7 @@ export const createDrawPlane = ({
     const keptWires = state.wireViews;
 
     forgetDrawing();
-    minimapFrameColour = undefined;
+    minimapView.readThemeAgain();
 
     const frames = getFrames(graph);
     const hidden = new Set(frames.filter(isFrameClosed).flatMap((frame) => frame.nodes));
@@ -392,7 +366,6 @@ export const createDrawPlane = ({
     keepLayout,
     measureMinimap,
     scheduleMinimap,
-    onMinimapDown,
     moveNodeView,
     placeFrame,
     layOut,

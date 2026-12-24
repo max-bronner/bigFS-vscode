@@ -40,6 +40,8 @@ export const createSettings = (source: ConfigurationSource) => {
     iniCheckReferences: define<CheckMode>('bigfs.ini.checkReferences', 'auto'),
     iniCheckAssets: define<CheckMode>('bigfs.ini.checkAssets', 'auto'),
     iniCheckStrings: define<CheckMode>('bigfs.ini.checkStrings', 'auto'),
+    iniCustomFields: define<unknown[]>('bigfs.ini.customFields', []),
+    iniExtensions: define<string[]>('bigfs.ini.extensions', []),
     language: define<string>('bigfs.language', 'auto'),
     explorerView: define<ExplorerView>('bigfs.explorer.view', 'archives'),
     baseGameFolder: define<string>('bigfs.baseGameFolder', ''),

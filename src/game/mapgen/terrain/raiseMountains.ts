@@ -31,7 +31,7 @@ const MESA_OUTLINE: [number, number] = [0.22, 0.62];
 const MESA_FLANK: [number, number] = [0.05, 0.28];
 
 const MESA_GULLY = 0.6;
-const MESA_LEDGE_SHARE = 0.3;
+const MESA_LEDGE_SHARE = 0.38;
 
 const OUTLINE_SCALE = 170;
 const FLANK_SCALE = 220;

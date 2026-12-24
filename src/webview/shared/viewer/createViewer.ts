@@ -1,3 +1,4 @@
+import type { PointLight } from '../../../game/objects/lightDraw';
 import {
   describeForeignClip,
   isOwnClip,
@@ -49,6 +50,7 @@ export interface FrameAdjustment {
 }
 
 export interface ViewerLayer {
+  isIdle?(): boolean;
   getLength?(): number;
   isBusy?(): boolean;
   onAdvance?(time: number): void;
@@ -101,6 +103,7 @@ export interface Viewer {
   addLayer(layer: ViewerLayer): void;
   setModel(model: ViewerModel | undefined, showsBareSkeleton?: boolean): void;
   getModel(): ViewerModel | undefined;
+  refreshMaterials(): void;
   getPose(): Pose | undefined;
   setClips(list: ClipList): void;
   playClip(clip: ViewerClip): void;
@@ -124,6 +127,8 @@ export interface Viewer {
   overrideTexture(stem: string, image: SceneTexture | undefined): boolean;
   replaceTexture(stem: string, image: SceneTexture): boolean;
   setLight(light: Vec3 | undefined): void;
+  setPointLight(light: PointLight | undefined): void;
+  getPointLight(): PointLight | undefined;
   getState(): ViewerState;
   setState(state: Partial<ViewerState>): void;
   onInput(listener: (part: keyof ViewerState) => void): void;
@@ -208,6 +213,7 @@ export const createViewer = (
   let grid = buildGridLines(0);
   let lastFrame = performance.now();
   let viewLight: Vec3 | undefined;
+  let pointLight: PointLight | undefined;
 
   const invalidate = () => {
     needsDraw = true;
@@ -254,7 +260,7 @@ export const createViewer = (
         ...layers.map((layer) => layer.getLength?.() ?? 0),
       ),
     isBusy: () => layers.some((layer) => layer.isBusy?.()),
-    canPlay: () => !!clip || animatesMaterials || layers.length > 0,
+    canPlay: () => !!clip || animatesMaterials || layers.some((layer) => !layer.isIdle?.()),
     describeTime,
     onAdvance: (time) => {
       applyTime();
@@ -366,6 +372,7 @@ export const createViewer = (
     }
     renderer.draw(matrix, {
       offset,
+      pointLight,
       light: viewLight
         ? ([0, 1, 2].map(
             (axis) => basis.right[axis] * viewLight![0] + basis.up[axis] * viewLight![1] - basis.forward[axis] * viewLight![2],
@@ -429,6 +436,14 @@ export const createViewer = (
     } finally {
       requestAnimationFrame(runFrame);
     }
+  };
+
+  const refreshMaterials = () => {
+    animatesMaterials = !!model?.meshes.some((mesh) =>
+      mesh.draws?.some((each) => isSurfaceAnimated(each.surface)),
+    );
+    invalidate();
+    transport.refresh();
   };
 
   const setModel = (next: ViewerModel | undefined, showsBareSkeleton = false) => {
@@ -568,6 +583,7 @@ export const createViewer = (
       transport.refresh();
     },
     setModel,
+    refreshMaterials,
     overrideTexture: (stem, image) => {
       const isDrawn = !!graphics && overrideTexture(graphics.gl, stem, image);
 
@@ -584,6 +600,11 @@ export const createViewer = (
       viewLight = light;
       invalidate();
     },
+    setPointLight: (light) => {
+      pointLight = light;
+      invalidate();
+    },
+    getPointLight: () => pointLight,
     getModel: () => model,
     getPose: () => pose,
     setClips: (list) => {

@@ -19,14 +19,19 @@ import { rebuildW3dHlod } from '../../formats/w3d/rebuildW3dHlod';
 import type { SampledChannel, W3dAnimation } from '../../formats/w3d/w3dAnimation';
 import { MAX_NAME, writeW3dAnimation } from '../../formats/w3d/w3dAnimationEdit';
 import { W3D_CHUNK } from '../../formats/w3d/w3dChunkIds';
-import { readW3dObjectName } from '../../formats/w3d/w3dChunkNames';
+import { readW3dNameFields, readW3dObjectName } from '../../formats/w3d/w3dChunkNames';
 import { readChunks } from '../../formats/w3d/w3dChunks';
 import { readW3dChunkTree, writeW3dChunkTree } from '../../formats/w3d/w3dChunkTree';
 import type { W3dChunkNode } from '../../formats/w3d/w3dChunkTree';
 import { readMeshMaterials } from '../../formats/w3d/w3dMaterialChunks';
 import type { W3dMeshMaterials } from '../../formats/w3d/w3dMaterialChunks';
 import { MAX_PIVOT_NAME, writeW3dHierarchy } from '../../formats/w3d/writeW3dHierarchy';
+import { setW3dUvMapper } from '../../formats/w3d/writeUvMapper';
 import { compareExchangeMesh, isWhiteColor } from './compareExchangeMesh';
+import { addMaterialSettingsEdits, addMeshSettingsEdits, describeMeshSettings, describePassSettings, readMaterialKey } from './exchangeW3dSettings';
+import type { PassTables, SettingsEdit } from './exchangeW3dSettings';
+import { editW3dMeshTables } from '../../formats/w3d/editW3dMeshTables';
+import { readW3dMeshTables } from '../../formats/w3d/readW3dMeshTables';
 import { findNearestVertices } from './findNearestVertices';
 import type { PlacedMesh } from './compareExchangeMesh';
 import { readGltfExchange } from './readGltfExchange';
@@ -94,12 +99,45 @@ interface Placed {
   newJoints?: Uint32Array;
 }
 
-const parseMaterialKey = (key: string) =>
-  [...key.matchAll(/p(\d+):s(-|\d+) f(-|\d+) t([-\d.]*)/g)].map((match) => ({
-    shader: match[2] === '-' ? undefined : Number(match[2]),
-    fx: match[3] === '-' ? undefined : Number(match[3]),
-    textures: match[4].split('.').map((id) => (id === '-' || id === '' ? undefined : Number(id))),
-  }));
+const applySettingsEdit = (mesh: W3dChunkNode, edit: SettingsEdit): W3dChunkNode => {
+  const [container, meshName] = readW3dNameFields(mesh).map((field) => field.name);
+  let current = editW3dMeshTables(mesh, edit.tables);
+
+  for (const mapperEdit of edit.mappers) {
+    for (const vertexMaterial of mapperEdit.vertexMaterials) {
+      const next = setW3dUvMapper(
+        [current],
+        { container, mesh: meshName, material: vertexMaterial, stage: mapperEdit.stage },
+        (stored) =>
+          stored.type === mapperEdit.mapper.type && mapperEdit.changed.length
+            ? { ...stored, ...Object.fromEntries(mapperEdit.changed.map((field) => [field, mapperEdit.mapper[field]])) }
+            : mapperEdit.mapper,
+        { isMinimal: true },
+      )?.[0];
+
+      if (next) {
+        current = next;
+      }
+    }
+  }
+  return current;
+};
+
+const applyNewMeshSettings = (mesh: W3dChunkNode, returned: GltfExchangeMesh): { mesh: W3dChunkNode; changes: string[] } => {
+  const stored = readW3dMeshTables(mesh);
+  const edit: SettingsEdit = { tables: {}, mappers: [], changes: [] };
+  const settings = returned.materials.find((material) => material.settings)?.settings;
+
+  if (returned.settings) {
+    addMeshSettingsEdits(edit, describeMeshSettings(stored), returned.settings, stored);
+  }
+  if (settings) {
+    const tables: PassTables = { vertexMaterials: [0], shader: 0, textures: stored.textures.length ? [0] : [] };
+
+    addMaterialSettingsEdits(edit, [describePassSettings(stored, tables)], [tables], settings.slice(0, 1), stored);
+  }
+  return { mesh: edit.mappers.length || Object.keys(edit.tables).length ? applySettingsEdit(mesh, edit) : mesh, changes: edit.changes };
+};
 
 const computeNormals = (positions: ArrayLike<number>, indices: ArrayLike<number>) => {
   const normals = new Float64Array(positions.length);
@@ -193,6 +231,7 @@ export interface GltfReturnOptions {
   base?: GltfReturnBase;
   unchangedAnimations?: ReadonlyMap<string, AnimationReturn | undefined>;
   memory?: ReturnMemory;
+  nameTexture?: (image: string) => string | undefined;
 }
 
 export interface ReturnMemory {
@@ -572,7 +611,7 @@ const convert = (
     const materials: W3dMeshMaterials = readMeshMaterials(readChunks(chunk.isContainer ? writeW3dChunkTree(chunk.children) : new Uint8Array(0)));
     const sources = sidecar.meshes.find((each) => each.w3d.toUpperCase() === originalMesh.name.toUpperCase())?.texcoords ?? [];
     const fallbackKey = originalMesh.materials[0]?.key ?? '';
-    const triangleIds = placed.placed.triangleKeys.map((key) => parseMaterialKey(key.startsWith('new:') ? fallbackKey : key));
+    const triangleIds = placed.placed.triangleKeys.map((key) => readMaterialKey(key.startsWith('new:') ? fallbackKey : key));
     const madeMaterials = new Set(placed.placed.triangleKeys.filter((key) => key.startsWith('new:')).map((key) => key.slice(4)));
 
     if (madeMaterials.size) {
@@ -687,6 +726,54 @@ const convert = (
     );
   });
 
+  original.meshes.forEach((originalMesh, index) => {
+    const chunk = chunkOf.get(originalMesh.name.toUpperCase());
+    const placed = matched.get(index);
+    const sidecarMesh = sidecar.meshes.find((each) => each.w3d.toUpperCase() === originalMesh.name.toUpperCase());
+
+    if (!chunk || !placed || !sidecarMesh || (replaced.has(chunk) && !replaced.get(chunk))) {
+      return;
+    }
+    let current = replaced.get(chunk) ?? chunk;
+    const stored = readW3dMeshTables(current);
+    const edit: SettingsEdit = { tables: {}, mappers: [], changes: [] };
+    const said: string[] = [];
+
+    if (placed.mesh.settings && sidecarMesh.settings) {
+      addMeshSettingsEdits(edit, sidecarMesh.settings, placed.mesh.settings, stored);
+      said.push(...edit.changes.splice(0).map((change) => l10n.t('Mesh {0}: {1}.', originalMesh.name, change)));
+    }
+    const seen = new Set<string>();
+
+    for (const material of placed.mesh.materials) {
+      const name = material.key === undefined || seen.has(material.key) ? undefined : Object.entries(sidecarMesh.materials).find(([, key]) => key === material.key)?.[0];
+      const recorded = name ? sidecar.materials[name]?.passes : undefined;
+
+      if (!name || !material.settings || !recorded) {
+        continue;
+      }
+      seen.add(material.key!);
+      addMaterialSettingsEdits(
+        edit,
+        recorded.map((pass) => pass.settings),
+        recorded.map((pass) => pass.tables),
+        material.settings,
+        stored,
+      );
+      said.push(...edit.changes.splice(0).map((change) => l10n.t('Mesh {0}, material {1}, {2}.', originalMesh.name, name, change)));
+    }
+    findings.push(...said);
+    if (!edit.mappers.length && !Object.keys(edit.tables).length) {
+      return;
+    }
+    const before = current;
+
+    current = applySettingsEdit(current, edit);
+    if (!isSameBytes(writeW3dChunkTree([current]), writeW3dChunkTree([before]))) {
+      replaced.set(chunk, current);
+    }
+  });
+
   const firstMesh = original.meshes[0]?.name ?? '';
   const container = firstMesh.includes('.') ? firstMesh.slice(0, firstMesh.indexOf('.')) : sidecar.model.replace(/\.w3d$/i, '').toUpperCase();
   const textureOfImage = new Map(Object.entries(sidecar.images).map(([texture, image]) => [image.toLowerCase(), texture]));
@@ -704,10 +791,14 @@ const convert = (
     }
     takenNames.add(meshName);
     const image = placed.mesh.materials.find((material) => material.image)?.image;
-    const texture = image ? textureOfImage.get(image.toLowerCase()) ?? (/\.(tga|dds)$/i.test(image) ? image : undefined) : undefined;
+    const texture = image
+      ? (textureOfImage.get(image.toLowerCase()) ?? options.nameTexture?.(image) ?? (/\.(tga|dds)$/i.test(image) ? image : undefined))
+      : undefined;
     const geometry = buildGeometry(placed, undefined, undefined);
 
-    addedChunks.push(createW3dMesh({ meshName, containerName: container, isSkin: placed.mesh.isSkin, texture }, geometry));
+    const made = applyNewMeshSettings(createW3dMesh({ meshName, containerName: container, isSkin: placed.mesh.isSkin, texture }, geometry), placed.mesh);
+
+    addedChunks.push(made.mesh);
     addedSubObjects.push({ name: `${container}.${meshName}`, bone: placed.mesh.isSkin ? 0 : placed.bone ?? 0 });
     findings.push(
       (texture
@@ -716,6 +807,7 @@ const convert = (
         (meshName !== base ? l10n.t(' (W3D names hold {0} characters and are unique in their model)', MAX_PIVOT_NAME) : '') +
         '.',
     );
+    findings.push(...made.changes.map((change) => l10n.t('Mesh {0}: {1}.', placed.mesh.nodeName, change)));
   }
 
   const replacedClips = new Map<W3dChunkNode, W3dChunkNode>();

@@ -3,7 +3,7 @@ import type { ArchiveModel } from '../../services/archives/archiveModel';
 import type { ArchiveSource } from '../../services/archives/archiveSource';
 import { compareArchivePaths } from '../../game/install/gameView';
 import { getNodeUri } from '../../services/archives/nodeAddress';
-import { findChild } from '../../services/archives/virtualTree';
+import { findChild, getFileNodes } from '../../services/archives/virtualTree';
 
 export interface MovieLocation {
   uri: vscode.Uri;
@@ -68,6 +68,37 @@ export class AptLibrary implements vscode.Disposable {
       this.locations.set(key, location);
     }
     return location;
+  }
+
+  public async listNames(from: vscode.Uri): Promise<string[]> {
+    await this.archiveModel.whenReady();
+
+    const names = new Map<string, string>();
+    const add = (fileName: string) => {
+      if (/\.apt$/i.test(fileName) && !names.has(toMovieKey(fileName))) {
+        names.set(toMovieKey(fileName), fileName.slice(0, -4));
+      }
+    };
+
+    for (const source of this.archiveModel.loadOrder.getStack(from)) {
+      try {
+        (await vscode.workspace.fs.readDirectory(source.baseUri))
+          .filter(([, type]) => type === vscode.FileType.File)
+          .forEach(([name]) => add(name));
+      } catch {
+      }
+      for (const archive of this.archiveModel.getArchivesOf(source.id)) {
+        try {
+          await this.archiveModel.loadArchiveOf(archive.root);
+        } catch {
+          continue;
+        }
+        getFileNodes(archive.root)
+          .filter((node) => findChild(archive.root, node.name) === node)
+          .forEach((node) => add(node.name));
+      }
+    }
+    return [...names.values()].sort((a, b) => a.localeCompare(b));
   }
 
   private async search(

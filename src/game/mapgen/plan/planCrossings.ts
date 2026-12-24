@@ -2,7 +2,7 @@ import { CELL_SIZE } from '../../../formats/map/mapGround';
 import type { LayoutAnchors, WorldPoint } from '../layoutAnchors';
 import { hashPoint } from '../noise';
 import { pickBridgeModel, type BridgePlan } from './planBridges';
-import { getSegmentDistance } from './planLayoutGraph';
+import { getSegmentDistance } from '../../../core/getSegmentDistance';
 import { measureChamfer } from './planGrid';
 import { forEachInDisc, forEachInRamp } from './planTerraces';
 import type { Ford, TerraceLake } from './planWaterLayers';
@@ -16,13 +16,19 @@ import type { WaterPlan } from './planWater';
 import { toLevel } from './planWater';
 
 const FORD_HALF_LENGTH: [number, number] = [150, 240];
+const SEA_FORD_HALF_LENGTH = 110;
 
 const CROSSING_GAP = 12;
 const END_GAP = 6;
 
+const ARM_ROOM = 80;
+
 const BANK_REACHES = [60, 110, 160];
 
 const BRIDGE_LANDING = 30;
+const BRIDGE_APPROACH = 120;
+const APPROACH_SIDE = 45;
+const BRIDGE_SHIFT = 7;
 const BRIDGE_STEP = 25;
 
 const POND_RADII: [number, number] = [90, 150];
@@ -82,7 +88,6 @@ export const planCrossings = (plan: CrossingInput, seed: number): CrossingPlan =
   const { grid, graph, roles, terraces, routes, water, settings } = plan;
   const fords: Ford[] = [];
   const bridges: BridgePlan[] = [];
-  const valley = toLevel(0);
   const sampleAt = ([x, y]: WorldPoint) => {
     const [column, row] = grid.toSample(x, y);
     const c = Math.round(column);
@@ -96,6 +101,12 @@ export const planCrossings = (plan: CrossingInput, seed: number): CrossingPlan =
 
     return at >= 0 && lakeRegions.has(graph.labels[at]);
   };
+  const seaRegions = new Set(water.seas);
+  const isInSea = (point: WorldPoint) => {
+    const at = sampleAt(point);
+
+    return at < 0 || seaRegions.has(graph.labels[at]);
+  };
   const isDryValley = (point: WorldPoint) => {
     const at = sampleAt(point);
 
@@ -106,9 +117,13 @@ export const planCrossings = (plan: CrossingInput, seed: number): CrossingPlan =
   for (const orbit of water.armOrbits) {
     const leader = water.courses[orbit[0]];
     const levels = water.courseLevels[orbit[0]];
+    const valley = water.tidal.has(orbit[0]) ? toLevel(0) - 1 : toLevel(0);
+    const crossings = water.tidal.get(orbit[0]) === 0 ? 1 : settings.crossings;
     const count = leader.stations.length;
     const isThrough = orbit.length === 2 && water.courses[orbit[1]].stations.length === count && !leader.endsInLake;
     let reaches = BANK_REACHES;
+    const isByOtherArm = (point: WorldPoint, halfWidth: number) =>
+      water.courses.some((other, at) => at !== orbit[0] && other.stations.some((each) => Math.hypot(point[0] - each.point[0], point[1] - each.point[1]) < each.halfWidth + halfWidth + ARM_ROOM));
     const isOpen = (station: number) => {
       if (station < 0 || station >= count || levels[station] !== valley) {
         return false;
@@ -123,7 +138,7 @@ export const planCrossings = (plan: CrossingInput, seed: number): CrossingPlan =
       }
       const { point, normal, halfWidth } = leader.stations[station];
 
-      if (isInLake(point)) {
+      if (isInLake(point) || (!isThrough && isByOtherArm(point, halfWidth))) {
         return false;
       }
       return [-1, 1].every((side) => reaches.every((reach) => isDryValley([point[0] + normal[0] * side * (halfWidth + reach), point[1] + normal[1] * side * (halfWidth + reach)])));
@@ -135,7 +150,7 @@ export const planCrossings = (plan: CrossingInput, seed: number): CrossingPlan =
       }
     };
 
-    const wanted = isThrough ? Math.floor(settings.crossings / 2) + (settings.crossings % 2) : settings.crossings;
+    const wanted = isThrough ? Math.floor(crossings / 2) + (crossings % 2) : crossings;
 
     for (const each of [BANK_REACHES, BANK_REACHES.slice(0, 2), BANK_REACHES.slice(0, 1)]) {
       if (taken.length >= wanted) {
@@ -215,8 +230,31 @@ export const planCrossings = (plan: CrossingInput, seed: number): CrossingPlan =
             return false;
           }
         }
+        for (let reach = model.rampEnd + BRIDGE_LANDING; reach <= model.rampEnd + BRIDGE_APPROACH; reach += BRIDGE_STEP) {
+          for (const side of [-1, 1]) {
+            for (const off of [-APPROACH_SIDE, 0, APPROACH_SIDE]) {
+              const spot: WorldPoint = [point[0] + normal[0] * side * reach - normal[1] * off, point[1] + normal[1] * side * reach + normal[0] * off];
+
+              if (!isDryValley(spot) || !isClearOfWater(spot) || isInSea(spot)) {
+                return false;
+              }
+            }
+          }
+        }
         return true;
       });
+    if (settings.crossingKind !== 'fords') {
+      taken.forEach((station, at) => {
+        for (let offset = 0; offset <= BRIDGE_SHIFT; offset++) {
+          const moved = [station + offset, station - offset].find((each) => isOpen(each) && isLanded(each) && taken.every((other, index) => index === at || Math.abs(other - each) >= CROSSING_GAP));
+
+          if (moved !== undefined) {
+            taken[at] = moved;
+            break;
+          }
+        }
+      });
+    }
     const isBridged = taken.map((station, at) => {
       const model = pickBridgeModel(leader.stations[station].halfWidth);
 
@@ -248,7 +286,9 @@ export const planCrossings = (plan: CrossingInput, seed: number): CrossingPlan =
         } else {
           const share = (hashPoint(orbit[0], leaderStation, seed ^ 0x51f) % 1000) / 1000;
 
-          fords.push({ course, station, point, halfLength: FORD_HALF_LENGTH[0] + (FORD_HALF_LENGTH[1] - FORD_HALF_LENGTH[0]) * share });
+          const isAtSea = water.seas.length > 0 && water.courseLevels[course][station] === toLevel(0) - 1;
+
+          fords.push({ course, station, point, halfLength: isAtSea ? SEA_FORD_HALF_LENGTH : FORD_HALF_LENGTH[0] + (FORD_HALF_LENGTH[1] - FORD_HALF_LENGTH[0]) * share });
         }
       });
     });

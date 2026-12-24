@@ -15,6 +15,8 @@ export type ObjectBlockAction =
   | { kind: 'removeField'; line: number }
   | { kind: 'addNestedBlock'; block: number; keyword: string; value?: string }
   | { kind: 'removeNestedBlock'; line: number }
+  | { kind: 'moveNestedBlock'; line: number; direction: 'up' | 'down' }
+  | { kind: 'placeNestedBlock'; line: number; sibling: number; side: 'before' | 'after' }
   | { kind: 'addModule'; slot: string; moduleType: string }
   | { kind: 'removeBlock'; line: number }
   | { kind: 'moveBlock'; line: number; direction: 'up' | 'down' };
@@ -46,7 +48,7 @@ const checkValue = (value: string): string | undefined => {
 
 const indentOf = (line: string) => /^\s*/.exec(line)![0];
 
-const findCommentStart = (lines: string[], block: SageBlock, floor: number) => {
+export const findCommentStart = (lines: string[], block: SageBlock, floor: number) => {
   let start = block.startLine;
 
   while (start - 1 > floor && isCommentLine(lines[start - 1])) {
@@ -124,12 +126,14 @@ export type FieldAction = Extract<
 
 export type NestedBlockAction = Extract<
   ObjectBlockAction,
-  { kind: 'addNestedBlock' | 'removeNestedBlock' }
+  { kind: 'addNestedBlock' | 'removeNestedBlock' | 'moveNestedBlock' | 'placeNestedBlock' }
 >;
+
+const NESTED_BLOCK_ACTIONS: readonly string[] = ['addNestedBlock', 'removeNestedBlock', 'moveNestedBlock', 'placeNestedBlock'];
 
 export type BlockContentAction = FieldAction | NestedBlockAction;
 
-export const BLOCK_CONTENT_ACTIONS: readonly string[] = ['setField', 'addField', 'removeField', 'addNestedBlock', 'removeNestedBlock'];
+export const BLOCK_CONTENT_ACTIONS: readonly string[] = ['setField', 'addField', 'removeField', ...NESTED_BLOCK_ACTIONS];
 
 const refuse = (reason: string): PlannedObjectEdit => ({ kind: 'refused', reason });
 
@@ -239,6 +243,47 @@ export const listBlockTree = (block: SageBlock): SageBlock[] => {
   return blocks;
 };
 
+const planSiblingMove = (lines: string[], parent: SageBlock, at: number, to: number, side: 'before' | 'after'): PlannedObjectEdit => {
+  const siblings = parent.children;
+  const moved = siblings[at];
+  const target = siblings[to];
+
+  if (!moved || !target || to === at) {
+    return refuse(l10n.t('No block inside the block starts on that line'));
+  }
+  if (siblings.slice(Math.min(at, to), Math.max(at, to) + 1).some((each) => !each.isClosed)) {
+    return refuse(l10n.t('A block with no End cannot be moved'));
+  }
+  if ((side === 'before' && to === at + 1) || (side === 'after' && to === at - 1)) {
+    return refuse(l10n.t('The block is there already'));
+  }
+
+  const startOf = (block: SageBlock) => findCommentStart(lines, block, parent.startLine);
+  const movedLines = lines.slice(startOf(moved), moved.endLine + 1);
+
+  if (to < at) {
+    const first = side === 'before' ? target : siblings[to + 1];
+    const previous = siblings[at - 1];
+    const start = startOf(first);
+
+    return edit(start, moved.endLine - start + 1, [
+      ...movedLines,
+      ...lines.slice(previous.endLine + 1, startOf(moved)),
+      ...lines.slice(start, previous.endLine + 1),
+    ]);
+  }
+
+  const last = side === 'after' ? target : siblings[to - 1];
+  const next = siblings[at + 1];
+  const start = startOf(moved);
+
+  return edit(start, last.endLine - start + 1, [
+    ...lines.slice(startOf(next), last.endLine + 1),
+    ...lines.slice(moved.endLine + 1, startOf(next)),
+    ...movedLines,
+  ]);
+};
+
 export const planNestedBlockEdit = (
   lines: string[],
   parsed: SageDocument,
@@ -292,6 +337,25 @@ export const planNestedBlockEdit = (
 
       return edit(start, block.endLine - start + 1, []);
     }
+    case 'moveNestedBlock':
+    case 'placeNestedBlock': {
+      const parent = cards.find((each) => each.children.some((child) => child.startLine === action.line));
+      const at = parent?.children.findIndex((child) => child.startLine === action.line) ?? -1;
+
+      if (!parent || at < 0) {
+        return refuse(l10n.t('No block inside the block starts on that line'));
+      }
+      if (action.kind === 'placeNestedBlock') {
+        return planSiblingMove(lines, parent, at, parent.children.findIndex((child) => child.startLine === action.sibling), action.side);
+      }
+
+      const to = at + (action.direction === 'up' ? -1 : 1);
+
+      if (to < 0 || to >= parent.children.length) {
+        return refuse(action.direction === 'up' ? l10n.t('The block is already the first') : l10n.t('The block is already the last'));
+      }
+      return planSiblingMove(lines, parent, at, to, action.direction === 'up' ? 'before' : 'after');
+    }
   }
 };
 
@@ -301,9 +365,9 @@ export const planBlockContentEdit = (
   cards: SageBlock[],
   action: BlockContentAction,
 ): PlannedObjectEdit =>
-  action.kind === 'addNestedBlock' || action.kind === 'removeNestedBlock'
-    ? planNestedBlockEdit(lines, parsed, cards, action)
-    : planFieldEdit(lines, parsed, cards, action);
+  action.kind === 'setField' || action.kind === 'addField' || action.kind === 'removeField'
+    ? planFieldEdit(lines, parsed, cards, action)
+    : planNestedBlockEdit(lines, parsed, cards, action);
 
 export const planObjectBlockEdit = (
   lines: string[],
@@ -331,6 +395,8 @@ export const planObjectBlockEdit = (
       return planFieldEdit(lines, parsed, listBlockTree(object), action);
     case 'addNestedBlock':
     case 'removeNestedBlock':
+    case 'moveNestedBlock':
+    case 'placeNestedBlock':
       return planNestedBlockEdit(lines, parsed, listBlockTree(object).slice(1), action);
     case 'addModule': {
       const rank = MODULE_SLOTS.findIndex(
@@ -429,6 +495,8 @@ export const readObjectBlockAction = (
     addNestedBlock: () =>
       isLine('block') && isText('keyword') && (message.value === undefined || isText('value')),
     removeNestedBlock: () => isLine('line'),
+    moveNestedBlock: () => isLine('line') && (message.direction === 'up' || message.direction === 'down'),
+    placeNestedBlock: () => isLine('line') && isLine('sibling') && (message.side === 'before' || message.side === 'after'),
     addModule: () => isText('slot') && isText('moduleType'),
     removeBlock: () => isLine('line'),
     moveBlock: () =>

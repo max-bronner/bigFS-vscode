@@ -6,6 +6,7 @@ import { registerPreview } from './features/preview';
 import { registerBulkEdit } from './features/bulkEdit';
 import { registerObjects } from './features/objects';
 import { registerParticles } from './features/particles';
+import { registerFxEditor } from './features/fxEditor';
 import { registerAudio } from './features/audio';
 import { registerBalanceSheet } from './features/balanceSheet';
 import { registerArmorTable } from './features/armorTable';
@@ -43,6 +44,7 @@ const FEATURES: ((context: ExtensionContext, services: Services) => void)[] = [
   registerBulkEdit,
   registerObjects,
   registerParticles,
+  registerFxEditor,
   registerAudio,
   registerBalanceSheet,
   registerArmorTable,

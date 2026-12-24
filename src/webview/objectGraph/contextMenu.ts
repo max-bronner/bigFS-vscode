@@ -6,9 +6,9 @@ import { l10n } from '../../core/l10n';
 import { element } from '../shared/element';
 import { listContextMenuEntries, listNamingPorts } from './contextMenuEntries';
 import type { ContextAction, ContextMenuTarget } from './contextMenuEntries';
-import { placePopover } from './popover';
+import { placePopover } from '../shared/plane/popover';
 import type { PageContext } from './pageState';
-import type { Plane } from './plane';
+import type { Plane } from '../shared/plane/plane';
 import type { StructureEdits, StructureEditsContext } from './structureEdits';
 
 export interface ContextMenuContext extends PageContext {

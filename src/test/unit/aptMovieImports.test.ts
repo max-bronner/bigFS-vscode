@@ -38,6 +38,7 @@ const documentOf = (movie: BuiltMovie): AptDocument =>
   ({
     name: movie.movie.name,
     version: 0,
+    pendingExports: [],
     uri: { toString: () => `apt:/${movie.movie.name}` },
     build: async () => movie,
   }) as unknown as AptDocument;
@@ -89,6 +90,16 @@ const fixture = (
 };
 
 suite('APT movie imports', () => {
+  test('an export a save will add resolves the import already', async () => {
+    const { create } = fixture([built('Root', []), built('Other', [], [])]);
+    const root = built('Root', ['Other'], []);
+    const document = { ...documentOf(root), pendingExports: [{ movie: 'Other', name: 'Thing', character: 1 }] } as unknown as AptDocument;
+    const message = await create.buildMovieMessage(document, new Set(), new Map());
+
+    assert.deepStrictEqual(message.unresolved, []);
+    assert.deepStrictEqual(message.library.other.exports, [{ name: 'Thing', character: 1 }]);
+  });
+
   const root = built('Root', ['LibA', 'LibB', 'Missing']);
   const libA = built('LibA', ['LibC']);
   const libB = built('LibB', []);

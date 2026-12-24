@@ -1,6 +1,6 @@
 import type { GraphNode, ObjectGraph } from '../../game/objects/objectGraph';
 import { l10n } from '../../core/l10n';
-import { openChoiceMenu } from './choiceMenu';
+import { openChoiceMenu } from '../shared/plane/choiceMenu';
 import type { PageContext } from './pageState';
 
 export interface ModuleDropContext extends PageContext {

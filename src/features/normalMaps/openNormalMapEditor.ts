@@ -89,7 +89,7 @@ body { margin: 0; display: flex; flex-direction: column; color: var(--vscode-for
 #header .title { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
 h3 { margin: 2px 0; }
 h4 { margin: 10px 0 4px; opacity: 0.85; }
-.target { margin: 2px 0; opacity: 0.8; }
+.about { font-weight: normal; opacity: 0.7; cursor: help; }
 .warning { margin: 2px 0; color: var(--vscode-editorWarning-foreground, #cca700); }
 .note { opacity: 0.8; }
 .actions { display: flex; gap: 8px; align-items: center; margin-left: auto; }
@@ -101,7 +101,6 @@ select { color: var(--vscode-dropdown-foreground); background: var(--vscode-drop
 #toolbar .group { display: inline-flex; gap: 2px; align-items: center; }
 #toolbar .group[hidden], #toolbar button[hidden] { display: none; }
 #toolbar > button:last-child { margin-left: auto; }
-.zoom { min-width: 3.5em; text-align: right; opacity: 0.8; font-variant-numeric: tabular-nums; }
 .model-choice { max-width: 22em; }
 .model-state { opacity: 0.8; margin-left: 6px; }
 .workspace { flex: 1; min-height: 0; display: flex; }

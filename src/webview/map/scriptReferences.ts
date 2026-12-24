@@ -1,6 +1,5 @@
 import { countScripts, listReferencesTo, type ScriptCallPart, type ScriptNameTarget } from '../../formats/map/mapScriptRefs';
 import { element } from '../shared/element';
-import { vscode } from './messaging';
 import type { TeamWaypointField } from './renameEdits';
 import { state } from './state';
 import { l10n } from '../../core/l10n';
@@ -12,6 +11,12 @@ const PART_TITLES: Record<ScriptCallPart, string> = {
 };
 
 const TEAM_KEY_TITLES: Record<string, string> = { teamHome: 'home', teamReinforcementOrigin: l10n.t('reinforcement origin') };
+
+let openScript: (path: number[]) => void = () => {};
+
+export const setScriptOpener = (open: (path: number[]) => void): void => {
+  openScript = open;
+};
 
 export const createScriptReferences = (wanted: readonly ScriptNameTarget[], teamFields: readonly TeamWaypointField[] = []): HTMLDetailsElement => {
   const references = listReferencesTo(state.map.scriptReferences, wanted);
@@ -37,9 +42,9 @@ export const createScriptReferences = (wanted: readonly ScriptNameTarget[], team
     const row = element('button', undefined, 'script-reference');
 
     row.type = 'button';
-    row.title = l10n.t('{0} · open it in the script viewer', PART_TITLES[reference.part]);
+    row.title = l10n.t('{0} · open it in the Scripts tool', PART_TITLES[reference.part]);
     row.append(element('span', reference.script, 'script-name'), element('span', ` · ${reference.call}`, 'muted'));
-    row.onclick = () => vscode.postMessage({ kind: 'revealScript', path: reference.path });
+    row.onclick = () => openScript(reference.path);
     section.append(row);
   }
   return section;

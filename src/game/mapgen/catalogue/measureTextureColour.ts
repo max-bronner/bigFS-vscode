@@ -38,14 +38,64 @@ const findMeasuredLevel = (bytes: Uint8Array): { width: number; height: number }
   return found;
 };
 
-export const measureTextureColour = (bytes: Uint8Array): [number, number, number] | undefined => {
+type Colour = [number, number, number];
+
+export interface TextureColours {
+  colour: Colour;
+  tones: [Colour, Colour];
+}
+
+const TONE_ROUNDS = 8;
+
+const getDistance = (a: Colour, b: Colour) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+const getMean = (colours: readonly Colour[]): Colour => [0, 1, 2].map((channel) => colours.reduce((sum, colour) => sum + colour[channel], 0) / colours.length) as Colour;
+const getFurthest = (colours: readonly Colour[], from: Colour): Colour => colours.reduce((best, colour) => (getDistance(colour, from) > getDistance(best, from) ? colour : best));
+
+const getTones = ({ width, height, pixels }: RgbaImage, colour: Colour): [Colour, Colour] => {
+  const [across, down] = [Math.max(1, Math.floor(width / MEASURED_SIZE)), Math.max(1, Math.floor(height / MEASURED_SIZE))];
+  const blocks: Colour[] = [];
+
+  for (let top = 0; top + down <= height; top += down) {
+    for (let left = 0; left + across <= width; left += across) {
+      const block: Colour[] = [];
+
+      for (let y = top; y < top + down; y++) {
+        for (let x = left; x < left + across; x++) {
+          const at = (y * width + x) * 4;
+
+          block.push([pixels[at], pixels[at + 1], pixels[at + 2]]);
+        }
+      }
+      blocks.push(getMean(block));
+    }
+  }
+  let one = getFurthest(blocks, colour);
+  let other = getFurthest(blocks, one);
+
+  for (let round = 0; round < TONE_ROUNDS; round++) {
+    const near = blocks.filter((block) => getDistance(block, one) <= getDistance(block, other));
+
+    if (near.length === blocks.length || !near.length) {
+      break;
+    }
+    const far = blocks.filter((block) => getDistance(block, one) > getDistance(block, other));
+
+    [one, other] = [getMean(near), getMean(far)];
+  }
+  const tones = [one, other].map((tone) => tone.map(Math.round) as Colour).sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]);
+
+  return [tones[0], tones[1]];
+};
+
+export const measureTextureColours = (bytes: Uint8Array): TextureColours | undefined => {
   try {
     const isDds = bytes.length > 4 && bytes[0] === 0x44 && bytes[1] === 0x44 && bytes[2] === 0x53 && bytes[3] === 0x20;
     const measured = isDds ? findMeasuredLevel(bytes) : undefined;
     const { levels } = measured ? decodeDds(bytes, (width, height) => width === measured.width && height === measured.height) : decodeTga(bytes);
     const level = [...levels].reverse().find((each) => each.width >= MEASURED_SIZE && each.height >= MEASURED_SIZE) ?? levels[0];
+    const colour = level && getAverageColour(level);
 
-    return level && getAverageColour(level);
+    return colour && { colour, tones: getTones(level, colour) };
   } catch {
     return undefined;
   }

@@ -22,7 +22,7 @@ export interface BlenderEditSession {
   closed: Promise<void>;
 }
 
-const resolveBlender = async (): Promise<BlenderProgram | undefined> => {
+export const resolveBlender = async (): Promise<BlenderProgram | undefined> => {
   const setting = settings.blenderPath.get();
   const found = await findBlender(setting);
 

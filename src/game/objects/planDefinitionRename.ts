@@ -49,7 +49,7 @@ export const planDefinitionRename = (files: readonly RenamedFile[], oldName: str
 
     for (const each of file.names) {
       if (file.lines[each.line]?.slice(each.start, each.end).toLowerCase() !== oldName.toLowerCase()) {
-        return l10n.t('The file changed since the graph was drawn');
+        return l10n.t('The file changed since it was read');
       }
       byLine.set(each.line, [...(byLine.get(each.line) ?? []).filter((other) => other.start !== each.start), each]);
     }

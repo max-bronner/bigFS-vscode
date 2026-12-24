@@ -6,6 +6,7 @@ import { printMovieText } from '../../formats/apt/text/printer';
 import type { MovieText, TextProblem } from '../../formats/apt/text/textModel';
 import { createScriptReader } from '../../formats/apt/text/movieText';
 import { saveMovieText } from '../../formats/apt/text/save/saveMovieText';
+import { planTextSaveFiles } from '../../formats/apt/text/save/saveFiles';
 import { TextSaveError } from '../../formats/apt/text/save/textSaveError';
 import type { TextSave } from '../../formats/apt/text/save/saveMovieText';
 import { toUri } from '../../services/archives/commandTarget';
@@ -21,7 +22,11 @@ export const TEXT_SCHEME = 'bigfs-apt-text';
 export interface TextViewHost {
   document(movie: string): AptDocument | undefined;
   load(movie: vscode.Uri): Promise<AptDocument>;
-  commit(document: AptDocument, save: TextSave): Promise<void>;
+  commit(
+    document: AptDocument,
+    save: TextSave,
+    files: Map<string, Uint8Array>,
+  ): Promise<void>;
   isReadOnly(movie: vscode.Uri): boolean;
 }
 
@@ -336,9 +341,17 @@ export class AptTextView
     const { document, model } = await this.render(uri);
     const { apt, constBytes } = document.snapshot();
     let saved: TextSave;
+    let files: Map<string, Uint8Array>;
 
     try {
       saved = saveMovieText(apt, constBytes, model, parsed.movie);
+      files = await planTextSaveFiles(
+        document.name,
+        apt,
+        saved,
+        parsed.movie,
+        (path) => document.readBeside(path),
+      );
     } catch (error) {
       if (error instanceof TextSaveError) {
         throw refuse([
@@ -364,12 +377,12 @@ export class AptTextView
     const open = this.host.document(movie.toString());
 
     if (open) {
-      await this.host.commit(open, saved);
+      await this.host.commit(open, saved, files);
     } else {
       document.restore({
         apt: saved.apt,
         constBytes: saved.constBytes,
-        files: document.files,
+        files: new Map([...document.files, ...files]),
       });
       await document.save();
     }

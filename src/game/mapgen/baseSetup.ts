@@ -38,7 +38,7 @@ export const DEFAULT_BASE_SETUP: BaseSetup = {
   baseTexture: '',
   baseHeight: DEFAULT_BASE_HEIGHT,
   players: 4,
-  layout: 'ring',
+  layout: 'free',
   weather: 0,
   game: 'rotwk',
   hasPreview: true,

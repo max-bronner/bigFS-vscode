@@ -1,5 +1,5 @@
 import type { Vec3 } from '../../formats/w3d/w3dPose';
-import { cross } from './viewProjection';
+import { cross, normalize } from '../../core/vec3';
 
 export const FOCAL_LENGTH = 1 / Math.tan(Math.PI / 8);
 
@@ -17,11 +17,6 @@ export interface CameraBasis {
   up: Vec3;
 }
 
-const normalize = (v: Vec3): Vec3 => {
-  const length = Math.hypot(...v) || 1;
-
-  return [v[0] / length, v[1] / length, v[2] / length];
-};
 
 export const computeOrbitBasis = ({
   yaw,

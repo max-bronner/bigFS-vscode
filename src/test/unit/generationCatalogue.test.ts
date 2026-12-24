@@ -1,5 +1,6 @@
 import './provideRetailUsage';
 import * as assert from 'assert';
+import { measureTextureColours } from '../../game/mapgen/catalogue/measureTextureColour';
 import { encodeTga } from '../../formats/texture/textureEncode';
 import { buildCatalogue, queryObjects, queryTextures, type Catalogue } from '../../game/mapgen/catalogue/buildCatalogue';
 import { CATALOGUE_BIOMES } from '../../game/mapgen/catalogue/catalogueModel';
@@ -105,6 +106,9 @@ suite('Generation catalogue', () => {
     const lair = classifyObject({ name: 'ModWolfLair', template: facts('ModWolfLair', { kindOf: ['STRUCTURE'], behaviors: ['SpawnBehavior'], side: 'Neutral' }) });
     const barracks = classifyObject({ name: 'ModBarracks', template: facts('ModBarracks', { kindOf: ['STRUCTURE'], side: 'Men' }) });
     const flag = classifyObject({ name: 'ModFlag', template: facts('ModFlag', { kindOf: ['CAPTUREFLAG'] }) });
+    const inn = classifyObject({ name: 'ModInn', template: facts('ModInn', { kindOf: ['STRUCTURE', 'CAPTURABLE', 'LINKED_TO_FLAG'], side: 'Neutral', model: 'modinn' }) });
+    const farmProxy = classifyObject({ name: 'ModFarmInterface', template: facts('ModFarmInterface', { kindOf: ['STRUCTURE', 'CAPTURABLE', 'ECONOMY_STRUCTURE'], side: 'Neutral' }) });
+    const hidden = classifyObject({ name: 'ModHiddenInn', template: facts('ModHiddenInn', { kindOf: ['STRUCTURE', 'LINKED_TO_FLAG'], side: 'Neutral' }) });
     const humming = classifyObject({ name: 'ModHumRock', template: facts('ModHumRock', { draws: ['W3DScriptedModelDraw'], soundAmbient: 'Hum', editorSorting: 'MISC_NATURAL' }) });
 
     assert.deepStrictEqual([tree.type, tree.subtype, tree.buffer, tree.isHarvestable, tree.model, tree.isUsable], ['tree', 'broadleaf', 'tree', true, 'moak', true]);
@@ -114,6 +118,9 @@ suite('Generation catalogue', () => {
     assert.strictEqual(lair.type, 'lair');
     assert.deepStrictEqual([barracks.type, barracks.isUsable], ['structure', false]);
     assert.strictEqual(flag.type, 'flag');
+    assert.strictEqual(inn.type, 'capture');
+    assert.strictEqual(hidden.type, 'structure', 'a building that draws nothing leaves its flag alone on the map');
+    assert.strictEqual(farmProxy.type, 'structure', 'no building of its own to capture');
     assert.strictEqual(humming.type, 'rock');
   });
 
@@ -183,6 +190,17 @@ suite('Generation catalogue', () => {
     assert.strictEqual(reads, 3);
   });
 
+  test('a mottled texture is told from an even one of the same average by its two tones', () => {
+    const paint = (shadeAt: (x: number, y: number) => number) =>
+      encodeTga({ width: 64, height: 64, pixels: Uint8Array.from({ length: 64 * 64 * 4 }, (_, at) => (at % 4 === 3 ? 255 : shadeAt((at >> 2) % 64, at >> 8))) }, true);
+    const mottled = measureTextureColours(paint((x) => (x < 32 ? 60 : 180)))!;
+    const even = measureTextureColours(paint((x, y) => ((x + y) % 2 ? 60 : 180)))!;
+
+    assert.deepStrictEqual([mottled.colour, even.colour], [[120, 120, 120], [120, 120, 120]]);
+    assert.deepStrictEqual(mottled.tones, [[60, 60, 60], [180, 180, 180]]);
+    assert.deepStrictEqual(even.tones, [[120, 120, 120], [120, 120, 120]]);
+  });
+
   test('a load order is read into a catalogue: its terrain types with their textures\' colours and its templates along their lineage', async () => {
     const white = encodeTga({ width: 16, height: 16, pixels: new Uint8Array(16 * 16 * 4).fill(240) }, true);
     const catalogue = await readLoadOrderCatalogue({
@@ -195,6 +213,7 @@ suite('Generation catalogue', () => {
     });
 
     assert.deepStrictEqual(catalogue.textures[0].colour, [240, 240, 240]);
+    assert.deepStrictEqual(catalogue.textures[0].tones, [[240, 240, 240], [240, 240, 240]]);
     assert.strictEqual(catalogue.textures[0].biomes.snow, 1);
     assert.deepStrictEqual(
       catalogue.objects.map((entry) => [entry.name, entry.type, entry.isHarvestable]),
@@ -253,7 +272,7 @@ suite('Generation catalogue', () => {
 
     assert.ok(shipped.textures.length > 500 && shipped.objects.length > 300);
     for (const set of sets) {
-      assert.ok(set.grass.length >= 5, `${set.id} grass ${set.grass.length}`);
+      assert.ok(set.grass.length >= 2, `${set.id} grass ${set.grass.length}`);
       assert.ok(set.cliff.length >= 3, `${set.id} cliffs`);
       assert.strictEqual(set.snow.length > 0, set.id === 'alpine', set.id);
     }

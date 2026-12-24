@@ -353,6 +353,16 @@ export const describeGraphChange = (graph: ObjectGraph, action: ObjectGraphActio
       }
       return name ? l10n.t('Moved {0} later', name) : l10n.t('Moved the block later');
     }
+    case 'moveNestedBlock':
+    case 'placeNestedBlock': {
+      const keyword = findSection(inner.line)?.keyword;
+      const isEarlier = inner.kind === 'moveNestedBlock' ? inner.direction === 'up' : inner.sibling < inner.line;
+
+      if (isEarlier) {
+        return keyword ? l10n.t('Moved {0} earlier', keyword) : l10n.t('Moved the block earlier');
+      }
+      return keyword ? l10n.t('Moved {0} later', keyword) : l10n.t('Moved the block later');
+    }
   }
 };
 

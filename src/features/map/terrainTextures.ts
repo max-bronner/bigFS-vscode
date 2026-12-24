@@ -3,9 +3,8 @@ import type { PriorityQueue } from '../../core/createPriorityQueue';
 import type { MapTextureClass } from '../../formats/map/mapBlendTiles';
 import type { TerrainTextureSources } from '../../game/terrain/resolveClassWidth';
 import { getTerrainNormalMapPath, getTerrainTexturePath, readTerrainTexture } from '../../game/terrain/terrainTexture';
-import { decodeTexture } from '../../formats/texture/textureTools';
 import { getTextureStem } from '../../formats/w3d/w3dTextureSwaps';
-import type { RgbaImage } from '../../formats/texture/textureTools';
+import { sendTextureThumbnails } from '../../services/textureThumbnails';
 import type { TerrainTextureMessage, TextureThumbnailMessage } from '../../webview/map/protocol';
 import { l10n } from '../../core/l10n';
 
@@ -114,80 +113,30 @@ export const shareTextureReads = (sources: TerrainTextureSources): TerrainTextur
   };
 };
 
-export const TEXTURE_THUMBNAIL_PIXELS = 64;
-
-export const shrinkImage = (image: RgbaImage, size: number): RgbaImage => {
-  const pixels = new Uint8Array(size * size * 4);
-
-  for (let y = 0; y < size; y++) {
-    const top = Math.floor((y * image.height) / size);
-    const bottom = Math.max(top + 1, Math.floor(((y + 1) * image.height) / size));
-
-    for (let x = 0; x < size; x++) {
-      const left = Math.floor((x * image.width) / size);
-      const right = Math.max(left + 1, Math.floor(((x + 1) * image.width) / size));
-      const sum = [0, 0, 0];
-
-      for (let row = top; row < bottom; row++) {
-        for (let column = left; column < right; column++) {
-          const from = (row * image.width + column) * 4;
-
-          sum[0] += image.pixels[from];
-          sum[1] += image.pixels[from + 1];
-          sum[2] += image.pixels[from + 2];
-        }
-      }
-
-      const count = (bottom - top) * (right - left);
-      const to = (y * size + x) * 4;
-
-      pixels[to] = Math.round(sum[0] / count);
-      pixels[to + 1] = Math.round(sum[1] / count);
-      pixels[to + 2] = Math.round(sum[2] / count);
-      pixels[to + 3] = 255;
-    }
-  }
-  return { width: size, height: size, pixels };
-};
-
-export const sendTextureThumbnails = async (
+export const sendTerrainThumbnails = (
   names: readonly string[],
   sources: TerrainTextureSources,
   post: (message: TextureThumbnailMessage) => unknown,
   queue?: PriorityQueue,
-): Promise<void> => {
-  const readThumbnail = async (name: string): Promise<TextureThumbnailMessage> => {
-    try {
+): Promise<void> =>
+  sendTextureThumbnails(
+    names,
+    async (name) => {
       const lines = await sources.readTerrainBlock(name);
       const file = lines && readTerrainTexture(lines);
       const path = file && getTerrainTexturePath(file);
       const bytes = path && (await sources.readFile(path));
 
-      if (!bytes) {
-        return {
-          kind: 'textureThumbnail',
-          name,
-          missing: !lines
-            ? l10n.t('terrain type {0} is not in terrain.ini', name)
-            : !path
-              ? l10n.t('terrain type {0} names no Texture', name)
-              : l10n.t('{0} is not in the load order', path),
-        };
-      }
-
-      const [image] = decodeTexture(path, new Uint8Array(bytes)).levels;
-
-      return { kind: 'textureThumbnail', name, image: shrinkImage(image, TEXTURE_THUMBNAIL_PIXELS) };
-    } catch (error) {
-      return { kind: 'textureThumbnail', name, missing: describeError(error) };
-    }
-  };
-
-  if (queue) {
-    await Promise.all(names.map(async (name) => post(await queue.run(name.toLowerCase(), () => readThumbnail(name)))));
-    return;
-  }
-  for (const name of names) {
-    await post(await readThumbnail(name));
-  }
-};
+      return path && bytes
+        ? { path, bytes }
+        : {
+            missing: !lines
+              ? l10n.t('terrain type {0} is not in terrain.ini', name)
+              : !path
+                ? l10n.t('terrain type {0} names no Texture', name)
+                : l10n.t('{0} is not in the load order', path),
+          };
+    },
+    (thumbnail) => post({ kind: 'textureThumbnail', ...thumbnail }),
+    { queue, isOpaque: true },
+  );

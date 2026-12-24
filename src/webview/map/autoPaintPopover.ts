@@ -1,6 +1,7 @@
 import type { MapTextureClass } from '../../formats/map/mapBlendTiles';
 import { AUTO_PAINT_CONDITIONS, MAX_AUTO_PAINT_RULES } from '../../game/terrain/autoPaint';
 import type { AutoPaintCondition, AutoPaintRule } from '../../game/terrain/autoPaint';
+import { createOptionMenu } from '../shared/createOptionMenu';
 import { element } from '../shared/element';
 import { l10n } from '../../core/l10n';
 
@@ -25,9 +26,14 @@ export interface AutoPaintPopover {
 const NEW_RULE: Omit<AutoPaintRule, 'textureClass'> = { condition: 'slopeAbove', value: 30 };
 
 export const createAutoPaintPopover = (host: AutoPaintPopoverHost): AutoPaintPopover => {
-  const menu = element('span', undefined, 'check-menu check-menu-below auto-paint');
-  const button = element('button', undefined, 'check-menu-button');
-  const panel = element('div', undefined, 'check-menu-list auto-paint-panel');
+  const menu = createOptionMenu({
+    label: l10n.t('Auto-paint'),
+    title: l10n.t('Rules that pick the texture by slope and height'),
+    panelLabel: l10n.t('Auto-paint rules'),
+    className: 'auto-paint',
+    onOpen: () => show(),
+  });
+  const { button, panel } = menu;
   const toggle = element('label', undefined, 'auto-paint-switch');
   const checkbox = element('input');
   const ruleList = element('div', undefined, 'auto-paint-rules');
@@ -35,13 +41,7 @@ export const createAutoPaintPopover = (host: AutoPaintPopoverHost): AutoPaintPop
   const apply = element('button', l10n.t('Apply to map'), 'tool-toggle');
   const { settings } = host;
 
-  button.type = 'button';
-  button.title = l10n.t('Rules that pick the texture by slope and height');
-  button.setAttribute('aria-haspopup', 'dialog');
-  button.setAttribute('aria-expanded', 'false');
-  panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', l10n.t('Auto-paint rules'));
-  panel.hidden = true;
+  panel.classList.add('auto-paint-panel');
   checkbox.type = 'checkbox';
   toggle.append(checkbox, l10n.t(' Brush paints by the rules'));
   toggle.title = l10n.t('The brush paints each cell with the texture of the first rule it passes, leaving cells no rule takes');
@@ -51,7 +51,6 @@ export const createAutoPaintPopover = (host: AutoPaintPopoverHost): AutoPaintPop
   apply.title = l10n.t('Paints every cell of the map by the rules, as one undo step');
   panel.append(toggle, element('div', l10n.t('First rule a cell passes wins'), 'texture-reason muted'), ruleList, element('div', undefined, 'auto-paint-actions'));
   panel.lastElementChild!.append(add, apply);
-  menu.append(button, panel);
 
   const changed = () => {
     show();
@@ -139,30 +138,6 @@ export const createAutoPaintPopover = (host: AutoPaintPopoverHost): AutoPaintPop
     apply.disabled = !settings.rules.length;
   };
 
-  const onOutside = (event: PointerEvent) => {
-    if (!menu.contains(event.target as Node)) {
-      close();
-    }
-  };
-
-  const open = () => {
-    show();
-    panel.hidden = false;
-    button.setAttribute('aria-expanded', 'true');
-    document.addEventListener('pointerdown', onOutside, true);
-    checkbox.focus();
-  };
-
-  function close() {
-    if (panel.hidden) {
-      return;
-    }
-    panel.hidden = true;
-    button.setAttribute('aria-expanded', 'false');
-    document.removeEventListener('pointerdown', onOutside, true);
-  }
-
-  button.onclick = () => (panel.hidden ? open() : close());
   checkbox.onchange = () => {
     settings.isOn = checkbox.checked;
     changed();
@@ -172,22 +147,14 @@ export const createAutoPaintPopover = (host: AutoPaintPopoverHost): AutoPaintPop
     changed();
   };
   apply.onclick = () => host.applyToMap();
-  panel.addEventListener('keydown', (event) => {
-    event.stopPropagation();
-    if (event.key === 'Escape') {
-      close();
-      button.focus();
-    }
-  });
-
   return {
-    element: menu,
+    element: menu.element,
     refresh() {
       showButton();
-      if (!panel.hidden) {
+      if (menu.isOpen()) {
         show();
       }
     },
-    close,
+    close: () => menu.close(),
   };
 };

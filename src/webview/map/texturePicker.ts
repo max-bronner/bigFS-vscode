@@ -4,8 +4,8 @@ import { MAX_TEXTURE_CLASSES, describeTextureBudgetRefusal } from '../../formats
 import type { MapBrush } from '../../game/mapbrush/mapBrush';
 import { element } from '../shared/element';
 import { startItemDrag } from './itemDrag';
-import { PREVIEW_PIXELS, placePopup } from './pickerPopup';
-import type { HoverPreview } from './pickerPopup';
+import { PREVIEW_PIXELS, placePopup } from '../shared/pickerPopup';
+import type { HoverPreview } from '../shared/pickerPopup';
 import { l10n } from '../../core/l10n';
 
 export interface TexturePickerHost {

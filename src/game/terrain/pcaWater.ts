@@ -36,8 +36,9 @@ const SHALLOW_RANGE = 30;
 const CREST_START = 0.2;
 const CREST_RANGE = 3.8;
 const OPACITY_DEPTH = 10;
-const CLOSED_DEPTH_LIMIT = 40;
-const SEAWARD_PROBE = 60;
+const DEPTH_LIMIT = 100;
+const GATE_SLACK = 50;
+const FAR_REFERENCE = 100_000;
 const OFF_MAP_BED = -1e4;
 
 export const PCA_GRID_CELL = 20;
@@ -153,63 +154,44 @@ export interface PcaGate {
   radius: number;
 }
 
-export interface PcaWaveLine {
-  points: Point[];
+export interface PcaWaveSegment {
+  middle: Point;
   seaward: Point;
   radius: number;
-  depthLimit: number;
 }
 
-export const listPcaWaveLines = (
-  waves: readonly MapStandingWave[],
-  bed: (x: number, y: number) => number | undefined,
-): PcaWaveLine[] =>
-  waves.flatMap((wave) => {
-    const points = wave.points;
-
-    if (wave.pcaWave !== 1 || points.length < 2 || points.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) {
+export const listPcaWaveSegments = (waves: readonly MapStandingWave[]): PcaWaveSegment[] =>
+  waves.flatMap(({ pcaWave, points }) => {
+    if (!pcaWave || points.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) {
       return [];
     }
+    return points.slice(1).map(([bx, by], index): PcaWaveSegment => {
+      const [ax, ay] = points[index];
+      const length = Math.hypot(bx - ax, by - ay);
 
-    const first = points[0];
-    const last = points[points.length - 1];
-    const length = points.slice(1).reduce((sum, b, index) => sum + Math.hypot(b[0] - points[index][0], b[1] - points[index][1]), 0);
-    const norm = Math.max(Math.hypot(last[0] - first[0], last[1] - first[1]), 1e-3);
-    let seaward: Point = [-(last[1] - first[1]) / norm, (last[0] - first[0]) / norm];
-    const middle: Point = [(first[0] + last[0]) / 2, (first[1] + last[1]) / 2];
-    const at = (d: number) => bed(middle[0] + seaward[0] * d, middle[1] + seaward[1] * d) ?? 0;
-
-    if (at(SEAWARD_PROBE) > at(-SEAWARD_PROBE)) {
-      seaward = [-seaward[0], -seaward[1]];
-    }
-    return [{
-      points: points.map(([x, y]): Point => [x, y]),
-      seaward,
-      radius: length / 2,
-      depthLimit: Math.max(Math.round(finite(wave.settings.distanceFromShore, 1)), 1),
-    }];
+      return {
+        middle: [(ax + bx) / 2, (ay + by) / 2],
+        seaward: length ? [(by - ay) / length, (ax - bx) / length] : [0, 0],
+        radius: length / 2,
+      };
+    });
   });
 
-export const getPcaGate = (lines: readonly PcaWaveLine[], x: number, y: number): PcaGate => {
-  let best: { distance: number; point: Point; line: PcaWaveLine } | undefined;
+export const getPcaGate = (segments: readonly PcaWaveSegment[], x: number, y: number, depth: number): PcaGate => {
+  let best: PcaWaveSegment | undefined;
+  let nearest = Infinity;
 
-  for (const line of lines) {
-    for (let index = 1; index < line.points.length; index++) {
-      const a = line.points[index - 1];
-      const b = line.points[index];
-      const ab: Point = [b[0] - a[0], b[1] - a[1]];
-      const t = Math.min(Math.max(((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) / Math.max(ab[0] * ab[0] + ab[1] * ab[1], 1e-6), 0), 1);
-      const point: Point = [a[0] + ab[0] * t, a[1] + ab[1] * t];
-      const distance = Math.hypot(x - point[0], y - point[1]);
+  for (const segment of depth < DEPTH_LIMIT ? segments : []) {
+    const distance = Math.hypot(x - segment.middle[0], y - segment.middle[1]);
 
-      if (distance < line.radius && (!best || distance < best.distance)) {
-        best = { distance, point, line };
-      }
+    if (distance < segment.radius + GATE_SLACK && distance < nearest) {
+      best = segment;
+      nearest = distance;
     }
   }
   return best
-    ? { reference: best.point, direction: best.line.seaward, depthLimit: best.line.depthLimit, radius: best.line.radius }
-    : { reference: [x, y], direction: [1, 0], depthLimit: CLOSED_DEPTH_LIMIT, radius: 0 };
+    ? { reference: best.middle, direction: best.seaward, depthLimit: DEPTH_LIMIT, radius: best.radius }
+    : { reference: [FAR_REFERENCE, FAR_REFERENCE], direction: [1, 0], depthLimit: DEPTH_LIMIT, radius: 0 };
 };
 
 export interface PcaVertex {
@@ -346,7 +328,7 @@ const clipToBox = (polygon: readonly Point[], low: Point, high: Point): Point[] 
 export const buildPcaWaterMesh = (
   points: readonly Point[],
   height: number,
-  lines: readonly PcaWaveLine[],
+  segments: readonly PcaWaveSegment[],
   bed: (x: number, y: number) => number | undefined,
 ): PcaWaterMesh | undefined => {
   if (points.length < 3 || points.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y)) || !Number.isFinite(height)) {
@@ -376,8 +358,9 @@ export const buildPcaWaterMesh = (
       return known;
     }
 
-    const under = bed(x, y) ?? OFF_MAP_BED;
-    const gate = getPcaGate(lines, x, y);
+    const ground = bed(x, y);
+    const under = ground ?? OFF_MAP_BED;
+    const gate = getPcaGate(segments, x, y, Math.max(0, height - (ground ?? 0)));
 
     if (gate.radius > 0) {
       openVertices++;

@@ -39,14 +39,14 @@ const key = (pressed: string, modifiers: Partial<PageKey> = {}): PageKey => ({
 const pointer = (button = 0) => ({ button, altKey: false }) as PointerEvent;
 
 suite('Map tools', () => {
-  test('the strip lists Create on 0, Select to Map brush on 1 to 7 and Play on 8, and every tool is built', () => {
+  test('the strip lists Create on 0, Select to Map brush on 1 to 7, Scripts on 9 and Play on 8, and every tool is built', () => {
     assert.deepStrictEqual(
       MAP_TOOLS.map((tool) => `${tool.label} · ${tool.key}`),
-      ['Create · 0', 'Select · 1', 'Waypoints · 2', 'Areas · 3', 'Water · 4', 'Roads · 5', 'Terrain · 6', 'Map brush · 7', 'Play · 8'],
+      ['Create · 0', 'Select · 1', 'Waypoints · 2', 'Areas · 3', 'Water · 4', 'Roads · 5', 'Terrain · 6', 'Map brush · 7', 'Scripts · 9', 'Play · 8'],
     );
     assert.deepStrictEqual(
       MAP_TOOLS.filter((tool) => isToolEnabled(tool.id, WRITABLE_3D)).map((tool) => tool.id),
-      ['create', 'select', 'waypoints', 'areas', 'water', 'roads', 'terrain', 'scatter', 'play'],
+      ['create', 'select', 'waypoints', 'areas', 'water', 'roads', 'terrain', 'scatter', 'scripts', 'play'],
     );
     assert.strictEqual(findToolByKey('0')?.id, 'create');
     assert.strictEqual(findToolByKey('8')?.id, 'play');
@@ -57,17 +57,19 @@ suite('Map tools', () => {
     assert.strictEqual(formatToolTitle('select', WRITABLE_3D), 'Select · 1');
   });
 
-  test('the 2D view has no Play, and a read-only map keeps Select and Play', () => {
+  test('the 2D view has no Play, and a read-only map keeps Select, Scripts and Play', () => {
     assert.strictEqual(isToolEnabled('play', { view: '2d', readOnly: false }), false);
     assert.strictEqual(fitToolToView('play', '2d'), 'select');
     assert.strictEqual(fitToolToView('play', '3d'), 'play');
     assert.strictEqual(isToolEnabled('select', { view: '3d', readOnly: true }), true);
+    assert.strictEqual(isToolEnabled('scripts', { view: '2d', readOnly: true }), true);
     assert.strictEqual(isToolEnabled('play', { view: '3d', readOnly: true }), true);
   });
 
-  test('the tab follows the tool: the playground for Play, the map for every other tool', () => {
+  test('the tab follows the tool: the playground for Play, the script view for Scripts, the map for every other tool', () => {
     assert.strictEqual(getToolTab('play'), 'playground');
-    for (const tool of MAP_TOOLS.filter((candidate) => candidate.id !== 'play')) {
+    assert.strictEqual(getToolTab('scripts'), 'script');
+    for (const tool of MAP_TOOLS.filter((candidate) => candidate.id !== 'play' && candidate.id !== 'scripts')) {
       assert.strictEqual(getToolTab(tool.id), 'objects', tool.id);
     }
   });
@@ -184,7 +186,7 @@ suite('Map tool router', () => {
     assert.strictEqual(getPageKeyAction(key('0'), true, WRITABLE_3D), undefined);
     assert.strictEqual(getPageKeyAction(key('1', { repeat: true }), false, WRITABLE_3D), undefined);
     assert.deepStrictEqual(getPageKeyAction(key('7'), false, WRITABLE_3D), { kind: 'tool', tool: 'scatter' });
-    assert.strictEqual(getPageKeyAction(key('9'), false, WRITABLE_3D), undefined);
+    assert.deepStrictEqual(getPageKeyAction(key('9'), false, WRITABLE_3D), { kind: 'tool', tool: 'scripts' });
     assert.deepStrictEqual(getPageKeyAction(key('2'), false, WRITABLE_3D), { kind: 'tool', tool: 'waypoints' });
     assert.deepStrictEqual(getPageKeyAction(key('4'), false, WRITABLE_3D), { kind: 'tool', tool: 'water' });
     assert.deepStrictEqual(getPageKeyAction(key('5'), false, WRITABLE_3D), { kind: 'tool', tool: 'roads' });

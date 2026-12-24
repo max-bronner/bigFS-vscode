@@ -3,9 +3,10 @@ import { getIndices, groupTriangles, pickTriangleGroup } from "./groupTriangles"
 import type { MaterialGroup } from "./groupTriangles";
 import {
   readFxBool,
+  readFxConstants,
   readFxDiffuseTexture,
   readFxText,
-  resolveFxColours,
+  resolveFxConstants,
 } from "./resolveFxColours";
 import { resolveVertexColour } from "./resolveVertexColour";
 import type {
@@ -29,6 +30,7 @@ const EFFECT_BLENDS = new Set(["1,0", "2,5", "1,1"]);
 const EFFECT_DETAIL_COLORS = new Set([0, 2, 8, 11, 12]);
 const GRADIENT_DISABLE = 0;
 const GRADIENT_MODULATE = 1;
+const GRADIENT_ADD = 2;
 const GRADIENT_MODULATE2X = 5;
 const GRADIENT_BUMPENVMAP = 3;
 const MAX_DETAIL_COLOR = 12;
@@ -106,35 +108,42 @@ const resolveDraw = (
     legacyTexture ??
     (fxTexture ? { name: fxTexture, clampU: false, clampV: false } : undefined);
   const vertexMaterial = materials.vertexMaterials[group.vertexMaterial ?? -1];
+  const fxConstants = fxMaterial && readFxConstants(fxMaterial);
   const colours = {
     ...(vertexMaterial ? resolveColours(vertexMaterial) : DEFAULT_SURFACE),
-    ...(fxMaterial && resolveFxColours(fxMaterial)),
+    ...(fxConstants && resolveFxConstants(fxConstants)),
   };
   const isEffect = isEffectPath(materials, shader);
+  const isTextured = shader?.texturing !== 0;
   const colors =
     pass.colors?.length === geometry.vertexCount * 4 ? pass.colors : undefined;
 
   return {
     pass: passIndex,
+    vertexMaterial: vertexMaterial && group.vertexMaterial,
+    fxMaterial: fxMaterial && (group.fxMaterial ?? 0),
+    fxConstants,
     indices: getIndices(group, geometry.indices),
     surface: {
       ...DEFAULT_SURFACE,
       ...colours,
       twoSided: geometry.twoSided,
+      untextured: !isTextured,
       unlit:
         shader?.primaryGradient === GRADIENT_DISABLE ||
         fxMaterial?.shaderName.toLowerCase() === "simple.fx",
       modulate2x:
-        !isEffect && !!texture && shader?.primaryGradient === GRADIENT_MODULATE2X,
+        !isEffect && !!texture && isTextured && shader?.primaryGradient === GRADIENT_MODULATE2X,
       modulate2xWithOverbright:
-        !isEffect && !!texture && shader?.primaryGradient === GRADIENT_MODULATE,
+        !isEffect && !!texture && isTextured && shader?.primaryGradient === GRADIENT_MODULATE,
       effectLit: materials.fxMaterials.length > 0 || isEffect,
       vertexColour: colors && resolveVertexColour(isEffect, colours),
       detailColor:
-        detailTexture && shader && shader.detailColor <= MAX_DETAIL_COLOR ? shader.detailColor : 0,
+        detailTexture && isTextured && shader && shader.detailColor <= MAX_DETAIL_COLOR ? shader.detailColor : 0,
       detailAlpha:
-        detailTexture && shader && shader.detailAlpha <= MAX_DETAIL_ALPHA ? shader.detailAlpha : 0,
+        detailTexture && isTextured && shader && shader.detailAlpha <= MAX_DETAIL_ALPHA ? shader.detailAlpha : 0,
       bumpOffset: shader?.primaryGradient === GRADIENT_BUMPENVMAP,
+      addsLighting: !isEffect && !!texture && isTextured && shader?.primaryGradient === GRADIENT_ADD,
       houseColourable: isHouseColourable(materials, fxMaterial),
       mappers: vertexMaterial && resolveMappers(vertexMaterial),
       sortLevel:

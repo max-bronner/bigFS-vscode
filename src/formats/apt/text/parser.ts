@@ -1,3 +1,5 @@
+import { packAbgr, packArgb } from '../aptColor';
+import type { ColorBytes } from '../aptColor';
 import { isTypedConstType, parseTypedConst } from '../aptConstant';
 import type { Matrix2, Rect } from '../aptMovie';
 import { buildTree } from './lineTree';
@@ -336,13 +338,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
               readInteger({ ...token, text: part }, 0, 255, l10n.t('A colour byte')),
             );
           };
-          const [r, g, b, a] = bytes(multiply);
-          const [ar, ag, ab, aa] = bytes(add);
-
-          color = [
-            (r | (g << 8) | (b << 16) | (a << 24)) >>> 0,
-            ((ar << 16) | (ag << 8) | ab | (aa << 24)) >>> 0,
-          ];
+          color = [packArgb(bytes(multiply) as ColorBytes), packArgb(bytes(add) as ColorBytes)];
         };
         const placement = readPlacement(
           fields.bare,
@@ -427,16 +423,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
           parseInt(color.text.slice(at, at + 2), 16),
         );
 
-        return {
-          ...origin,
-          type: 'background',
-          color:
-            (bytes[0] |
-              (bytes[1] << 8) |
-              (bytes[2] << 16) |
-              (bytes[3] << 24)) >>>
-            0,
-        };
+        return { ...origin, type: 'background', color: packAbgr(bytes as ColorBytes) };
       }
       case 'initaction': {
         const fields = new Fields(rest, 'initaction');
@@ -620,7 +607,7 @@ export const parseMovieText = (text: string): ParsedMovieText => {
           bounds: rect('bounds'),
           font: readId(fontToken),
           alignment: number('align'),
-          color: ((a << 24) | (r << 16) | (g << 8) | b) >>> 0,
+          color: packArgb([r, g, b, a]),
           fontHeight: float('height'),
           readonly: number('readonly'),
           multiline: number('multiline'),

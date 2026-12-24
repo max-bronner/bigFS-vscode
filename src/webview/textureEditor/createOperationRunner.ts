@@ -1,6 +1,7 @@
 import type { RgbaImage } from '../../formats/texture/textureTools';
 import { runTextureOperation } from '../../game/textureEditing/runTextureOperation';
 import type { TextureOperation } from '../../game/textureEditing/runTextureOperation';
+import { startWorker } from '../shared/startWorker';
 
 export interface OperationRequest {
   id: number;
@@ -14,25 +15,6 @@ export interface OperationRunner {
   run(image: RgbaImage, operation: TextureOperation): Promise<RgbaImage | undefined>;
   readonly isBusy: boolean;
 }
-
-const startWorker = async (source: string | undefined): Promise<Worker | undefined> => {
-  if (!source) {
-    return undefined;
-  }
-  try {
-    const code = await (await fetch(source)).text();
-    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-    const worker = new Worker(url);
-
-    const revoke = () => URL.revokeObjectURL(url);
-
-    worker.addEventListener('message', revoke, { once: true });
-    worker.addEventListener('error', revoke, { once: true });
-    return worker;
-  } catch {
-    return undefined;
-  }
-};
 
 export const createOperationRunner = (source: string | undefined): OperationRunner => {
   const starting = startWorker(source);

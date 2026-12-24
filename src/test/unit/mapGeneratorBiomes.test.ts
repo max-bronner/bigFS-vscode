@@ -12,7 +12,9 @@ import { resolveGroundSets } from '../../game/mapgen/world/groundSets';
 import { getShippedObjectSets } from '../../game/mapgen/world/objectSets';
 import { planGroundTypes } from '../../game/mapgen/world/planGroundTypes';
 import { getWorldBudget, populateWorld } from '../../game/mapgen/world/populateWorld';
-import { createPlanGrid } from '../../game/mapgen/plan/planGrid';
+import { createPlanGrid, measureChamfer } from '../../game/mapgen/plan/planGrid';
+import { HEIGHT_STEP } from '../../game/mapgen/terrain/shapedTerrain';
+import { getPcaGate, listPcaWaveSegments } from '../../game/terrain/pcaWater';
 import { buildGeneratedMap } from '../../game/mapgen/world/buildGeneratedMap';
 
 const read = (value: object): PanelSettings => {
@@ -186,9 +188,9 @@ suite('Map generator map types: mountain pass, coast and isles, forest realm', f
     assert.strictEqual(terrain.plan.settings.mountains, 'high');
   });
 
-  test('coast and isles lays a sea a level below the land with waves on its shore, the isles joined across the channels (key test)', () => {
+  test('coast and isles lays a sea a level below the land with waves on its shore and no river running in from it (key test)', () => {
     for (const players of [2, 4]) {
-      const settings = read({ archetype: 'coastAndIsles', players, width: players === 2 ? 300 : 450, height: players === 2 ? 300 : 450, seed: 1, biomes: ['belfalas'] });
+      const settings = read({ archetype: 'coastAndIsles', players, width: players === 2 ? 300 : 450, height: players === 2 ? 300 : 450, seed: 1, biomes: ['belfalas'], options: { river: { mode: 'set', value: 'none' }, coast: { mode: 'set', value: 'beaches' }, sea: { mode: 'set', value: 'narrow' }, lake: { mode: 'set', value: false } } });
       const terrain = generatePanelTerrain(settings, DEFAULT_GENERATOR_RULES, { erode: false });
       const { water } = terrain.shaped;
       const seas = water.standing.filter((body) => body.kind === 'sea');
@@ -198,7 +200,7 @@ suite('Map generator map types: mountain pass, coast and isles, forest realm', f
       assert.ok(seas.length >= 1 && seas.every((body) => body.height < lowest - 20), `${players}p sea`);
       assert.ok(water.shores.length >= 2, `${players}p waves`);
       assert.strictEqual(water.mainKind, 'sea');
-      assert.ok(terrain.hydrology.terraceWater.fords.length + terrain.hydrology.terraceWater.bridges.length >= 1, `${players}p crossings`);
+      assert.ok(water.ribbons.every((ribbon) => ribbon.kind !== 'river'), `${players}p rivers`);
       const { map } = buildGeneratedMap(terrain.shaped, {
         mapName: 'Map:Coast',
         factions: [],
@@ -207,8 +209,61 @@ suite('Map generator map types: mountain pass, coast and isles, forest realm', f
       });
 
       assert.ok(map.waves!.length >= 2);
+      const sea = map.standingWater!.find((area) => /^Sea/.test(area.name))!;
+      const { shaped } = terrain;
+      const size = shaped.settings.width;
+      const depthAt = (x: number, y: number) => sea.height - shaped.samples[(Math.round(y / 10) + 30) * size + Math.round(x / 10) + 30] * HEIGHT_STEP;
+      const segments = listPcaWaveSegments(map.waves!);
+      let shallows = 0;
+      let moving = 0;
+
+      assert.ok(/WaterPlanePCA|Gondor|Forlindon|Ettenmoors/i.test(sea.fxShader), sea.fxShader);
+      assert.strictEqual(segments.length, map.waves!.length);
+      for (const { middle: [x, y], seaward, radius } of segments) {
+        assert.ok(radius >= 74, `a wave ${radius * 2} long`);
+        assert.ok(depthAt(x + seaward[0] * 60, y + seaward[1] * 60) > depthAt(x - seaward[0] * 60, y - seaward[1] * 60), 'the waves come in from the sea');
+      }
+      for (let y = 100; y < (size - 70) * 10; y += 20) {
+        for (let x = 100; x < (size - 70) * 10; x += 20) {
+          const depth = depthAt(x, y);
+
+          if (depth > 2 && depth < 12) {
+            const gate = getPcaGate(segments, x, y, depth);
+
+            shallows++;
+            moving += Math.hypot(x - gate.reference[0], y - gate.reference[1]) < gate.radius ? 1 : 0;
+          }
+        }
+      }
+      assert.ok(moving > shallows * 0.45, `waves over ${moving} of ${shallows} samples of the shallows`);
       assert.ok(map.standingWater!.some((area) => /^Sea/.test(area.name)));
     }
+  });
+
+  test('key: a coast has bays running far in and isles off its shore, its land still one', () => {
+    let bays = 0;
+    let isles = 0;
+
+    for (const seed of [1, 2, 3, 4]) {
+      const { plan, shaped } = generatePanelTerrain(read({ archetype: 'coastAndIsles', width: 450, height: 450, seed }), DEFAULT_GENERATOR_RULES, { erode: false, candidate: 0 });
+      const { regions } = plan.graph;
+      const [width, height] = plan.anchors.size;
+      const inland = plan.water.seas.filter((region) => {
+        const [x, y] = regions[region].centre;
+
+        return Math.min(x, y, width - x, height - y) > 700;
+      });
+      const land = shaped.water.standing.filter((body) => body.kind === 'sea').length;
+
+      assert.ok(land >= 1);
+      bays += inland.length ? 1 : 0;
+      const seas = new Set(plan.water.seas);
+      const toLand = measureChamfer(Uint8Array.from(plan.graph.labels, (label) => (seas.has(label) ? 1 : 0)), 450, 450, 0);
+
+      isles += plan.graph.labels.some((label, at) => seas.has(label) && toLand[at] > 30 && !shaped.sea![at]) ? 1 : 0;
+    }
+    assert.ok(bays >= 3, `${bays} of 4 coasts with a bay`);
+    assert.ok(isles >= 3, `${isles} of 4 coasts with isles`);
   });
 
   test('a forest realm stands more trees than a river valley, each base still holding even wood', () => {

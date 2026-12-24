@@ -1,7 +1,7 @@
 import { element } from '../shared/element';
 import { startItemDrag } from './itemDrag';
-import { placePopup } from './pickerPopup';
-import type { HoverPreview } from './pickerPopup';
+import { placePopup } from '../shared/pickerPopup';
+import type { HoverPreview } from '../shared/pickerPopup';
 import { l10n } from '../../core/l10n';
 
 export interface TemplatePickerHost {

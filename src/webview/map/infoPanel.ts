@@ -1,4 +1,4 @@
-import { createScriptTree } from '../shared/scriptTree';
+import { countScripts } from '../shared/scriptTreeText';
 import { captureFocus } from '../shared/captureFocus';
 import { element } from '../shared/element';
 import { createDictTable } from './dictionary';
@@ -6,14 +6,14 @@ import { createEnvironmentSection, createLightEditor, createLightingSection } fr
 import { info } from './elements';
 import { createMapCheckSection, getMapCheckReport } from './mapCheckView';
 import { isStart, isWaypoint } from './mapModel';
-import { sendEdit, vscode } from './messaging';
+import { sendEdit } from './messaging';
 import { createPlayersSection } from './playersSection';
 import { createTeamsSection } from './teamsSection';
 import { createSettingsSection } from './settingsSection';
 import { state } from './state';
 import { l10n } from '../../core/l10n';
 
-export const showInfo = (goTo: (x: number, y: number) => void, armStart: (player: number) => void): void => {
+export const showInfo = (goTo: (x: number, y: number) => void, armStart: (player: number) => void, openScripts: () => void): void => {
   const map = state.map;
   const open = new Set(
     Array.from(
@@ -76,15 +76,17 @@ export const showInfo = (goTo: (x: number, y: number) => void, armStart: (player
     info.append(createLightEditor(map.allLights, state.readOnly, sendEdit));
   }
   info.append(createTeamsSection());
-  if (map.scripts.some((list) => list.length)) {
-    info.append(
-      createScriptTree(map.scripts, map.sides, {
-        editable: !state.readOnly,
-        postSound: (request) => vscode.postMessage(request),
-        onSetActive: (at, active) =>
-          sendEdit({ kind: 'scriptActive', at, active, label: active ? l10n.t('Turn script on') : l10n.t('Turn script off') }),
-      }),
-    );
+  const scriptCount = map.scripts.reduce((sum, list) => sum + countScripts(list), 0);
+
+  if (scriptCount) {
+    const line = element('p', l10n.t('{0} scripts · ', scriptCount), 'script-count-line');
+    const open = element('button', l10n.t('Open'), 'script-link');
+
+    open.type = 'button';
+    open.title = l10n.t('Opens the Scripts tool (9)');
+    open.onclick = openScripts;
+    line.append(open);
+    info.append(line);
   }
   const chunks = element('details');
 

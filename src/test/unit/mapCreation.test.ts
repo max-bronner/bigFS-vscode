@@ -2,6 +2,7 @@ import { readRetailUsageFile } from '../../node/readRetailUsageFile';
 import * as assert from 'assert';
 import { parseMap, type MapFile } from '../../formats/map/mapFile';
 import { DEFAULT_BASE_SETUP } from '../../game/mapgen/baseSetup';
+import { createLayoutSketch } from '../../game/mapgen/sketch/layoutSketch';
 import { requireWithVscode } from './requireWithVscode';
 
 let replaceAnswer: string | undefined = 'Replace';
@@ -76,6 +77,21 @@ const sizeOf = (map: MapFile) => [map.heights?.width, map.heights?.height];
 suite('Map Create panel host', () => {
   setup(() => {
     replaceAnswer = 'Replace';
+  });
+
+  test('a page is told the map is generated only after Generate, and not once undone', async function () {
+    this.timeout(120_000);
+    const { document, host, steps, posted } = await open();
+    const toldGenerated = () => posted.filter((message) => message.kind === 'createState').at(-1)?.isGenerated;
+
+    assert.strictEqual(host.toStateMessage(document).isGenerated, false);
+    host.handle(document, { kind: 'createGeneration', isOn: true }, () => undefined);
+    await host.generate(document, { ...host.getShippedGenerator().defaults, seed: 3 });
+    assert.strictEqual(toldGenerated(), true);
+    steps[0].undo();
+    assert.strictEqual(toldGenerated(), false);
+    steps[0].redo();
+    assert.strictEqual(toldGenerated(), true);
   });
 
   test('a base setup change rebuilds the untitled map as one undo step, which puts the map and the setup back', async () => {
@@ -207,6 +223,35 @@ suite('Map Create panel host', () => {
     listVersion++;
     replaceAnswer = 'Replace';
     assert.ok(!(await generate(7)).includes(most), `${most} is laid though the user's list keeps it out`);
+  });
+
+  test("key: the panel's choices and the drawn sketch stay through a resize and an undo, the generated settings sent only on opening and after Generate", async function () {
+    this.timeout(120_000);
+    const { document, host, steps, posted } = await open();
+    const line = (x: number) => ({ ...createLayoutSketch(), shapes: [{ kind: 'line' as const, line: 'path' as const, points: [[x, 0.2], [x, 0.8]] as [number, number][], width: 0.05 }] });
+    const draw = async (sketch: unknown) => {
+      host.handle(document, { kind: 'createSketch', sketch } as never, () => undefined);
+      await settle();
+    };
+    const lastState = () => posted.filter((message) => message.kind === 'createState').at(-1) as unknown as { settings?: unknown; sketch?: { shapes: { points: number[][] }[] } };
+
+    host.handle(document, { kind: 'createGeneration', isOn: true }, () => undefined);
+    await draw(line(0.25));
+    await host.generate(document, { ...host.getShippedGenerator().defaults, seed: 3, sketch: line(0.25) });
+    assert.ok(lastState().settings, 'the page was not sent the generated settings');
+    await draw(line(0.75));
+
+    const replies: { settings?: unknown; sketch?: { shapes: { points: number[][] }[] } }[] = [];
+
+    host.handle(document, { kind: 'createSetup', setup: { ...DEFAULT_BASE_SETUP, width: 260, length: 260, players: 2 } }, (reply) => replies.push(reply as never));
+    await settle();
+    assert.strictEqual(replies[0].settings, undefined);
+    assert.strictEqual(replies[0].sketch?.shapes[0].points[0][0], 0.75);
+    assert.ok((host.toStateMessage(document, true) as { settings?: unknown }).settings);
+
+    steps[0].undo();
+    assert.strictEqual(lastState().sketch?.shapes[0].points[0][0], 0.75);
+    assert.strictEqual(host.get(document).sketch?.shapes.length, 1);
   });
 
   test('messages that are not the panel\'s are left to the editor', async () => {

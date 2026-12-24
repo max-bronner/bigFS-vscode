@@ -1,7 +1,7 @@
 import { CELL_SIZE } from '../../../formats/map/mapGround';
 import type { WorldPoint } from '../layoutAnchors';
-import type { ShapedTerrain } from '../terrain/shapedTerrain';
-import { createPlanGrid, measureChamfer, type PlanGrid } from '../plan/planGrid';
+import { HEIGHT_STEP, type ShapedTerrain } from '../terrain/shapedTerrain';
+import { blurField, createPlanGrid, measureChamfer, type PlanGrid } from '../plan/planGrid';
 import { GROUND_PARTS, readCell, type GroundPlan } from './planGroundTypes';
 import { forEachInBridge } from '../plan/planBridges';
 import { forEachInDisc, forEachInRamp } from '../plan/planTerraces';
@@ -23,6 +23,7 @@ export interface PlacementGround {
   width: number;
   height: number;
   slopes: Float32Array;
+  relief: Float32Array;
   parts: Uint8Array;
   biomes: Uint8Array;
   walkable: Uint8Array;
@@ -39,13 +40,16 @@ export interface PlacementGround {
 
 const PAD_CLEARANCE = 60;
 
+const RELIEF_BLUR = 13;
+
 const SITE_CLEARANCE = 40;
 
 const RAMP_CLEARANCE = 30;
 
 const FORD_CLEARANCE = 90;
 
-const BRIDGE_CLEARANCE = 40;
+const BRIDGE_CLEARANCE = 60;
+const BRIDGE_APPROACH = 180;
 
 const ROUTE_CLEARANCE = 40;
 
@@ -122,7 +126,7 @@ export const readPlacementGround = (terrain: ShapedTerrain, plan: GroundPlan): P
     forEachInDisc(grid, ford.point, ford.halfLength + FORD_CLEARANCE, (at) => (kept[at] |= KEPT_FORD));
   }
   for (const bridge of terraces.water.bridges) {
-    forEachInBridge(grid, bridge, bridge.model.rampEnd + BRIDGE_CLEARANCE, bridge.model.halfWidth + BRIDGE_CLEARANCE, (at) => (kept[at] |= KEPT_BRIDGE));
+    forEachInBridge(grid, bridge, bridge.model.rampEnd + BRIDGE_APPROACH, bridge.model.halfWidth + BRIDGE_CLEARANCE, (at) => (kept[at] |= KEPT_BRIDGE));
   }
   for (const route of graph.routes) {
     const points = listRoutePoints(graph, route);
@@ -133,11 +137,15 @@ export const readPlacementGround = (terrain: ShapedTerrain, plan: GroundPlan): P
     });
   }
 
+  const land = Float32Array.from(samples, (sample) => sample * HEIGHT_STEP);
+  const around = blurField(land, width, height, RELIEF_BLUR);
+
   return {
     grid,
     width,
     height,
     slopes,
+    relief: land.map((value, at) => value - around[at]),
     parts: plan.parts,
     biomes: plan.biomes,
     walkable,

@@ -10,6 +10,7 @@ import { readMeshMaterials } from '../../formats/w3d/w3dMaterialChunks';
 import type { W3dMeshMaterials } from '../../formats/w3d/w3dMaterialChunks';
 import type { W3dMaterialGeometry, W3dSurface } from '../../formats/w3d/w3dMaterialTypes';
 import { resolveTriangleDraws } from '../../formats/w3d/resolveMaterialDraws';
+import type { W3dUvMapper } from '../../formats/w3d/w3dUvMapper';
 import { skinVertices, toBoneMatrix } from '../../formats/w3d/w3dSkin';
 import { parseW3d } from '../../formats/w3d/w3dTools';
 import type { W3dHlod, W3dMesh } from '../../formats/w3d/w3dTools';
@@ -35,12 +36,15 @@ export interface ExchangeMaterial {
 }
 
 export interface ExchangePass {
+  index: number;
   surface: W3dSurface;
   texture?: string;
   detailTexture?: string;
   normalMap?: string;
   uvSet?: number;
   detailUvSet?: number;
+  vertexMaterials: number[];
+  mappers?: [W3dUvMapper, W3dUvMapper];
 }
 
 export interface ExchangeMesh {
@@ -113,10 +117,13 @@ const resolvePasses = (
         const uvSet = findUvSet(base);
 
         return {
+          index: draw.pass,
           surface: draw.surface,
           texture: draw.texture?.name,
           detailTexture: draw.detailTexture?.name,
           normalMap: draw.normalMap,
+          vertexMaterials: draw.vertexMaterial === undefined ? [] : [draw.vertexMaterial],
+          mappers: draw.surface.mappers,
           uvSet,
           detailUvSet: pass.stages[1]?.uvs?.length ? findUvSet(`${draw.pass}.1`) : uvSet,
         };
@@ -158,6 +165,14 @@ const groupMaterials = (materials: W3dMeshMaterials, geometry: W3dMaterialGeomet
       });
     }
     triangleMaterials[triangle] = group;
+    groups[group].passes.forEach((exchangePass) => {
+      const ids = materials.passes[exchangePass.index]?.vertexMaterialIds ?? [];
+      const id = ids.length > 1 ? ids[geometry.indices[triangle * 3]] : ids[0];
+
+      if (id !== undefined && id < materials.vertexMaterials.length && !exchangePass.vertexMaterials.includes(id)) {
+        exchangePass.vertexMaterials.push(id);
+      }
+    });
   }
   if (!groups.length) {
     groups.push({ key: '', alphaTest: false, blended: false, passes: [] });

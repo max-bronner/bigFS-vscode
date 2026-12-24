@@ -18,6 +18,7 @@ import { writeCur } from '../../formats/cursor/writeCur';
 import { decodePng, encodePng } from '../../node/png';
 import { registerCommand } from '../../platform/commands';
 import { encodeCursorFramePng } from './cursorFramePng';
+import { convertEachFile } from '../../platform/webview/convertEachFile';
 
 const getFileName = (uri: vscode.Uri) =>
   uri.path.slice(uri.path.lastIndexOf('/') + 1);
@@ -228,29 +229,10 @@ const convertPngsToCursors = async (
           canWriteBeside,
         );
 
-        if (!outputs) {
-          return vscode.l10n.t('Nothing written');
-        }
-
-        let written = 0;
-
-        for (const [at, { uri, image }] of images.entries()) {
-          if (run.isCancelled()) {
-            break;
-          }
-          run.progress(vscode.l10n.t('Converting {0}', getFileName(uri)), at / images.length);
-          try {
-            await vscode.workspace.fs.writeFile(
-              outputs[at],
-              writeCur([{ ...image, hotspotX: Number(hotspotX), hotspotY: Number(hotspotY) }]),
-            );
-            written++;
-            run.log(`${getFileName(uri)} → ${getFileName(outputs[at])}, hotspot ${String(hotspotX)},${String(hotspotY)}`);
-          } catch (error) {
-            run.log(`${getFileName(uri)}: ${describeError(error)}`, true);
-          }
-        }
-        return vscode.l10n.t('{0} of {1} converted', written, images.length);
+        return convertEachFile(images, outputs, run, { name: ({ uri }) => getFileName(uri) }, async ({ uri, image }, target) => {
+          await vscode.workspace.fs.writeFile(target, writeCur([{ ...image, hotspotX: Number(hotspotX), hotspotY: Number(hotspotY) }]));
+          run.log(`${getFileName(uri)} → ${getFileName(target)}, hotspot ${String(hotspotX)},${String(hotspotY)}`);
+        });
       },
     },
     values,

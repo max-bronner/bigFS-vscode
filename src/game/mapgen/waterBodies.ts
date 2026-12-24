@@ -1,43 +1,10 @@
+import { sweepChamfer } from './sweepChamfer';
 import { CELL_SIZE } from '../../formats/map/mapGround';
 import { MAX_WATER_POINTS } from '../../formats/map/mapWaterEdit';
 import type { WorldPoint } from './layoutAnchors';
 
-const MAX_WAVE_POINTS = 48;
-
-export const measureMaskDistance = (sources: Uint8Array, width: number, height: number): Float32Array => {
-  const distance = Float32Array.from(sources, (inside) => (inside ? 0 : Infinity));
-  const relax = (at: number, other: number, step: number) => {
-    if (distance[other] + step < distance[at]) {
-      distance[at] = distance[other] + step;
-    }
-  };
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const at = y * width + x;
-
-      if (x > 0) {relax(at, at - 1, 1);}
-      if (y > 0) {
-        relax(at, at - width, 1);
-        if (x > 0) {relax(at, at - width - 1, 1.4);}
-        if (x < width - 1) {relax(at, at - width + 1, 1.4);}
-      }
-    }
-  }
-  for (let y = height - 1; y >= 0; y--) {
-    for (let x = width - 1; x >= 0; x--) {
-      const at = y * width + x;
-
-      if (x < width - 1) {relax(at, at + 1, 1);}
-      if (y < height - 1) {
-        relax(at, at + width, 1);
-        if (x < width - 1) {relax(at, at + width + 1, 1.4);}
-        if (x > 0) {relax(at, at + width - 1, 1.4);}
-      }
-    }
-  }
-  return distance;
-};
+export const measureMaskDistance = (sources: Uint8Array, width: number, height: number): Float32Array =>
+  sweepChamfer(Float32Array.from(sources, (inside) => (inside ? 0 : Infinity)), width, height, 1.4);
 
 export const getLoopArea = (loop: readonly [number, number][]): number => {
   let area = 0;
@@ -222,30 +189,56 @@ export const outlineShores = (field: Float32Array, grid: { width: number; height
       return thin.map(([x, y]): WorldPoint => [Math.round((x - grid.border) * CELL_SIZE * 10) / 10, Math.round((y - grid.border) * CELL_SIZE * 10) / 10]);
     });
 
-export const findShoreLines = (outline: readonly WorldPoint[], size: [number, number], inset = 60): WorldPoint[][] => {
-  const lines: WorldPoint[][] = [];
-  let run: WorldPoint[] = [];
-  const isInside = ([x, y]: WorldPoint) => x > inset && y > inset && x < size[0] - inset && y < size[1] - inset;
-  const close = () => {
-    if (run.length >= 4) {
-      lines.push(run);
-    }
-    run = [];
-  };
+const WAVE_LENGTH: [number, number] = [150, 520];
+const WAVE_GAP = 40;
+const WAVE_OFFSHORE = 45;
+const WAVE_SAG = 38;
+const SHORE_STEP = 10;
 
-  for (const point of outline) {
-    if (!isInside(point)) {
-      close();
+export const layShoreWaves = (outline: readonly WorldPoint[], size: [number, number], inset = 60): [WorldPoint, WorldPoint][] => {
+  const shore = outline.flatMap(([ax, ay], at): WorldPoint[] => {
+    const [bx, by] = outline[(at + 1) % outline.length];
+    const steps = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / SHORE_STEP));
+
+    return Array.from({ length: steps }, (_, step): WorldPoint => [ax + ((bx - ax) * step) / steps, ay + ((by - ay) * step) / steps]);
+  });
+  const isInside = ([x, y]: WorldPoint) => x > inset && y > inset && x < size[0] - inset && y < size[1] - inset;
+  const lines: [WorldPoint, WorldPoint][] = [];
+
+  for (let from = 0; from < shore.length; from++) {
+    if (!isInside(shore[from])) {
       continue;
     }
-    run.push(point);
-    if (run.length >= MAX_WAVE_POINTS) {
-      const last = run[run.length - 1];
+    const [ax, ay] = shore[from];
+    let last = from;
 
-      close();
-      run.push(last);
+    for (let to = from + 1; to < shore.length && isInside(shore[to]); to++) {
+      const [bx, by] = shore[to];
+      const length = Math.hypot(bx - ax, by - ay);
+
+      if (length > WAVE_LENGTH[1]) {
+        break;
+      }
+      const sag = shore.slice(from, to).reduce((most, [x, y]) => Math.max(most, Math.abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / Math.max(1, length)), 0);
+
+      if (sag > WAVE_SAG) {
+        break;
+      }
+      last = to;
     }
+    const [bx, by] = shore[last];
+    const length = Math.hypot(bx - ax, by - ay);
+
+    if (length < WAVE_LENGTH[0]) {
+      continue;
+    }
+    const [ox, oy] = [((by - ay) / length) * WAVE_OFFSHORE, ((ax - bx) / length) * WAVE_OFFSHORE];
+
+    lines.push([
+      [Math.round(ax + ox), Math.round(ay + oy)],
+      [Math.round(bx + ox), Math.round(by + oy)],
+    ]);
+    from = last + WAVE_GAP / SHORE_STEP;
   }
-  close();
   return lines;
 };

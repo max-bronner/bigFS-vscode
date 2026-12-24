@@ -22,6 +22,7 @@ export const applySurface = (
   gl.uniform3fv(uniform("materialEmissive"), surface.emissive);
   gl.uniform1i(uniform("unlit"), surface.unlit ? 1 : 0);
   gl.uniform1i(uniform("modulate2x"), surface.modulate2x ? 1 : 0);
+  gl.uniform1i(uniform("addsLighting"), surface.addsLighting ? 1 : 0);
   gl.uniform1i(uniform("ambientFromVertex"), vertexColour?.ambient ? 1 : 0);
   gl.uniform1i(uniform("diffuseFromVertex"), vertexColour?.diffuse ? 1 : 0);
   gl.uniform1i(uniform("vertexIsLit"), vertexColour?.replacesLighting ? 1 : 0);

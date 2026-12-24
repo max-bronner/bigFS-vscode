@@ -1,3 +1,4 @@
+import { fillRemovePrompt } from './fillRemovePrompt';
 import { canAddContent, listAddableFields, listNodeSections } from '../../game/objects/objectGraph';
 import { MODULE_SLOTS } from '../../game/objects/objectBlocks';
 import type { GraphNode, GraphSection, ObjectGraph } from '../../game/objects/objectGraph';
@@ -11,21 +12,22 @@ import { findModulePurpose } from '../../game/objects/modulePurposes';
 import { l10n } from '../../core/l10n';
 import { element } from '../shared/element';
 import { createButton } from '../shared/createButton';
-import { createPalette } from './palette';
-import type { PaletteEntry } from './palette';
+import { createPalette } from '../shared/plane/palette';
+import type { PaletteEntry } from '../shared/plane/palette';
 import { listPaletteBlocks, listPaletteDefinitions, listPaletteFields } from './paletteBlocks';
 import { createFieldMenu } from './fieldMenu';
 import { createGraphKey } from './graphKey';
-import { openPopover, placePopover, placePopoverBeside } from './popover';
-import type { Popover, PopoverPlace, PopoverRect, PopoverSize } from './popover';
+import { openPopover, placePopover, placePopoverBeside } from '../shared/plane/popover';
+import type { Popover, PopoverPlace, PopoverRect, PopoverSize } from '../shared/plane/popover';
 import { listEditInModChoices } from './editInModChoices';
 import type { FromObjectGraphPage } from './protocol';
-import type { Plane } from './plane';
+import type { Plane } from '../shared/plane/plane';
 import type { PageContext, ViewState } from './pageState';
 
 export const KEY_FOCUS = 'key';
 
 export const VIEW_FOCUS = 'view';
+export const LAYOUT_FOCUS = 'layout';
 
 export interface MenusContext extends PageContext {
   plane: Plane;
@@ -94,7 +96,7 @@ export const createMenus = ({
     menuReturn = null;
     state.describeFieldsOf = undefined;
     state.usesButton = undefined;
-    for (const key of [KEY_FOCUS, VIEW_FOCUS]) {
+    for (const key of [KEY_FOCUS, VIEW_FOCUS, LAYOUT_FOCUS]) {
       root.querySelector(`[data-focus="${key}"]`)?.setAttribute('aria-expanded', 'false');
     }
   };
@@ -328,7 +330,12 @@ export const createMenus = ({
           }))
         : []),
     ];
-    const box = createPalette(entries, conceptLabel ? l10n.t('Add to {0}: {1}', graph.name, conceptLabel) : l10n.t('Add to {0}', graph.name), dismissMenu);
+    const box = createPalette(
+      entries,
+      conceptLabel ? l10n.t('Add to {0}: {1}', graph.name, conceptLabel) : l10n.t('Add to {0}', graph.name),
+      l10n.t('Search recipes, definitions, blocks and fields'),
+      dismissMenu,
+    );
 
     showMenu(box, object, {
       opener: concept ? `overview:add:${concept}` : undefined,
@@ -364,8 +371,8 @@ export const createMenus = ({
     button?.setAttribute('aria-expanded', 'true');
   };
 
-  const toggleViewMenu = () => {
-    if (state.menu?.classList.contains('view-menu')) {
+  const toggleToolbarMenu = (kind: 'view' | 'layout') => {
+    if (state.menu?.classList.contains(`${kind}-menu`)) {
       dismissMenu();
       return;
     }
@@ -375,8 +382,9 @@ export const createMenus = ({
     closeMenu();
     state.picker?.close();
 
-    const button = root.querySelector<HTMLElement>(`[data-focus="${VIEW_FOCUS}"]`);
-    const box = element('div', undefined, 'picker menu view-menu');
+    const opener = kind === 'view' ? VIEW_FOCUS : LAYOUT_FOCUS;
+    const button = root.querySelector<HTMLElement>(`[data-focus="${opener}"]`);
+    const box = element('div', undefined, `picker menu ${kind}-menu`);
     const createToggle = (text: string, tooltip: string, isChecked: boolean, onChange: (isChecked: boolean) => void) => {
       const toggle = element('input');
       const label = element('label', ` ${text}`);
@@ -395,18 +403,6 @@ export const createMenus = ({
     const reset = createButton(l10n.t('Reset layout…'), l10n.t('Put every node back where it started, forgetting moves, collapsed nodes and loaded neighbours'), () =>
       confirmResetLayout(button ?? reset),
     );
-    const mod = state.ownership?.mod;
-    const writeTo = createButton(
-      mod ? l10n.t('Write to: {0}…', mod) : l10n.t('Write to…'),
-      l10n.t('Choose the mod archive or folder new and changed definitions go into'),
-      () => {
-        dismissMenu();
-        vscode.postMessage({ kind: 'writeTarget' });
-      },
-    );
-
-    writeTo.dataset.focus = 'view:writeTarget';
-
     const createExtendButton = (text: string, tooltip: string, isExtended: boolean) => {
       const extend = createButton(text, tooltip, () => {
         dismissMenu();
@@ -418,33 +414,37 @@ export const createMenus = ({
     };
 
     box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-label', l10n.t('View'));
-    box.append(
-      createExtendButton(l10n.t('Expand all (Shift+E)'), l10n.t('List the values of every node, to change in place'), true),
-      createExtendButton(l10n.t('Collapse all (Shift+C)'), l10n.t('Draw every node compact again, with its ports only'), false),
-      createToggle(l10n.t('Snap'), l10n.t('Snap moved nodes to a grid'), state.isSnapping, (isChecked) => {
-        state.isSnapping = isChecked;
-      }),
-      createToggle(l10n.t('Hide sounds'), l10n.t('Leave out the sounds a unit names, which are many and rarely change how it works'), state.viewState.isHidingSounds, (isChecked) => {
-        keepViewChoice({ isHidingSounds: isChecked });
-        redrawSent();
-      }),
-      createToggle(l10n.t('Minimap'), l10n.t('Show the overview of the whole graph in the corner, which keeps the plane beside it clear'), Boolean(state.viewState.isShowingMinimap), (isChecked) => {
-        keepViewChoice({ isShowingMinimap: isChecked });
-        applyMinimapChoice();
-      }),
-      writeTo,
-      reset,
-    );
+    box.setAttribute('aria-label', kind === 'view' ? l10n.t('View') : l10n.t('Layout'));
+    if (kind === 'layout') {
+      box.append(
+        createExtendButton(l10n.t('Expand all (Shift+E)'), l10n.t('List the values of every node, to change in place'), true),
+        createExtendButton(l10n.t('Collapse all (Shift+C)'), l10n.t('Draw every node compact again, with its ports only'), false),
+        reset,
+      );
+    } else {
+      box.append(
+        createToggle(l10n.t('Snap'), l10n.t('Snap moved nodes to a grid'), state.isSnapping, (isChecked) => {
+          state.isSnapping = isChecked;
+        }),
+        createToggle(l10n.t('Hide sounds'), l10n.t('Leave out the sounds a unit names, which are many and rarely change how it works'), state.viewState.isHidingSounds, (isChecked) => {
+          keepViewChoice({ isHidingSounds: isChecked });
+          redrawSent();
+        }),
+        createToggle(l10n.t('Minimap'), l10n.t('Show the overview of the whole graph in the corner, which keeps the plane beside it clear'), Boolean(state.viewState.isShowingMinimap), (isChecked) => {
+          keepViewChoice({ isShowingMinimap: isChecked });
+          applyMinimapChoice();
+        }),
+      );
+    }
     showMenu(box, state.graph.nodes[0], {
-      opener: VIEW_FOCUS,
+      opener,
       place: (size, room) => {
         const rect = button?.getBoundingClientRect();
         const host = getMenuHost().getBoundingClientRect();
 
         return placePopover(size, { x: rect ? rect.left - host.left : room.left, y: room.top }, room);
       },
-      focus: box.querySelector('input') ?? undefined,
+      focus: box.querySelector<HTMLElement>('input, button') ?? undefined,
       keepOpenOn: button ? [button] : [],
     });
     button?.setAttribute('aria-expanded', 'true');
@@ -467,24 +467,13 @@ export const createMenus = ({
       post(action, asked);
     });
     const cancel = createButton(l10n.t('Cancel'), l10n.t('Keep {0}', title), dismissMenu);
-    const row = element('div', undefined, 'menu-row');
     const question = section
       ? l10n.t('Remove {0} from {1}? Its lines are deleted from the file; Undo brings them back.', title, node.title)
       : node.wrapper
         ? l10n.t('Remove {0} and the {1} block around it? Its lines are deleted from the file; Undo brings them back.', describeRemovedBlock(node), node.wrapper.keyword)
         : l10n.t('Remove {0}? Its lines are deleted from the file; Undo brings them back.', describeRemovedBlock(node));
 
-    box.setAttribute('role', 'alertdialog');
-    box.setAttribute('aria-label', question);
-    box.onkeydown = (event) => {
-      if (event.key === 'Tab') {
-        event.preventDefault();
-        (document.activeElement === remove ? cancel : remove).focus();
-      }
-    };
-    remove.classList.add('danger');
-    row.append(remove, cancel);
-    box.append(element('div', question, 'picker-title'), row);
+    fillRemovePrompt(box, question, remove, cancel);
     const under = getUnderOpener(node);
 
     showMenu(box, node, {
@@ -583,7 +572,8 @@ export const createMenus = ({
     openAddMenu,
     openPalette,
     toggleKey,
-    toggleViewMenu,
+    toggleViewMenu: () => toggleToolbarMenu('view'),
+    toggleLayoutMenu: () => toggleToolbarMenu('layout'),
     confirmRemoveBlock,
     confirmResetLayout,
     offerCopy,
